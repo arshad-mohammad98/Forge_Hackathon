@@ -10,7 +10,8 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
+import { RoleGuard } from "@/components/app/role-guard";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -66,7 +67,7 @@ const TYPE_FILTER_OPTIONS: { value: "all" | IncidentType; label: string }[] = [
 
 export default function AdminIncidentsPage() {
   const router = useRouter();
-  const { incidents } = usePrototypeApp();
+  const { incidents } = useMockIncidents();
 
   const [statusFilter, setStatusFilter] = useState<"all" | IncidentStatus>(
     "all",
@@ -104,6 +105,7 @@ export default function AdminIncidentsPage() {
   }
 
   return (
+    <RoleGuard allowedRoles={["admin", "super_admin"]}>
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -288,5 +290,6 @@ export default function AdminIncidentsPage() {
         </CardContent>
       </Card>
     </div>
+    </RoleGuard>
   );
 }

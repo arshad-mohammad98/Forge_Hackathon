@@ -22,7 +22,7 @@ import {
 } from "recharts";
 import { cn } from "cn";
 
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -39,7 +39,7 @@ import {
 } from "@/lib/mock-data";
 
 export function AdminDashboard() {
-  const { incidents } = usePrototypeApp();
+  const { incidents } = useMockIncidents();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {

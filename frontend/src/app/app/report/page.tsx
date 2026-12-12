@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { CheckCircle2, FileUp, ShieldAlert } from "lucide-react";
 
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { StatusBadge, TypeBadge } from "@/components/app/incident-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -48,7 +48,7 @@ interface ReportErrors {
 }
 
 export default function ReportIncidentPage() {
-  const { submitMockIncident } = usePrototypeApp();
+  const { submitMockIncident } = useMockIncidents();
 
   const [type, setType] = useState<IncidentType | "">("");
   const [description, setDescription] = useState("");

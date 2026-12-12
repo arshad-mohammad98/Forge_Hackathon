@@ -12,6 +12,7 @@ export default function SimulatorPlaceholderPage() {
         "Simulated attack path outcomes are explicitly labeled as estimates.",
         "Helps campus admins prioritize segmentation and MFA controls.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

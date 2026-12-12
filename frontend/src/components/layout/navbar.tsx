@@ -6,9 +6,12 @@ import { ShieldCheck } from "lucide-react";
 import { cn } from "cn";
 
 import { buttonVariants } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth";
 
 export function SiteNavbar() {
   const pathname = usePathname();
+  const { user, logout } = useAuth();
+  const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
 
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-background/85 backdrop-blur-md">
@@ -42,28 +45,54 @@ export function SiteNavbar() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
-          <Link
-            href="/login"
-            className={cn(
-              buttonVariants({
-                variant: pathname === "/login" ? "secondary" : "outline",
-                size: "default",
-              }),
-              "px-2.5 sm:px-3.5",
-            )}
-          >
-            Login
-          </Link>
-          <Link
-            href="/register"
-            className={cn(
-              buttonVariants({ variant: "default", size: "default" }),
-              "px-2.5 font-semibold sm:px-3.5",
-              pathname === "/register" && "ring-2 ring-ring/60",
-            )}
-          >
-            Register
-          </Link>
+          {user ? (
+            <>
+              <Link
+                href={portalHref}
+                className={cn(
+                  buttonVariants({ variant: "default", size: "default" }),
+                  "px-2.5 font-semibold sm:px-3.5",
+                )}
+              >
+                Open Portal
+              </Link>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "default" }),
+                  "px-2.5 sm:px-3.5",
+                )}
+              >
+                Sign Out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className={cn(
+                  buttonVariants({
+                    variant: pathname === "/login" ? "secondary" : "outline",
+                    size: "default",
+                  }),
+                  "px-2.5 sm:px-3.5",
+                )}
+              >
+                Login
+              </Link>
+              <Link
+                href="/register"
+                className={cn(
+                  buttonVariants({ variant: "default", size: "default" }),
+                  "px-2.5 font-semibold sm:px-3.5",
+                  pathname === "/register" && "ring-2 ring-ring/60",
+                )}
+              >
+                Register
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </header>

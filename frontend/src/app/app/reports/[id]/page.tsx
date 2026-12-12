@@ -10,7 +10,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -24,7 +24,7 @@ import { INCIDENT_STATUS_LABELS, INCIDENT_STATUS_ORDER } from "@/lib/mock-data";
 
 export default function ReadOnlyReportDetailPage() {
   const params = useParams<{ id: string }>();
-  const { incidents } = usePrototypeApp();
+  const { incidents } = useMockIncidents();
   const incident = incidents.find((item) => item.id === params.id);
 
   if (!incident) {

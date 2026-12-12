@@ -22,7 +22,8 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
+import { RoleGuard } from "@/components/app/role-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -165,7 +166,7 @@ export default function AdminIncidentDetailPage() {
     updateIncidentAssignee,
     addIncidentNote,
     saveIncidentResolution,
-  } = usePrototypeApp();
+  } = useMockIncidents();
 
   const incident = incidents.find((item) => item.id === params.id);
   const [noteContent, setNoteContent] = useState("");
@@ -173,24 +174,26 @@ export default function AdminIncidentDetailPage() {
 
   if (!incident) {
     return (
-      <div className="mx-auto max-w-5xl">
-        <Card className="border-border/80 bg-card/90">
-          <CardHeader>
-            <CardTitle>Incident Not Found</CardTitle>
-            <CardDescription>
-              Mock incident {params.id} was not found in local prototype state.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Link
-              href="/app/incidents"
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Back to Incidents
-            </Link>
-          </CardContent>
-        </Card>
-      </div>
+      <RoleGuard allowedRoles={["admin", "super_admin"]}>
+        <div className="mx-auto max-w-5xl">
+          <Card className="border-border/80 bg-card/90">
+            <CardHeader>
+              <CardTitle>Incident Not Found</CardTitle>
+              <CardDescription>
+                Mock incident {params.id} was not found in local prototype state.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Link
+                href="/app/incidents"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Back to Incidents
+              </Link>
+            </CardContent>
+          </Card>
+        </div>
+      </RoleGuard>
     );
   }
 
@@ -207,6 +210,7 @@ export default function AdminIncidentDetailPage() {
   }
 
   return (
+    <RoleGuard allowedRoles={["admin", "super_admin"]}>
     <div className="mx-auto flex max-w-6xl flex-col gap-6">
       {/* Top Back Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -666,5 +670,6 @@ export default function AdminIncidentDetailPage() {
         </div>
       </div>
     </div>
+    </RoleGuard>
   );
 }

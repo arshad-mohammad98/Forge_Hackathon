@@ -1,4 +1,4 @@
-export const MIN_PASSWORD_LENGTH = 8;
+export const MIN_PASSWORD_LENGTH = 10;
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const ALLOWED_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -14,6 +14,10 @@ export function isValidEmail(email: string): boolean {
   return EMAIL_PATTERN.test(email.trim());
 }
 
+export function hasLetterAndNumber(password: string): boolean {
+  return /[A-Za-z]/.test(password) && /\d/.test(password);
+}
+
 /**
  * Evaluate password strength purely in memory for client-side feedback.
  * Passwords must never be logged or persisted.
@@ -23,7 +27,14 @@ export function evaluatePasswordStrength(password: string): PasswordStrength {
     return {
       score: 0,
       label: "Too short",
-      hint: `Minimum ${MIN_PASSWORD_LENGTH} characters with mixed case, a number, and a symbol.`,
+      hint: `Minimum ${MIN_PASSWORD_LENGTH} characters with at least one letter and one number.`,
+    };
+  }
+  if (!hasLetterAndNumber(password)) {
+    return {
+      score: 1,
+      label: "Weak",
+      hint: "Password must include at least one letter and one number.",
     };
   }
 

@@ -12,6 +12,7 @@ export default function NetworkPlaceholderPage() {
         "Flags anomalous authentication spikes for admin triage.",
         "Operates strictly on institution-scoped telemetry.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

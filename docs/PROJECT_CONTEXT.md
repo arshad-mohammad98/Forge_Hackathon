@@ -102,7 +102,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Create root `README.md`
 - [x] Prepare `.env.example` templates and transition to P1 scaffolding
 
-### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline) *(In Progress)*
+### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline) *(Complete)*
 - [x] Configure FastAPI + SQLAlchemy + Alembic (SQLite dev, PostgreSQL-ready) and foundation schema migration + dev seed
 - [x] Implement password/token hashing helpers (`hash_password`, `verify_password`, `hash_token`)
 - [x] Implement role-specific registration (`student`, `faculty`, `admin`), email verification, public institution lookups, rate limiting, and registration audit events
@@ -110,9 +110,9 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement JWT + rotating refresh token login, logout, password change, login history, and brute-force lockout
 - [x] Enforce backend RBAC (`get_current_user`, `require_roles`) and `audit_log` recording (dev `/api/_test/*` verified)
 - [x] Implement admin and super-admin account approval endpoints (`pending_approval` -> `active` / `suspended`), admin invitations, and institution onboarding
-- [ ] Connect Next.js authentication flows and role-gated views to backend APIs
+- [x] Connect Next.js authentication flows and role-gated views to backend APIs
 
-### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3)
+### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3) *(Next)*
 - [ ] Implement incident submission, attachment type/size validation, and status lifecycle (`new`, `under_review`, `investigating`, `resolved`, `closed`)
 - [ ] Build reporter and administrator notification feeds
 - [ ] Integrate `scikit-learn` threat scoring pipeline

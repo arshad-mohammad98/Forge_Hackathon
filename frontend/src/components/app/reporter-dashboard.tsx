@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Bell, CheckCircle2, FileWarning, PlusCircle, ScanSearch } from "lucide-react";
 
 import { SeverityBadge, StatusBadge } from "@/components/app/incident-badges";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -14,12 +14,19 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PROTOTYPE_PERSONAS } from "@/lib/mock-data";
+import { useAuth } from "@/lib/auth";
 import { cn } from "cn";
 
 export function ReporterDashboard() {
-  const { role, incidents, notifications } = usePrototypeApp();
-  const persona = PROTOTYPE_PERSONAS[role];
+  const { user } = useAuth();
+  const { incidents, notifications } = useMockIncidents();
+  const role = user?.role === "faculty" ? "faculty" : "student";
+  const persona = {
+    name: user?.full_name ?? "Campus Reporter",
+    email: user?.email ?? "",
+    institution: user?.institution_id ? "Your Institution" : "CyberShield Campus",
+    badge: role === "faculty" ? "Faculty" : "Student",
+  };
 
   const myIncidents = incidents.filter(
     (inc) => inc.reporterEmail === persona.email,

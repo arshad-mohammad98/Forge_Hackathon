@@ -10,8 +10,6 @@ export interface MockDepartment {
   name: string;
 }
 
-export type PrototypeRole = "student" | "faculty" | "admin";
-
 export type IncidentType =
   | "phishing"
   | "suspicious_login"
@@ -215,30 +213,6 @@ export const MOCK_ANALYSTS: readonly string[] = [
   "Elena Novak (Threat Analyst)",
   "Marcus Cole (Campus CISO)",
 ];
-
-export const PROTOTYPE_PERSONAS: Record<
-  PrototypeRole,
-  { name: string; email: string; institution: string; badge: string }
-> = {
-  student: {
-    name: "Aarav Mehta",
-    email: "aarav.mehta@demo-it.edu",
-    institution: "Demo Institute of Technology",
-    badge: "Student",
-  },
-  faculty: {
-    name: "Dr. Priya Nair",
-    email: "priya.nair@demo-it.edu",
-    institution: "Demo Institute of Technology",
-    badge: "Faculty",
-  },
-  admin: {
-    name: "Maya Lin",
-    email: "maya.lin@demo-it.edu",
-    institution: "Demo Institute of Technology",
-    badge: "Institution Admin",
-  },
-};
 
 export const MOCK_NOTIFICATIONS: readonly MockNotification[] = [
   {

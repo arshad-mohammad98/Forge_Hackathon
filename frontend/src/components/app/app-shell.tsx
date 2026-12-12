@@ -2,322 +2,338 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   Activity,
+  AlertTriangle,
   Bell,
+  BellRing,
+  BookOpenCheck,
   Bot,
   CheckCheck,
-  ChevronDown,
-  ClipboardList,
-  DatabaseZap,
+  CheckSquare,
+  Crosshair,
   FileText,
-  GraduationCap,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
   Network,
-  Radar,
   ScanSearch,
+  ScrollText,
   ShieldAlert,
   ShieldCheck,
   TrendingUp,
-  User,
+  UserCircle,
+  Users,
   X,
+  type LucideIcon,
 } from "lucide-react";
 import { cn } from "cn";
 
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { PROTOTYPE_PERSONAS, type PrototypeRole } from "@/lib/mock-data";
+import { useAuth, type UserRole } from "@/lib/auth";
 
 interface NavItem {
   label: string;
   href: string;
-  icon: typeof LayoutDashboard;
+  icon: LucideIcon;
+  badge?: string;
 }
 
-const REPORTER_NAV_ITEMS: readonly NavItem[] = [
+const REPORTER_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Report Incident", href: "/app/report", icon: ShieldAlert },
+  { label: "Report Incident", href: "/app/report", icon: AlertTriangle },
   { label: "Scan Link/Message", href: "/app/scan", icon: ScanSearch },
   { label: "My Reports", href: "/app/reports", icon: FileText },
-  { label: "Alerts", href: "/app/alerts", icon: Bell },
-  { label: "Awareness", href: "/app/awareness", icon: GraduationCap },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpenCheck },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
-const ADMIN_NAV_ITEMS: readonly NavItem[] = [
+const ADMIN_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
+  { label: "Users", href: "/app/users", icon: Users },
   { label: "Threat Graph", href: "/app/threat-graph", icon: Network },
   { label: "AI Analyst", href: "/app/ai-analyst", icon: Bot },
-  { label: "Approvals", href: "/app/approvals", icon: CheckCheck },
-  { label: "Simulator", href: "/app/simulator", icon: Radar },
-  { label: "Leak Scanner", href: "/app/leak-scanner", icon: DatabaseZap },
+  { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
+  { label: "Simulator", href: "/app/simulator", icon: Crosshair },
+  { label: "Leak Scanner", href: "/app/leak-scanner", icon: KeyRound },
   { label: "Network", href: "/app/network", icon: Activity },
   { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
-  { label: "Audit Logs", href: "/app/audit-logs", icon: ClipboardList },
+  { label: "Audit Logs", href: "/app/audit-logs", icon: ScrollText },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
-const ROLE_OPTIONS: { value: PrototypeRole; label: string }[] = [
-  { value: "student", label: "Student" },
-  { value: "faculty", label: "Faculty" },
-  { value: "admin", label: "Admin" },
-];
+const ROLE_LABELS: Record<UserRole, string> = {
+  student: "Student",
+  faculty: "Faculty",
+  admin: "Institution Admin",
+  super_admin: "Super Admin",
+};
+
+// Note: Sidebar navigation is built from the verified user.role for UX only;
+// the backend remains the source of truth for authorization on every endpoint.
+function getNavForRole(role: UserRole): readonly NavItem[] {
+  if (role === "admin" || role === "super_admin") {
+    return ADMIN_NAV;
+  }
+  return REPORTER_NAV;
+}
+
+function isNavItemActive(pathname: string, href: string): boolean {
+  if (href === "/app") {
+    return pathname === "/app";
+  }
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { role, setRole, notifications, markAllNotificationsRead } =
-    usePrototypeApp();
+  const { user, logout } = useAuth();
+  const {
+    notifications,
+    unreadCount,
+    markNotificationRead,
+    markAllNotificationsRead,
+  } = useMockIncidents();
+
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const notifRef = useRef<HTMLDivElement>(null);
-  const userMenuRef = useRef<HTMLDivElement>(null);
-
-  const navItems =
-    role === "admin" ? ADMIN_NAV_ITEMS : REPORTER_NAV_ITEMS;
-  const persona = PROTOTYPE_PERSONAS[role];
-  const unreadCount = notifications.filter((n) => n.unread).length;
-
-  useEffect(() => {
-    function handleOutsideClick(event: MouseEvent) {
-      const target = event.target as Node;
-      if (notifRef.current && !notifRef.current.contains(target)) {
-        setNotificationsOpen(false);
-      }
-      if (userMenuRef.current && !userMenuRef.current.contains(target)) {
-        setUserMenuOpen(false);
-      }
-    }
-
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  function isActivePath(href: string): boolean {
-    if (href === "/app") return pathname === "/app";
-    return pathname === href || pathname.startsWith(`${href}/`);
+  if (!user) {
+    return null;
   }
 
-  function renderSidebarContent(onNavigate?: () => void) {
-    return (
-      <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
-          <Link
-            href="/"
-            onClick={onNavigate}
-            className="flex items-center gap-2.5 font-semibold tracking-tight text-foreground"
-          >
-            <span className="flex size-8 items-center justify-center rounded-lg border border-primary/35 bg-primary/10 text-primary">
-              <ShieldCheck className="size-4" aria-hidden="true" />
-            </span>
-            <span className="text-sm">CyberShield Campus</span>
-          </Link>
-          {onNavigate && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close navigation"
-              onClick={onNavigate}
-            >
-              <X className="size-4" />
-            </Button>
-          )}
-        </div>
+  const navItems = getNavForRole(user.role);
+  const roleLabel = ROLE_LABELS[user.role];
 
-        <div className="px-4 pt-4 pb-2">
-          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-            {role === "admin" ? "SOC Administration" : "Campus Reporter Portal"}
-          </p>
-        </div>
+  const closeMenus = () => {
+    setNotifOpen(false);
+    setUserMenuOpen(false);
+  };
 
-        <nav
-          aria-label="Portal navigation"
-          className="flex-1 space-y-1 overflow-y-auto px-3 py-1"
+  const renderSidebarContent = (onNavigate?: () => void) => (
+    <div className="flex h-full flex-col">
+      <div className="flex h-16 items-center gap-2.5 border-b border-border/80 px-4">
+        <Link
+          href="/"
+          onClick={onNavigate}
+          className="flex min-w-0 items-center gap-2.5 font-semibold tracking-tight text-foreground"
         >
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isActivePath(item.href);
-
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                  active
-                    ? "bg-primary/15 text-primary ring-1 ring-primary/30"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",
-                )}
-              >
-                <Icon className="size-4 shrink-0" aria-hidden="true" />
-                <span className="truncate">{item.label}</span>
-              </Link>
-            );
-          })}
-        </nav>
-
-        <div className="border-t border-sidebar-border p-3">
-          <div className="rounded-lg border border-border/80 bg-card/60 p-2.5 text-xs">
-            <p className="font-medium text-foreground">{persona.institution}</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">
-              Prototype mock workspace
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/35 bg-primary/10 text-primary">
+            <ShieldCheck className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">CyberShield</p>
+            <p className="truncate font-mono text-[10px] text-primary">
+              {user.role === "admin" || user.role === "super_admin"
+                ? "SOC Operations"
+                : "Campus Portal"}
             </p>
           </div>
+        </Link>
+      </div>
+
+      <nav
+        aria-label="Portal Navigation"
+        className="flex-1 overflow-y-auto px-3 py-4"
+      >
+        <p className="mb-2 px-2.5 font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+          {roleLabel}
+        </p>
+        <ul className="flex flex-col gap-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = isNavItemActive(pathname, item.href);
+            return (
+              <li key={item.href}>
+                <Link
+                  href={item.href}
+                  onClick={() => {
+                    closeMenus();
+                    onNavigate?.();
+                  }}
+                  className={cn(
+                    "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                    active
+                      ? "border border-primary/35 bg-primary/12 text-primary shadow-xs"
+                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                  )}
+                >
+                  <span className="flex min-w-0 items-center gap-2.5">
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  {item.badge && (
+                    <Badge
+                      variant="outline"
+                      className="h-4 border-border/80 px-1 font-mono text-[9px]"
+                    >
+                      {item.badge}
+                    </Badge>
+                  )}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+
+      <div className="border-t border-border/80 p-3">
+        <div className="rounded-lg border border-border/70 bg-muted/35 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="truncate text-xs font-medium text-foreground">
+              {user.full_name}
+            </span>
+            <Badge
+              variant="outline"
+              className="border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
+            >
+              {user.role}
+            </Badge>
+          </div>
+          <p className="mt-1 truncate text-[11px] text-muted-foreground">
+            {user.email}
+          </p>
         </div>
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
-      {/* Desktop persistent sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-sidebar-border lg:flex lg:flex-col">
-        <div className="sticky top-0 h-screen w-64">
-          {renderSidebarContent()}
-        </div>
+      {/* Desktop Sidebar */}
+      <aside className="hidden w-64 shrink-0 border-r border-border/80 bg-card/70 lg:block">
+        <div className="sticky top-0 h-screen">{renderSidebarContent()}</div>
       </aside>
 
-      {/* Mobile collapsible sidebar drawer */}
+      {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
-            aria-hidden="true"
+          <button
+            type="button"
+            aria-label="Close navigation drawer"
             onClick={() => setMobileNavOpen(false)}
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
           />
-          <div className="relative z-10 w-64 max-w-[82vw] border-r border-sidebar-border shadow-2xl">
+          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="Close navigation menu"
+              onClick={() => setMobileNavOpen(false)}
+              className="absolute top-3.5 right-3"
+            >
+              <X className="size-4" />
+            </Button>
             {renderSidebarContent(() => setMobileNavOpen(false))}
-          </div>
+          </aside>
         </div>
       )}
 
-      {/* Main content area */}
+      {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border/80 bg-background/85 px-4 backdrop-blur-md sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
               variant="outline"
-              size="icon-sm"
-              className="lg:hidden"
+              size="icon"
               aria-label="Open navigation menu"
               onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden"
             >
               <Menu className="size-4" />
             </Button>
-            <Badge
-              variant="outline"
-              className="hidden border-primary/35 bg-primary/10 font-mono text-[11px] text-primary sm:inline-flex"
-            >
-              {persona.institution}
-            </Badge>
-            <span className="truncate text-xs text-muted-foreground sm:hidden">
-              {persona.badge} View
-            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="truncate text-sm font-semibold sm:text-base">
+                  CyberShield Portal
+                </span>
+                <Badge
+                  variant="outline"
+                  className="hidden border-success/40 bg-success/10 font-mono text-[10px] text-success sm:inline-flex"
+                >
+                  Authenticated
+                </Badge>
+              </div>
+              <p className="hidden truncate text-xs text-muted-foreground sm:block">
+                {user.institution_id
+                  ? `Institution-scoped session (${roleLabel})`
+                  : "Platform-wide governance session (Super Admin)"}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* PROTOTYPE ONLY: Client-side mock role switcher.
-                Replace with real backend-verified roles (JWT + RBAC) in P1. */}
-            <div className="flex items-center gap-2">
-              <span className="hidden font-mono text-[11px] text-muted-foreground md:inline">
-                Prototype role
-              </span>
-              <Select
-                items={ROLE_OPTIONS}
-                value={role}
-                onValueChange={(nextRole) => {
-                  if (nextRole) setRole(nextRole as PrototypeRole);
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Prototype role"
-                  className="h-8 w-[124px] border-primary/35 bg-card text-xs font-medium sm:w-[136px]"
-                >
-                  <SelectValue placeholder="Prototype role" />
-                </SelectTrigger>
-                <SelectContent align="end">
-                  {ROLE_OPTIONS.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
             {/* Notifications Bell */}
-            <div ref={notifRef} className="relative">
+            <div className="relative">
               <Button
                 type="button"
                 variant="outline"
-                size="icon-sm"
-                aria-label="Toggle notifications"
-                aria-expanded={notificationsOpen}
+                size="icon"
+                aria-label="Notifications"
+                aria-expanded={notifOpen}
                 onClick={() => {
-                  setNotificationsOpen((open) => !open);
                   setUserMenuOpen(false);
+                  setNotifOpen((prev) => !prev);
                 }}
                 className="relative"
               >
                 <Bell className="size-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-danger text-[10px] font-semibold text-danger-foreground">
+                  <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-danger font-mono text-[10px] font-semibold text-white">
                     {unreadCount}
                   </span>
                 )}
               </Button>
 
-              {notificationsOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-3 shadow-2xl">
-                  <div className="mb-2.5 flex items-center justify-between border-b border-border/70 pb-2">
-                    <span className="text-xs font-semibold text-foreground">
-                      Notifications ({notifications.length})
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-3 shadow-2xl">
+                  <div className="mb-2 flex items-center justify-between border-b border-border/70 pb-2">
+                    <span className="text-xs font-semibold">
+                      Security Alerts (Mock Preview)
                     </span>
                     <button
                       type="button"
                       onClick={markAllNotificationsRead}
-                      className="text-[11px] font-medium text-primary hover:underline"
+                      className="flex items-center gap-1 text-[11px] text-primary hover:underline"
                     >
+                      <CheckCheck className="size-3" />
                       Mark all read
                     </button>
                   </div>
                   <div className="flex flex-col gap-2">
-                    {notifications.map((notif) => (
-                      <div
-                        key={notif.id}
+                    {notifications.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => markNotificationRead(item.id)}
                         className={cn(
-                          "rounded-lg border p-2.5 text-xs transition-colors",
-                          notif.unread
-                            ? "border-primary/30 bg-primary/5"
-                            : "border-border/70 bg-card/40 opacity-80",
+                          "rounded-lg border p-2.5 text-left transition-colors",
+                          item.unread
+                            ? "border-primary/35 bg-primary/5"
+                            : "border-border/60 bg-muted/20 opacity-80",
                         )}
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="font-medium text-foreground">
-                            {notif.title}
-                          </p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-foreground">
+                            {item.title}
+                          </span>
                           <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                            {notif.timeAgo}
+                            {item.timeAgo}
                           </span>
                         </div>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {notif.detail}
+                          {item.detail}
                         </p>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -325,59 +341,73 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
 
             {/* User Menu */}
-            <div ref={userMenuRef} className="relative">
+            <div className="relative">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                aria-label="User menu"
                 aria-expanded={userMenuOpen}
                 onClick={() => {
-                  setUserMenuOpen((open) => !open);
-                  setNotificationsOpen(false);
+                  setNotifOpen(false);
+                  setUserMenuOpen((prev) => !prev);
                 }}
-                className="gap-1.5 px-2.5"
+                className="h-9 gap-2 px-2.5"
               >
-                <span className="flex size-5 items-center justify-center rounded-full bg-primary/15 text-primary">
-                  <User className="size-3" aria-hidden="true" />
+                <span className="flex size-6 items-center justify-center rounded-full bg-primary/15 font-mono text-xs font-semibold text-primary">
+                  {user.full_name.charAt(0).toUpperCase()}
                 </span>
-                <span className="hidden max-w-[110px] truncate text-xs sm:inline">
-                  {persona.name}
+                <span className="hidden max-w-28 truncate text-xs font-medium sm:inline">
+                  {user.full_name}
                 </span>
-                <ChevronDown className="size-3.5 text-muted-foreground" />
               </Button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-popover p-2 shadow-2xl">
-                  <div className="border-b border-border/70 px-2.5 py-2">
-                    <p className="text-sm font-medium text-foreground">
-                      {persona.name}
+                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-card p-3 shadow-2xl">
+                  <div className="border-b border-border/70 pb-2.5">
+                    <p className="truncate text-xs font-semibold text-foreground">
+                      {user.full_name}
                     </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {persona.email}
+                    <p className="truncate text-[11px] text-muted-foreground">
+                      {user.email}
                     </p>
                     <Badge
                       variant="outline"
                       className="mt-1.5 border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
                     >
-                      {persona.badge} (Prototype)
+                      {roleLabel}
                     </Badge>
                   </div>
-                  <div className="mt-1.5 flex flex-col gap-1 text-xs">
+                  <div className="mt-2 flex flex-col gap-1">
                     <Link
-                      href="/"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="rounded-lg px-2.5 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      href="/app/profile"
+                      onClick={closeMenus}
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
                     >
-                      Public Landing Page
+                      <UserCircle className="size-3.5 text-primary" />
+                      Profile & Login History
                     </Link>
-                    <Link
-                      href="/login"
-                      onClick={() => setUserMenuOpen(false)}
-                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    {(user.role === "admin" || user.role === "super_admin") && (
+                      <Link
+                        href="/app/users"
+                        onClick={closeMenus}
+                        className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                      >
+                        <Users className="size-3.5 text-primary" />
+                        Users & Approvals
+                      </Link>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeMenus();
+                        void logout();
+                      }}
+                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-danger transition-colors hover:bg-danger/10"
                     >
-                      <LogOut className="size-3.5" aria-hidden="true" />
-                      Sign Out (Prototype Login)
-                    </Link>
+                      <LogOut className="size-3.5" />
+                      Sign Out
+                    </button>
                   </div>
                 </div>
               )}

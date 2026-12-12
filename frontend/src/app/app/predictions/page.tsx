@@ -12,6 +12,7 @@ export default function PredictionsPlaceholderPage() {
         "All predictive risk outputs are clearly labeled as estimates.",
         "Feeds proactive awareness campaigns for targeted departments.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

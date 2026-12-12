@@ -1,13 +1,13 @@
 "use client";
 
 import { AdminDashboard } from "@/components/app/admin-dashboard";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
 import { ReporterDashboard } from "@/components/app/reporter-dashboard";
+import { useAuth } from "@/lib/auth";
 
 export default function AppDashboardPage() {
-  const { role } = usePrototypeApp();
+  const { user } = useAuth();
 
-  if (role === "admin") {
+  if (user?.role === "admin" || user?.role === "super_admin") {
     return <AdminDashboard />;
   }
 

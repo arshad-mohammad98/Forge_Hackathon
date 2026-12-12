@@ -12,6 +12,7 @@ export default function LeakScannerPlaceholderPage() {
         "Uses only synthetic or authorized breach intelligence feeds.",
         "Links exposed accounts to remediation approval workflows.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

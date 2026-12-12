@@ -12,6 +12,7 @@ export default function AuditLogsPlaceholderPage() {
         "Filterable by actor, action, entity type, and date range.",
         "Enforces strict tenant isolation via backend institution_id scoping.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

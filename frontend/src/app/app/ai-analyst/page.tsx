@@ -12,6 +12,7 @@ export default function AiAnalystPlaceholderPage() {
         "Produces investigation summaries and proposed containment actions.",
         "Never executes actions directly — every proposal waits in Approvals.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

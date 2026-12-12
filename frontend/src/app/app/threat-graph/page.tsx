@@ -12,6 +12,7 @@ export default function ThreatGraphPlaceholderPage() {
         "Automatic linking of matching senders, domains, and target departments.",
         "Strict institution_id scoping to isolate tenant intelligence.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

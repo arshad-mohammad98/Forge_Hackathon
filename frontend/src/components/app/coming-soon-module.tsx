@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowLeft, Construction } from "lucide-react";
 
+import { RoleGuard } from "@/components/app/role-guard";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -10,6 +11,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import type { UserRole } from "@/lib/auth";
 import { cn } from "cn";
 
 interface ComingSoonModuleProps {
@@ -18,6 +20,7 @@ interface ComingSoonModuleProps {
   phase: string;
   description: string;
   highlights: readonly string[];
+  allowedRoles?: readonly UserRole[];
 }
 
 export function ComingSoonModule({
@@ -26,8 +29,9 @@ export function ComingSoonModule({
   phase,
   description,
   highlights,
+  allowedRoles,
 }: ComingSoonModuleProps) {
-  return (
+  const content = (
     <div className="mx-auto max-w-4xl">
       <div className="mb-6">
         <Link
@@ -84,4 +88,10 @@ export function ComingSoonModule({
       </Card>
     </div>
   );
+
+  if (allowedRoles && allowedRoles.length > 0) {
+    return <RoleGuard allowedRoles={allowedRoles}>{content}</RoleGuard>;
+  }
+
+  return content;
 }

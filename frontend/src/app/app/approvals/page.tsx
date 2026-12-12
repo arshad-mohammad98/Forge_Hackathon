@@ -12,6 +12,7 @@ export default function ApprovalsPlaceholderPage() {
         "Side-by-side evidence, risk score, and proposed remediation steps.",
         "Every approval and rejection writes an immutable audit_log entry.",
       ]}
+      allowedRoles={["admin", "super_admin"]}
     />
   );
 }

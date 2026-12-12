@@ -9,7 +9,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
-import { usePrototypeApp } from "@/components/app/prototype-role-context";
+import { useMockIncidents } from "@/components/app/mock-incidents-context";
 import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -18,13 +18,20 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { PROTOTYPE_PERSONAS } from "@/lib/mock-data";
+import { useAuth } from "@/lib/auth";
 import { cn } from "cn";
 
 export default function MyReportsPage() {
   const router = useRouter();
-  const { role, incidents } = usePrototypeApp();
-  const persona = PROTOTYPE_PERSONAS[role];
+  const { user } = useAuth();
+  const { incidents } = useMockIncidents();
+  const role = user?.role ?? "student";
+  const persona = {
+    name: user?.full_name ?? "Reporter",
+    email: user?.email ?? "",
+    institution: user?.institution_id ? "Your Institution" : "CyberShield Campus",
+    badge: role,
+  };
 
   // For admin prototype preview, show student reports fallback or all;
   // for student/faculty, scope list to current mock persona's submissions.
