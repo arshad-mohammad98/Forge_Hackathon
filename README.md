@@ -1,8 +1,13 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P0 in progress
+Status: P0 complete — UI prototype ready (P1 next)
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
+
+### Implemented Prototype Routes
+- `/` — Security-operations landing page (hero, 5-step loop, 8-module feature grid, live `/api/health` badge)
+- `/login` — Client-validated login prototype
+- `/register` — Role-card onboarding prototype (`Student`, `Faculty`, `Administrator`) with mock institution directory
 
 ## Core Loop
 

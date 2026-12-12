@@ -65,12 +65,12 @@ Report -> AI analysis -> Link related incidents -> AI-suggested response -> Admi
 
 ## Phase Plan (P0–P6)
 
-### P0 — Project Setup, Documentation & Rules *(In Progress)*
+### P0 — Project Setup, Documentation & Rules *(Complete)*
 - [x] Create base folder structure (`frontend/`, `backend/`, `data/`, `docs/`)
 - [x] Author `docs/PROJECT_CONTEXT.md` with architecture, roles, statuses, modules, and phase plan
 - [x] Create engineering & security rules (`AGENTS.md` and workspace rule)
 - [x] Create root `README.md`
-- [ ] Prepare `.env.example` templates and transition to P1 scaffolding
+- [x] Prepare `.env.example` templates and transition to P1 scaffolding
 
 ### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline)
 - [ ] Configure FastAPI + SQLAlchemy + Alembic (SQLite dev, PostgreSQL-ready)
