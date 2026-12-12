@@ -1,6 +1,7 @@
-"""Pydantic schemas for registration and email verification."""
+"""Pydantic schemas for registration, email verification, and authentication."""
 
 import re
+from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -21,6 +22,19 @@ def _validate_and_normalize_email(value: str) -> str:
     ):
         raise ValueError("Enter a valid email address.")
     return normalized
+
+
+def _validate_password_complexity(value: str) -> str:
+    """Enforce minimum password length with at least one letter and one number."""
+    if len(value) < MIN_PASSWORD_LENGTH:
+        raise ValueError(
+            f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+        )
+    if not any(ch.isalpha() for ch in value):
+        raise ValueError("Password must contain at least one letter.")
+    if not any(ch.isdigit() for ch in value):
+        raise ValueError("Password must contain at least one number.")
+    return value
 
 
 class _BaseRegisterRequest(BaseModel):
@@ -49,16 +63,8 @@ class _BaseRegisterRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password_complexity(cls, value: str) -> str:
-        if len(value) < MIN_PASSWORD_LENGTH:
-            raise ValueError(
-                f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
-            )
-        if not any(ch.isalpha() for ch in value):
-            raise ValueError("Password must contain at least one letter.")
-        if not any(ch.isdigit() for ch in value):
-            raise ValueError("Password must contain at least one number.")
-        return value
+    def validate_password(cls, value: str) -> str:
+        return _validate_password_complexity(value)
 
     @model_validator(mode="after")
     def validate_passwords_match(self) -> "_BaseRegisterRequest":
@@ -123,6 +129,80 @@ class ResendVerificationRequest(BaseModel):
     @classmethod
     def validate_email(cls, value: str) -> str:
         return _validate_and_normalize_email(value)
+
+
+class LoginRequest(BaseModel):
+    """Request payload for user login."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class ChangePasswordRequest(BaseModel):
+    """Request payload for changing an authenticated user's password."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    confirm_new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_password_complexity(value)
+
+    @model_validator(mode="after")
+    def validate_confirm_matches(self) -> "ChangePasswordRequest":
+        if self.new_password != self.confirm_new_password:
+            raise ValueError("confirm_new_password must match new_password.")
+        return self
+
+
+class UserSummary(BaseModel):
+    """Safe user profile summary containing no password or token hashes."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    institution_id: str | None
+    department_id: str | None
+    role: UserRole
+    status: AccountStatus
+    full_name: str
+    email: str
+    email_verified: bool
+    phone: str | None
+    last_login_at: datetime | None
+    created_at: datetime
+
+
+class LoginResponse(BaseModel):
+    """Access token response; refresh token is delivered strictly via httpOnly cookie."""
+
+    access_token: str
+    token_type: str = "bearer"
+    user: UserSummary
+
+
+class LoginHistoryItem(BaseModel):
+    """Login attempt entry exposed to the authenticated user."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    email_attempted: str
+    success: bool
+    ip_address: str | None
+    user_agent: str | None
+    created_at: datetime
 
 
 class RegisterResponse(BaseModel):

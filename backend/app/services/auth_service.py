@@ -9,7 +9,19 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password, hash_token
+from app.core.config import settings
+from app.core.rate_limit import (
+    check_login_not_locked,
+    clear_login_failures,
+    record_login_failure,
+)
+from app.core.security import (
+    create_access_token,
+    generate_refresh_token,
+    hash_password,
+    hash_token,
+    verify_password,
+)
 from app.models import (
     AccountStatus,
     AdminInvitation,
@@ -17,6 +29,8 @@ from app.models import (
     Department,
     EmailVerificationToken,
     Institution,
+    LoginHistory,
+    RefreshToken,
     StaffProfile,
     StudentProfile,
     User,
@@ -24,10 +38,14 @@ from app.models import (
 )
 from app.schemas.auth import (
     AdminRegister,
+    ChangePasswordRequest,
     FacultyRegister,
+    LoginRequest,
+    LoginResponse,
     MessageResponse,
     RegisterResponse,
     StudentRegister,
+    UserSummary,
     VerifyEmailResponse,
 )
 from app.services.email_service import EmailService
@@ -503,3 +521,337 @@ def resend_verification(
         email_service.send_verification_email(user.email, raw_token)
 
     return MessageResponse(message=_GENERIC_RESEND_MESSAGE)
+
+
+def _record_failed_login(
+    db: Session,
+    *,
+    user: User | None,
+    email_attempted: str,
+    reason: str,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> None:
+    db.add(
+        LoginHistory(
+            user_id=user.id if user else None,
+            email_attempted=email_attempted,
+            success=False,
+            ip_address=ip_address,
+            user_agent=user_agent[:512] if user_agent else None,
+        )
+    )
+    _write_audit_log(
+        db,
+        institution_id=user.institution_id if user else None,
+        actor_user_id=user.id if user else None,
+        action="auth.login_failed",
+        entity_type="user",
+        entity_id=user.id if user else email_attempted,
+        metadata={"reason": reason},
+        ip_address=ip_address,
+    )
+    db.commit()
+
+
+def _revoke_all_user_refresh_tokens(db: Session, user_id: str, now: datetime) -> None:
+    db.execute(
+        update(RefreshToken)
+        .where(
+            RefreshToken.user_id == user_id,
+            RefreshToken.revoked_at.is_(None),
+        )
+        .values(revoked_at=now)
+    )
+
+
+def login_user(
+    db: Session,
+    payload: LoginRequest,
+    ip_address: str | None,
+    user_agent: str | None,
+) -> tuple[LoginResponse, str]:
+    """Authenticate credentials in strict order, enforce status, and issue tokens."""
+    check_login_not_locked(ip_address, payload.email)
+
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        _record_failed_login(
+            db,
+            user=user,
+            email_attempted=payload.email,
+            reason="invalid_credentials",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        record_login_failure(ip_address, payload.email)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password.",
+        )
+
+    if not user.email_verified:
+        _record_failed_login(
+            db,
+            user=user,
+            email_attempted=payload.email,
+            reason="email_not_verified",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Please verify your email before logging in. "
+                f"Account status: {user.status.value}."
+            ),
+        )
+
+    if user.status == AccountStatus.PENDING_APPROVAL:
+        _record_failed_login(
+            db,
+            user=user,
+            email_attempted=payload.email,
+            reason="pending_approval",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Your account is awaiting administrator approval. "
+                f"Account status: {user.status.value}."
+            ),
+        )
+
+    if user.status != AccountStatus.ACTIVE:
+        _record_failed_login(
+            db,
+            user=user,
+            email_attempted=payload.email,
+            reason=user.status.value,
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Account cannot log in. Status: {user.status.value}.",
+        )
+
+    now = _utc_now()
+    user.last_login_at = now
+    access_token = create_access_token(
+        user_id=user.id,
+        role=user.role.value,
+        institution_id=user.institution_id,
+    )
+    raw_refresh = generate_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(raw_refresh),
+            expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
+    )
+    db.add(
+        LoginHistory(
+            user_id=user.id,
+            email_attempted=user.email,
+            success=True,
+            ip_address=ip_address,
+            user_agent=user_agent[:512] if user_agent else None,
+        )
+    )
+    _write_audit_log(
+        db,
+        institution_id=user.institution_id,
+        actor_user_id=user.id,
+        action="auth.login_success",
+        entity_type="user",
+        entity_id=user.id,
+        metadata={"role": user.role.value},
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(user)
+    clear_login_failures(user.email)
+
+    return (
+        LoginResponse(
+            access_token=access_token,
+            user=UserSummary.model_validate(user),
+        ),
+        raw_refresh,
+    )
+
+
+def refresh_session(
+    db: Session,
+    raw_refresh_token: str | None,
+    ip_address: str | None,
+) -> tuple[LoginResponse, str]:
+    """Rotate refresh token; revoke all user refresh tokens if reuse is detected."""
+    if not raw_refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing refresh token.",
+        )
+
+    now = _utc_now()
+    token_row = db.scalar(
+        select(RefreshToken).where(
+            RefreshToken.token_hash == hash_token(raw_refresh_token)
+        )
+    )
+    if token_row is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token.",
+        )
+
+    if token_row.revoked_at is not None:
+        # Reuse of an already-rotated/revoked refresh token indicates theft;
+        # immediately revoke every active refresh session for that user.
+        _revoke_all_user_refresh_tokens(db, token_row.user_id, now)
+        owner = db.get(User, token_row.user_id)
+        _write_audit_log(
+            db,
+            institution_id=owner.institution_id if owner else None,
+            actor_user_id=token_row.user_id,
+            action="auth.refresh_reuse_detected",
+            entity_type="refresh_token",
+            entity_id=token_row.id,
+            metadata={"revoked_all": True},
+            ip_address=ip_address,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token reuse detected. All sessions revoked.",
+        )
+
+    if _ensure_utc(token_row.expires_at) <= now:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh token has expired.",
+        )
+
+    user = db.get(User, token_row.user_id)
+    if (
+        user is None
+        or not user.email_verified
+        or user.status != AccountStatus.ACTIVE
+    ):
+        token_row.revoked_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account is inactive or suspended.",
+        )
+
+    token_row.revoked_at = now
+    new_raw_refresh = generate_refresh_token()
+    db.add(
+        RefreshToken(
+            user_id=user.id,
+            token_hash=hash_token(new_raw_refresh),
+            expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        )
+    )
+    access_token = create_access_token(
+        user_id=user.id,
+        role=user.role.value,
+        institution_id=user.institution_id,
+    )
+    db.commit()
+
+    return (
+        LoginResponse(
+            access_token=access_token,
+            user=UserSummary.model_validate(user),
+        ),
+        new_raw_refresh,
+    )
+
+
+def logout_session(
+    db: Session,
+    raw_refresh_token: str | None,
+    ip_address: str | None,
+) -> MessageResponse:
+    """Revoke the current refresh token if present and write a logout audit entry."""
+    if raw_refresh_token:
+        token_row = db.scalar(
+            select(RefreshToken).where(
+                RefreshToken.token_hash == hash_token(raw_refresh_token)
+            )
+        )
+        if token_row is not None and token_row.revoked_at is None:
+            now = _utc_now()
+            token_row.revoked_at = now
+            user = db.get(User, token_row.user_id)
+            _write_audit_log(
+                db,
+                institution_id=user.institution_id if user else None,
+                actor_user_id=token_row.user_id,
+                action="auth.logout",
+                entity_type="refresh_token",
+                entity_id=token_row.id,
+                metadata={},
+                ip_address=ip_address,
+            )
+            db.commit()
+
+    return MessageResponse(message="Logged out successfully.")
+
+
+def change_password(
+    db: Session,
+    current_user: User,
+    payload: ChangePasswordRequest,
+    ip_address: str | None,
+) -> MessageResponse:
+    """Verify current password, update hash, and revoke all refresh tokens."""
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect.",
+        )
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must differ from current password.",
+        )
+
+    now = _utc_now()
+    current_user.password_hash = hash_password(payload.new_password)
+    _revoke_all_user_refresh_tokens(db, current_user.id, now)
+    _write_audit_log(
+        db,
+        institution_id=current_user.institution_id,
+        actor_user_id=current_user.id,
+        action="auth.password_changed",
+        entity_type="user",
+        entity_id=current_user.id,
+        metadata={"revoked_all_refresh_tokens": True},
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    return MessageResponse(message="Password updated. All refresh sessions revoked.")
+
+
+def get_user_login_history(
+    db: Session,
+    user_id: str,
+    limit: int = 20,
+) -> list[LoginHistory]:
+    """Return recent login attempts for the authenticated user."""
+    return list(
+        db.scalars(
+            select(LoginHistory)
+            .where(LoginHistory.user_id == user_id)
+            .order_by(LoginHistory.created_at.desc())
+            .limit(limit)
+        ).all()
+    )

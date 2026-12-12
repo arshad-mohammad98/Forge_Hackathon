@@ -1,17 +1,25 @@
-"""Authentication registration and email verification API routes."""
+"""Authentication registration, verification, login, refresh, logout, and profile routes."""
 
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import rate_limit
+from app.models import LoginHistory, User
 from app.schemas.auth import (
     AdminRegister,
+    ChangePasswordRequest,
     FacultyRegister,
+    LoginHistoryItem,
+    LoginRequest,
+    LoginResponse,
     MessageResponse,
     RegisterResponse,
     ResendVerificationRequest,
     StudentRegister,
+    UserSummary,
     VerifyEmailRequest,
     VerifyEmailResponse,
 )
@@ -20,9 +28,38 @@ from app.services.email_service import EmailService, get_email_service
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+REFRESH_COOKIE_NAME = "refresh_token"
+REFRESH_COOKIE_PATH = "/api/auth"
+
 
 def _client_ip(request: Request) -> str | None:
     return request.client.host if request.client else None
+
+
+def _user_agent(request: Request) -> str | None:
+    return request.headers.get("user-agent")
+
+
+def _set_refresh_cookie(response: Response, raw_refresh_token: str) -> None:
+    response.set_cookie(
+        key=REFRESH_COOKIE_NAME,
+        value=raw_refresh_token,
+        httponly=True,
+        samesite="lax",
+        secure=settings.ENV.strip().lower() == "production",
+        path=REFRESH_COOKIE_PATH,
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key=REFRESH_COOKIE_NAME,
+        path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=settings.ENV.strip().lower() == "production",
+    )
 
 
 @router.post(
@@ -101,3 +138,102 @@ def resend_verification(
 ) -> MessageResponse:
     """Resend email verification instructions without enumerating accounts."""
     return auth_service.resend_verification(db, payload.email, email_service)
+
+
+@router.post(
+    "/login",
+    response_model=LoginResponse,
+    status_code=status.HTTP_200_OK,
+)
+def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> LoginResponse:
+    """Authenticate a user, issue an access token, and set an httpOnly refresh cookie."""
+    login_response, raw_refresh = auth_service.login_user(
+        db,
+        payload,
+        _client_ip(request),
+        _user_agent(request),
+    )
+    _set_refresh_cookie(response, raw_refresh)
+    return login_response
+
+
+@router.post(
+    "/refresh",
+    response_model=LoginResponse,
+    status_code=status.HTTP_200_OK,
+)
+def refresh(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> LoginResponse:
+    """Rotate refresh cookie and issue a fresh access token."""
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    login_response, new_raw_refresh = auth_service.refresh_session(
+        db,
+        raw_refresh,
+        _client_ip(request),
+    )
+    _set_refresh_cookie(response, new_raw_refresh)
+    return login_response
+
+
+@router.post(
+    "/logout",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def logout(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Revoke current refresh token and clear the refresh cookie."""
+    raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
+    result = auth_service.logout_session(db, raw_refresh, _client_ip(request))
+    _clear_refresh_cookie(response)
+    return result
+
+
+@router.get("/me", response_model=UserSummary)
+def get_me(current_user: User = Depends(get_current_user)) -> User:
+    """Return the authenticated user's profile summary."""
+    return current_user
+
+
+@router.post(
+    "/change-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Change the current user's password and revoke all active refresh sessions."""
+    result = auth_service.change_password(
+        db,
+        current_user,
+        payload,
+        _client_ip(request),
+    )
+    _clear_refresh_cookie(response)
+    return result
+
+
+@router.get("/login-history", response_model=list[LoginHistoryItem])
+def list_login_history(
+    limit: int = Query(default=20, ge=1, le=100),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[LoginHistory]:
+    """Return the authenticated user's recent login attempts."""
+    return auth_service.get_user_login_history(db, current_user.id, limit=limit)

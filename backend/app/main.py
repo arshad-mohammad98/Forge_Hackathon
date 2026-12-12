@@ -1,15 +1,28 @@
 """FastAPI application entrypoint."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api import dev_test
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.institutions import router as institutions_router
+from app.core.config import settings, validate_runtime_security
 
-app = FastAPI(title="Cyber Platform API")
 
-# Restrict browser CORS strictly to the local Next.js frontend origin.
+@asynccontextmanager
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Validate critical security settings at application startup."""
+    validate_runtime_security(settings)
+    yield
+
+
+app = FastAPI(title="Cyber Platform API", lifespan=lifespan)
+
+# Restrict browser CORS strictly to the local Next.js frontend origin with credentials.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3000"],
@@ -21,3 +34,7 @@ app.add_middleware(
 app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(institutions_router, prefix="/api")
+
+# Mount RBAC test routes ONLY in development mode; disable in all other environments.
+if settings.ENV.strip().lower() == "development":
+    app.include_router(dev_test.router, prefix="/api")
