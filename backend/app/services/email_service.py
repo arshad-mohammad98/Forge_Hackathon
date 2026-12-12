@@ -12,9 +12,19 @@ class EmailService(Protocol):
     def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
         """Deliver an email verification link to the user."""
 
+    def send_account_status_email(
+        self,
+        recipient_email: str,
+        *,
+        full_name: str,
+        approved: bool,
+        reason: str | None = None,
+    ) -> None:
+        """Notify a user when their pending account is approved or rejected."""
+
 
 class ConsoleEmailService:
-    """Development email backend writing verification links to stdout."""
+    """Development email backend writing verification links and alerts to stdout."""
 
     def __init__(self, frontend_url: str, app_env: str) -> None:
         self.frontend_url = frontend_url.rstrip("/")
@@ -43,12 +53,43 @@ class ConsoleEmailService:
             flush=True,
         )
 
+    def send_account_status_email(
+        self,
+        recipient_email: str,
+        *,
+        full_name: str,
+        approved: bool,
+        reason: str | None = None,
+    ) -> None:
+        """Print approval/rejection notification email to console in dev mode."""
+        decision = "Approved" if approved else "Rejected"
+        reason_line = f"\nReason: {reason}" if reason else ""
+        print(
+            f"\n--- [DEV EMAIL] Account {decision} ---\n"
+            f"To: {recipient_email}\n"
+            f"Hello {full_name}, your CyberShield Campus account has been {decision.lower()}."
+            f"{reason_line}\n"
+            "----------------------------------------",
+            flush=True,
+        )
+
 
 class NoopEmailService:
     """Fallback silent backend when console printing is disabled."""
 
     def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
         """No-op placeholder for non-console environments until SMTP/API provider is wired."""
+        return None
+
+    def send_account_status_email(
+        self,
+        recipient_email: str,
+        *,
+        full_name: str,
+        approved: bool,
+        reason: str | None = None,
+    ) -> None:
+        """No-op placeholder for non-console environments."""
         return None
 
 

@@ -1,8 +1,7 @@
 """Registration and email verification business logic."""
 
 import secrets
-from datetime import datetime, timedelta, timezone
-from typing import Any
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
@@ -25,7 +24,6 @@ from app.core.security import (
 from app.models import (
     AccountStatus,
     AdminInvitation,
-    AuditLog,
     Department,
     EmailVerificationToken,
     Institution,
@@ -48,6 +46,12 @@ from app.schemas.auth import (
     UserSummary,
     VerifyEmailResponse,
 )
+from app.services.common import (
+    ensure_utc as _ensure_utc,
+    revoke_all_user_refresh_tokens as _revoke_all_user_refresh_tokens,
+    utc_now as _utc_now,
+    write_audit_log as _write_audit_log,
+)
 from app.services.email_service import EmailService
 
 VERIFICATION_TOKEN_TTL_HOURS = 24
@@ -57,41 +61,6 @@ _DUPLICATE_ACCOUNT_DETAIL = (
 _GENERIC_RESEND_MESSAGE = (
     "If an unverified account exists for that email, a verification link has been sent."
 )
-
-
-def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def _ensure_utc(dt: datetime) -> datetime:
-    """Normalize naive SQLite timestamps to UTC-aware datetimes for safe comparison."""
-    if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
-
-
-def _write_audit_log(
-    db: Session,
-    *,
-    institution_id: str | None,
-    actor_user_id: str | None,
-    action: str,
-    entity_type: str,
-    entity_id: str,
-    metadata: dict[str, Any],
-    ip_address: str | None,
-) -> None:
-    db.add(
-        AuditLog(
-            institution_id=institution_id,
-            actor_user_id=actor_user_id,
-            action=action,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            metadata_json=metadata,
-            ip_address=ip_address,
-        )
-    )
 
 
 def _get_active_institution_and_verify_domain(
@@ -552,17 +521,6 @@ def _record_failed_login(
         ip_address=ip_address,
     )
     db.commit()
-
-
-def _revoke_all_user_refresh_tokens(db: Session, user_id: str, now: datetime) -> None:
-    db.execute(
-        update(RefreshToken)
-        .where(
-            RefreshToken.user_id == user_id,
-            RefreshToken.revoked_at.is_(None),
-        )
-        .values(revoked_at=now)
-    )
 
 
 def login_user(

@@ -75,6 +75,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - **Login, JWT Access & Rotating Refresh Sessions:** `POST /api/auth/login` verifies credentials, `email_verified`, and `active` status (returning generic `401` on invalid credentials and safe `403` status errors on unverified/pending/suspended accounts), logs all attempts in `login_history` + `audit_logs`, enforces an in-memory 5-failure / 15-minute brute-force lockout (`429`) per IP and email, returns a 15-minute HS256 JWT (`sub`, `role`, `institution_id`, `type="access"`), and sets an opaque random refresh token in an `httpOnly`, `SameSite=Lax`, `path=/api/auth` cookie (`Secure` when `ENV=production`; `SECRET_KEY` placeholder/missing fails startup in production).
 - **Rotation, Reuse Detection, Logout & Profile:** `POST /api/auth/refresh` rotates the refresh cookie and revokes all user refresh tokens if a revoked token is replayed (`auth.refresh_reuse_detected`). `POST /api/auth/logout` revokes the refresh token and clears the cookie. `GET /api/auth/me`, `POST /api/auth/change-password` (revokes all refresh tokens), and `GET /api/auth/login-history` require a DB-verified active `get_current_user`.
 - **RBAC & Institution Scoping Dependencies:** `app/api/deps.py` provides `get_current_user` (always reloads user, role, and active status from the DB), `require_roles(*roles)`, `get_institution_scope` (`super_admin` is the only unscoped role), and `require_institution_record` (returns `404` on cross-institution access). Development-only `/api/_test/*` routes validate role dependencies when `ENV=development`.
+- **Approval Workflow, Invitations & Institution Onboarding:** `app/api/users_admin.py` and `app/services/user_service.py` implement `GET /api/admin/users/pending` (`admin` sees institution `pending_approval` faculty; `super_admin` sees `pending_approval` admins), `POST /api/admin/users/{id}/approve|reject|suspend|reactivate` (enforcing `404` cross-institution isolation, no self-approval/self-suspension, email notifications on approval/rejection, and full refresh token revocation on suspension), paginated `GET /api/admin/users` (default 20, max 100), `POST/GET /api/admin/invitations` + `/revoke` (super_admin only; plain code returned once, only SHA-256 hash stored), and `POST/GET /api/superadmin/institutions` + `/{id}/departments`, with `audit_logs` recorded on every action.
 
 ---
 
@@ -108,7 +109,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement mandatory `institution_id` query scoping helpers (`get_institution_scope`, `require_institution_record`) across protected APIs/services
 - [x] Implement JWT + rotating refresh token login, logout, password change, login history, and brute-force lockout
 - [x] Enforce backend RBAC (`get_current_user`, `require_roles`) and `audit_log` recording (dev `/api/_test/*` verified)
-- [ ] Implement admin and super-admin account approval endpoints (`pending_approval` -> `active` / `suspended`)
+- [x] Implement admin and super-admin account approval endpoints (`pending_approval` -> `active` / `suspended`), admin invitations, and institution onboarding
 - [ ] Connect Next.js authentication flows and role-gated views to backend APIs
 
 ### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3)
