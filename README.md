@@ -8,6 +8,10 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/` — Security-operations landing page (hero, 5-step loop, 8-module feature grid, live `/api/health` badge)
 - `/login` — Client-validated login prototype
 - `/register` — Role-card onboarding prototype (`Student`, `Faculty`, `Administrator`) with mock institution directory
+- `/app` — Logged-in portal prototype with collapsible sidebar, topbar `Prototype role` switcher (`student`, `faculty`, `admin`), mock notifications, and role-based dashboards (including Recharts admin analytics)
+- `/app/report`, `/app/scan`, `/app/reports`, `/app/reports/[id]` — Student/Faculty incident submission, mock scanner, and read-only report views
+- `/app/incidents`, `/app/incidents/[id]` — Admin filterable incident queue and interactive investigation detail workspace
+- `/app/alerts`, `/app/awareness`, `/app/threat-graph`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions`, `/app/audit-logs` — Phase-labeled module placeholder pages
 
 ## Core Loop
 
