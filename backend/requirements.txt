@@ -4,7 +4,7 @@ sqlalchemy
 alembic
 pydantic-settings
 python-dotenv
-passlib[argon2]
+passlib[argon2,bcrypt]
 python-jose[cryptography]
 python-multipart
 pytest

@@ -49,6 +49,23 @@ Report -> AI analysis -> Link related incidents -> AI-suggested response -> Admi
 
 ---
 
+## Foundation Database Schema
+
+All tables use string UUID (`String(36)`) primary keys (except 1:1 profile tables keyed by `user_id`) and SQLite/PostgreSQL-compatible types:
+
+- **`institutions`** — Multi-tenant root (`id`, `name`, `code` unique, `email_domain`, `is_active`).
+- **`departments`** — Scoped to `institutions.id` (`unique(institution_id, name)`).
+- **`users`** — Scoped to `institutions.id` (nullable only when `role = super_admin`), optional `departments.id`, lowercase unique `email`, `role` (`UserRole`), `status` (`AccountStatus`), `password_hash`, `email_verified`, `consented_at`, `last_login_at`.
+- **`student_profiles`** — 1:1 with `users.id` (`enrollment_number`, `course`, `current_year`, `semester`).
+- **`staff_profiles`** — 1:1 with `users.id` for `faculty` and `admin` (`employee_id`, `designation`).
+- **`admin_invitations`** — Scoped to `institutions.id`; stores SHA-256 `code_hash`, `created_by` and `used_by` referencing `users.id`, `expires_at`, `used_at`.
+- **`email_verification_tokens`** — Belongs to `users.id`; stores SHA-256 `token_hash`, `expires_at`, `used_at`.
+- **`refresh_tokens`** — Belongs to `users.id`; stores SHA-256 `token_hash`, `expires_at`, `revoked_at`.
+- **`login_history`** — Optional `users.id` FK (`SET NULL`), `email_attempted`, `success`, `ip_address`, `user_agent`, `created_at`.
+- **`audit_logs`** — Optional `institutions.id` and `actor_user_id` (`users.id`) FKs, `action`, `entity_type`, `entity_id`, `metadata` (JSON), `ip_address`, `created_at`; indexed on `(institution_id, created_at)` and `action`.
+
+---
+
 ## Modules (M1–M9)
 
 - **M1 — Auth, Roles, and Institutions:** Multi-institution tenancy, user registration/verification/approval lifecycle, JWT + refresh token authentication, and backend RBAC enforcement.
@@ -72,12 +89,13 @@ Report -> AI analysis -> Link related incidents -> AI-suggested response -> Admi
 - [x] Create root `README.md`
 - [x] Prepare `.env.example` templates and transition to P1 scaffolding
 
-### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline)
-- [ ] Configure FastAPI + SQLAlchemy + Alembic (SQLite dev, PostgreSQL-ready)
-- [ ] Implement institution model and mandatory `institution_id` query scoping
-- [ ] Implement Argon2/bcrypt password hashing, JWT + refresh tokens, and account statuses (`pending_verification`, `pending_approval`, `active`, `suspended`)
+### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline) *(In Progress)*
+- [x] Configure FastAPI + SQLAlchemy + Alembic (SQLite dev, PostgreSQL-ready) and foundation schema migration + dev seed
+- [x] Implement password/token hashing helpers (`hash_password`, `verify_password`, `hash_token`)
+- [ ] Implement mandatory `institution_id` query scoping in API/services
+- [ ] Implement JWT + refresh token auth and account lifecycle flows (`pending_verification`, `pending_approval`, `active`, `suspended`)
 - [ ] Enforce backend RBAC (`student`, `faculty`, `admin`, `super_admin`) and `audit_log` recording
-- [ ] Build Next.js App Router shell, authentication flows, and role-gated views
+- [ ] Connect Next.js authentication flows and role-gated views to backend APIs
 
 ### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3)
 - [ ] Implement incident submission, attachment type/size validation, and status lifecycle (`new`, `under_review`, `investigating`, `resolved`, `closed`)
