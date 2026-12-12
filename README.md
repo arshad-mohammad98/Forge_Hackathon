@@ -12,14 +12,47 @@ A multi-institution cybersecurity web platform where students and faculty report
 
 ```text
 .
-├── frontend/               # Next.js (App Router) + TypeScript + Tailwind + shadcn/ui (pending scaffold)
-├── backend/                # FastAPI + SQLAlchemy + Alembic + Pydantic (pending scaffold)
-├── data/                   # Synthetic and authorized datasets (pending)
+├── frontend/               # Next.js (App Router) + TypeScript + Tailwind + shadcn/ui
+├── backend/                # FastAPI + SQLAlchemy + Alembic + Pydantic
+├── data/                   # Synthetic and authorized datasets
 ├── docs/
 │   └── PROJECT_CONTEXT.md  # Project architecture, modules M1–M9, and phase plan P0–P6
 ├── AGENTS.md               # Mandatory engineering and security rules
-└── README.md               # Project overview and current phase status
+└── README.md               # Project overview and setup commands
 ```
+
+## Local Development Setup
+
+### Backend (`backend/`)
+
+```powershell
+cd backend
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+uvicorn app.main:app --reload
+```
+
+- Health endpoint: `http://localhost:8000/api/health`
+- Run tests:
+
+```powershell
+cd backend
+.\venv\Scripts\Activate.ps1
+pytest
+```
+
+### Frontend (`frontend/`)
+
+```powershell
+cd frontend
+npm install
+Copy-Item .env.example .env.local
+npm run dev
+```
+
+- App URL: `http://localhost:3000` (displays `Backend: connected` when the FastAPI server is reachable at `NEXT_PUBLIC_API_URL`, defaulting to `http://localhost:8000`)
 
 ## Documentation
 

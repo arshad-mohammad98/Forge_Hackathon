@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+alembic
+pydantic-settings
+python-dotenv
+passlib[argon2]
+python-jose[cryptography]
+python-multipart
+pytest
+httpx
