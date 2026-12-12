@@ -1,0 +1,146 @@
+"""Pydantic schemas for registration and email verification."""
+
+import re
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.models.enums import AccountStatus, UserRole
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
+MIN_PASSWORD_LENGTH = 10
+
+
+def _validate_and_normalize_email(value: str) -> str:
+    """Validate basic email syntax and normalize to lowercase."""
+    normalized = value.strip().lower()
+    if (
+        not normalized
+        or len(normalized) > 320
+        or ".." in normalized
+        or not _EMAIL_PATTERN.match(normalized)
+    ):
+        raise ValueError("Enter a valid email address.")
+    return normalized
+
+
+class _BaseRegisterRequest(BaseModel):
+    """Shared registration fields and validation rules across roles."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: str = Field(min_length=2, max_length=255)
+    email: str = Field(min_length=5, max_length=320)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    confirm_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    institution_id: str = Field(min_length=1, max_length=36)
+    phone: str | None = Field(default=None, max_length=32)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+    @field_validator("phone")
+    @classmethod
+    def normalize_optional_phone(cls, value: str | None) -> str | None:
+        if value == "":
+            return None
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def validate_password_complexity(cls, value: str) -> str:
+        if len(value) < MIN_PASSWORD_LENGTH:
+            raise ValueError(
+                f"Password must be at least {MIN_PASSWORD_LENGTH} characters."
+            )
+        if not any(ch.isalpha() for ch in value):
+            raise ValueError("Password must contain at least one letter.")
+        if not any(ch.isdigit() for ch in value):
+            raise ValueError("Password must contain at least one number.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_passwords_match(self) -> "_BaseRegisterRequest":
+        if self.password != self.confirm_password:
+            raise ValueError("confirm_password must match password.")
+        return self
+
+
+class StudentRegister(_BaseRegisterRequest):
+    """Request payload for student registration."""
+
+    department_id: str = Field(min_length=1, max_length=36)
+    enrollment_number: str = Field(min_length=2, max_length=100)
+    course: str = Field(min_length=2, max_length=255)
+    current_year: str = Field(min_length=1, max_length=64)
+    semester: str = Field(min_length=1, max_length=64)
+    terms_accepted: bool
+
+    @field_validator("terms_accepted")
+    @classmethod
+    def validate_terms_accepted(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("You must accept the terms and privacy policy.")
+        return value
+
+
+class FacultyRegister(_BaseRegisterRequest):
+    """Request payload for faculty registration."""
+
+    department_id: str = Field(min_length=1, max_length=36)
+    employee_id: str = Field(min_length=2, max_length=100)
+    designation: str = Field(min_length=2, max_length=128)
+    terms_accepted: bool | None = None
+
+
+class AdminRegister(_BaseRegisterRequest):
+    """Request payload for invitation-only institution administrator registration."""
+
+    department_id: str | None = Field(default=None, min_length=1, max_length=36)
+    employee_id: str = Field(min_length=2, max_length=100)
+    designation: str = Field(min_length=2, max_length=128)
+    invitation_code: str = Field(min_length=4, max_length=128)
+    terms_accepted: bool | None = None
+
+
+class VerifyEmailRequest(BaseModel):
+    """Request payload for verifying an account email address."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    token: str = Field(min_length=16, max_length=256)
+
+
+class ResendVerificationRequest(BaseModel):
+    """Request payload for resending an email verification link."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str = Field(min_length=5, max_length=320)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class RegisterResponse(BaseModel):
+    """Safe registration response containing no secrets or hashes."""
+
+    message: str
+    status: AccountStatus
+    role: UserRole
+
+
+class VerifyEmailResponse(BaseModel):
+    """Response returned after email verification succeeds."""
+
+    message: str
+    status: AccountStatus
+
+
+class MessageResponse(BaseModel):
+    """Generic message response preventing account enumeration."""
+
+    message: str

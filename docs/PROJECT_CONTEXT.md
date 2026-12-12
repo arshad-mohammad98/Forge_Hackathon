@@ -66,6 +66,15 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
+## Authentication & Onboarding Flow (P1)
+
+- **Public Institution Lookups:** `GET /api/institutions` (returns `id`, `name`, `code` for active institutions) and `GET /api/institutions/{id}/departments` (returns scoped departments).
+- **Role-Specific Registration:** `POST /api/auth/register/student`, `POST /api/auth/register/faculty`, and `POST /api/auth/register/admin` assign `UserRole` strictly by endpoint (schemas use `extra="forbid"` to reject unknown fields including `role`), require active institutions, enforce institution `email_domain` and department scoping, require student `terms_accepted` consent, and require an unexpired unused `AdminInvitation` hash for admin signup.
+- **Email Verification & Anti-Enumeration:** All new registrations start as `pending_verification` with a 32-byte URL-safe token (stored as SHA-256 `token_hash`, 24h TTL) delivered via `EmailService` (`EMAIL_BACKEND=console` prints links in dev mode only). `POST /api/auth/verify-email` marks the token used and transitions students to `active` and faculty/admins to `pending_approval`. `POST /api/auth/resend-verification` always returns a generic `200` message.
+- **Rate Limiting & Auditability:** `app/core/rate_limit.py` applies an in-memory per-IP sliding window (`10 req/min`, replace with Redis in production) to register, verify, and resend endpoints; `audit_logs` records `user.registered`, `admin_invitation.used`, and `user.email_verified`.
+
+---
+
 ## Modules (M1–M9)
 
 - **M1 — Auth, Roles, and Institutions:** Multi-institution tenancy, user registration/verification/approval lifecycle, JWT + refresh token authentication, and backend RBAC enforcement.
@@ -92,8 +101,9 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 ### P1 — Auth, Roles, Institutions & Audit Foundation (M1, M6 baseline) *(In Progress)*
 - [x] Configure FastAPI + SQLAlchemy + Alembic (SQLite dev, PostgreSQL-ready) and foundation schema migration + dev seed
 - [x] Implement password/token hashing helpers (`hash_password`, `verify_password`, `hash_token`)
-- [ ] Implement mandatory `institution_id` query scoping in API/services
-- [ ] Implement JWT + refresh token auth and account lifecycle flows (`pending_verification`, `pending_approval`, `active`, `suspended`)
+- [x] Implement role-specific registration (`student`, `faculty`, `admin`), email verification, public institution lookups, rate limiting, and registration audit events
+- [ ] Implement mandatory `institution_id` query scoping across protected APIs/services
+- [ ] Implement JWT + refresh token login/rotation and admin/super-admin approval flows (`pending_approval` -> `active` / `suspended`)
 - [ ] Enforce backend RBAC (`student`, `faculty`, `admin`, `super_admin`) and `audit_log` recording
 - [ ] Connect Next.js authentication flows and role-gated views to backend APIs
 

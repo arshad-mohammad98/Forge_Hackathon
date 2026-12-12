@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     GEMINI_API_KEY: str = ""
     SEED_DEFAULT_PASSWORD: str = ""
+    EMAIL_BACKEND: str = "console"
+    FRONTEND_URL: str = "http://localhost:3000"
     APP_ENV: str = "development"
 
     model_config = SettingsConfigDict(
