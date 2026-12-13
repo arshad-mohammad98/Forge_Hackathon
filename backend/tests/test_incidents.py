@@ -208,7 +208,10 @@ def test_severity_and_status_transition_rules() -> None:
     assert determine_initial_severity(IncidentType.OTHER) == IncidentSeverity.LOW
 
     assert IncidentStatus.UNDER_REVIEW in INCIDENT_STATUS_TRANSITIONS[IncidentStatus.NEW]
-    assert can_transition_incident_status(IncidentStatus.NEW, IncidentStatus.INVESTIGATING) is True
+    assert can_transition_incident_status(IncidentStatus.NEW, IncidentStatus.UNDER_REVIEW) is True
+    assert can_transition_incident_status(IncidentStatus.NEW, IncidentStatus.INVESTIGATING) is False
+    assert can_transition_incident_status(IncidentStatus.INVESTIGATING, IncidentStatus.UNDER_REVIEW) is True
+    assert can_transition_incident_status(IncidentStatus.RESOLVED, IncidentStatus.INVESTIGATING) is True
     assert can_transition_incident_status(IncidentStatus.CLOSED, IncidentStatus.NEW) is False
 
 

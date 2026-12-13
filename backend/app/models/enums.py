@@ -58,3 +58,22 @@ class ResolutionOutcome(str, Enum):
     RESOLVED_WITH_ACTION = "resolved_with_action"
     DUPLICATE = "duplicate"
     OTHER = "other"
+
+
+class NoteVisibility(str, Enum):
+    """Visibility levels for incident investigation notes."""
+
+    INTERNAL = "internal"
+    REPORTER_VISIBLE = "reporter_visible"
+
+
+class IncidentEventType(str, Enum):
+    """Timeline event types recorded per incident."""
+
+    CREATED = "created"
+    STATUS_CHANGED = "status_changed"
+    ASSIGNED = "assigned"
+    SEVERITY_CHANGED = "severity_changed"
+    NOTE_ADDED = "note_added"
+    RESOLVED = "resolved"
+    REOPENED = "reopened"

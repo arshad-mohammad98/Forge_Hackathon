@@ -1,36 +1,62 @@
-"""Services for incident creation, atomic referencing, scoped queries, and attachments."""
+"""Services for incident submission, reporter access, and admin triage workflows."""
 
+from datetime import datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, text
+from sqlalchemy import case, func, or_, select, text
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.api.deps import require_institution_record
 from app.models import (
+    AccountStatus,
     Incident,
     IncidentAttachment,
+    IncidentEvent,
+    IncidentEventType,
+    IncidentNote,
+    IncidentSeverity,
     IncidentStatus,
     IncidentType,
+    NoteVisibility,
     User,
     UserRole,
 )
 from app.schemas.incident import (
     AdminIncidentDetail,
+    AdminIncidentEvent,
+    AdminIncidentListItem,
+    AdminIncidentNote,
+    AdminNoteCreateRequest,
+    IncidentAssignRequest,
     IncidentAttachmentPublic,
     IncidentCreatePayload,
     IncidentCreateResponse,
+    IncidentSeverityUpdateRequest,
+    IncidentStatusUpdateRequest,
+    PaginatedAdminIncidentsResponse,
     PaginatedReporterIncidentsResponse,
     ReporterIncidentDetail,
+    ReporterIncidentEvent,
+    ReporterIncidentNote,
     ReporterIncidentSummary,
+    ReporterNoteCreateRequest,
 )
-from app.services.common import utc_now, write_audit_log
+from app.services.common import ensure_utc, utc_now, write_audit_log
 from app.services.file_service import (
     SavedAttachmentFile,
     cleanup_saved_files,
     resolve_attachment_path,
 )
+from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
+
+REPORTER_TIMELINE_EVENT_TYPES: tuple[IncidentEventType, ...] = (
+    IncidentEventType.STATUS_CHANGED,
+    IncidentEventType.RESOLVED,
+    IncidentEventType.REOPENED,
+)
 
 
 def _next_incident_reference(db: Session, institution_id: str, year: int) -> str:
@@ -49,6 +75,10 @@ def _next_incident_reference(db: Session, institution_id: str, year: int) -> str
         ).scalar_one()
     )
     return f"INC-{year:04d}-{seq:04d}"
+
+
+def _to_attachment_public(attachment: IncidentAttachment) -> IncidentAttachmentPublic:
+    return IncidentAttachmentPublic.model_validate(attachment)
 
 
 def _to_reporter_summary(incident: Incident) -> ReporterIncidentSummary:
@@ -73,26 +103,132 @@ def _to_reporter_summary(incident: Incident) -> ReporterIncidentSummary:
     )
 
 
-def _to_attachment_public(attachment: IncidentAttachment) -> IncidentAttachmentPublic:
-    return IncidentAttachmentPublic.model_validate(attachment)
+def _to_reporter_detail(db: Session, incident: Incident) -> ReporterIncidentDetail:
+    visible_notes = list(
+        db.scalars(
+            select(IncidentNote)
+            .options(joinedload(IncidentNote.author))
+            .where(
+                IncidentNote.incident_id == incident.id,
+                IncidentNote.institution_id == incident.institution_id,
+                IncidentNote.visibility == NoteVisibility.REPORTER_VISIBLE,
+            )
+            .order_by(IncidentNote.created_at.asc())
+        ).all()
+    )
+    filtered_events = list(
+        db.scalars(
+            select(IncidentEvent)
+            .where(
+                IncidentEvent.incident_id == incident.id,
+                IncidentEvent.institution_id == incident.institution_id,
+                IncidentEvent.event_type.in_(REPORTER_TIMELINE_EVENT_TYPES),
+            )
+            .order_by(IncidentEvent.created_at.asc())
+        ).all()
+    )
 
-
-def _to_reporter_detail(incident: Incident) -> ReporterIncidentDetail:
     summary = _to_reporter_summary(incident)
     return ReporterIncidentDetail(
         **summary.model_dump(),
         attachments=[_to_attachment_public(item) for item in incident.attachments],
+        notes=[
+            ReporterIncidentNote(
+                id=note.id,
+                author_name=note.author.full_name,
+                body=note.body,
+                visibility=NoteVisibility.REPORTER_VISIBLE,
+                created_at=note.created_at,
+            )
+            for note in visible_notes
+        ],
+        timeline=[
+            ReporterIncidentEvent(
+                id=evt.id,
+                event_type=evt.event_type,  # type: ignore[arg-type]
+                from_value=evt.from_value,
+                to_value=evt.to_value,
+                created_at=evt.created_at,
+            )
+            for evt in filtered_events
+        ],
     )
 
 
-def _to_admin_detail(incident: Incident) -> AdminIncidentDetail:
+def _to_admin_list_item(incident: Incident) -> AdminIncidentListItem:
+    return AdminIncidentListItem(
+        id=incident.id,
+        institution_id=incident.institution_id,
+        reference=incident.reference,
+        reporter_id=incident.reporter_id,
+        reporter_name=incident.reporter.full_name,
+        reporter_email=incident.reporter.email,
+        department_id=incident.department_id,
+        department_name=incident.department.name if incident.department else None,
+        type=incident.type,
+        description=incident.description,
+        suspicious_url=incident.suspicious_url,
+        severity=incident.severity,
+        status=incident.status,
+        assignee_id=incident.assignee_id,
+        assignee_name=incident.assignee.full_name if incident.assignee else None,
+        resolution_summary=incident.resolution_summary,
+        resolution_outcome=incident.resolution_outcome,
+        resolved_at=incident.resolved_at,
+        closed_at=incident.closed_at,
+        attachment_count=len(incident.attachments),
+        created_at=incident.created_at,
+        updated_at=incident.updated_at,
+    )
+
+
+def _to_admin_note(note: IncidentNote, author: User) -> AdminIncidentNote:
+    return AdminIncidentNote(
+        id=note.id,
+        incident_id=note.incident_id,
+        author_id=note.author_id,
+        author_name=author.full_name,
+        author_email=author.email,
+        body=note.body,
+        visibility=note.visibility,
+        created_at=note.created_at,
+    )
+
+
+def _to_admin_detail(db: Session, incident: Incident) -> AdminIncidentDetail:
+    notes = list(
+        db.scalars(
+            select(IncidentNote)
+            .options(joinedload(IncidentNote.author))
+            .where(
+                IncidentNote.incident_id == incident.id,
+                IncidentNote.institution_id == incident.institution_id,
+            )
+            .order_by(IncidentNote.created_at.asc())
+        ).all()
+    )
+    events = list(
+        db.scalars(
+            select(IncidentEvent)
+            .options(joinedload(IncidentEvent.actor))
+            .where(
+                IncidentEvent.incident_id == incident.id,
+                IncidentEvent.institution_id == incident.institution_id,
+            )
+            .order_by(IncidentEvent.created_at.asc())
+        ).all()
+    )
+
     return AdminIncidentDetail(
         id=incident.id,
         institution_id=incident.institution_id,
         reference=incident.reference,
         reporter_id=incident.reporter_id,
         reporter_name=incident.reporter.full_name,
+        reporter_email=incident.reporter.email,
+        reporter_role=incident.reporter.role,
         department_id=incident.department_id,
+        department_name=incident.department.name if incident.department else None,
         type=incident.type,
         description=incident.description,
         suspicious_url=incident.suspicious_url,
@@ -108,8 +244,71 @@ def _to_admin_detail(incident: Incident) -> AdminIncidentDetail:
         ai_classification=incident.ai_classification,
         ai_summary=incident.ai_summary,
         attachments=[_to_attachment_public(item) for item in incident.attachments],
+        notes=[_to_admin_note(note, note.author) for note in notes],
+        events=[
+            AdminIncidentEvent(
+                id=evt.id,
+                incident_id=evt.incident_id,
+                actor_id=evt.actor_id,
+                actor_name=evt.actor.full_name if evt.actor else None,
+                event_type=evt.event_type,
+                from_value=evt.from_value,
+                to_value=evt.to_value,
+                created_at=evt.created_at,
+            )
+            for evt in events
+        ],
         created_at=incident.created_at,
         updated_at=incident.updated_at,
+    )
+
+
+def _query_incident_with_relations(db: Session, incident_id: str) -> Incident | None:
+    return db.scalar(
+        select(Incident)
+        .options(
+            joinedload(Incident.reporter),
+            joinedload(Incident.assignee),
+            joinedload(Incident.department),
+            selectinload(Incident.attachments),
+        )
+        .where(Incident.id == incident_id)
+    )
+
+
+def _load_accessible_incident(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+) -> Incident:
+    record = _query_incident_with_relations(db, incident_id)
+    incident = require_institution_record(
+        record,
+        institution_scope,
+        detail="Incident not found.",
+    )
+    if actor.role != UserRole.ADMIN and incident.reporter_id != actor.id:
+        # Return 404 rather than 403 to prevent same-institution incident enumeration.
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Incident not found.",
+        )
+    return incident
+
+
+def _load_admin_incident(
+    db: Session,
+    *,
+    incident_id: str,
+    institution_scope: str | None,
+) -> Incident:
+    record = _query_incident_with_relations(db, incident_id)
+    return require_institution_record(
+        record,
+        institution_scope,
+        detail="Incident not found.",
     )
 
 
@@ -122,7 +321,7 @@ def create_incident(
     saved_files: list[SavedAttachmentFile],
     ip_address: str | None,
 ) -> IncidentCreateResponse:
-    """Persist an incident, its attachments, atomic reference, and audit log entry."""
+    """Persist an incident, its attachments, initial event, atomic reference, and audit log."""
     now = utc_now()
     try:
         reference = _next_incident_reference(db, institution_id, now.year)
@@ -153,6 +352,17 @@ def create_incident(
                     size_bytes=item.size_bytes,
                 )
             )
+
+        db.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                institution_id=institution_id,
+                actor_id=actor.id,
+                event_type=IncidentEventType.CREATED,
+                from_value=None,
+                to_value=IncidentStatus.NEW.value,
+            )
+        )
 
         write_audit_log(
             db,
@@ -227,36 +437,6 @@ def list_my_incidents(
     )
 
 
-def _load_accessible_incident(
-    db: Session,
-    *,
-    incident_id: str,
-    actor: User,
-    institution_scope: str | None,
-) -> Incident:
-    record = db.scalar(
-        select(Incident)
-        .options(
-            joinedload(Incident.reporter),
-            joinedload(Incident.assignee),
-            selectinload(Incident.attachments),
-        )
-        .where(Incident.id == incident_id)
-    )
-    incident = require_institution_record(
-        record,
-        institution_scope,
-        detail="Incident not found.",
-    )
-    if actor.role != UserRole.ADMIN and incident.reporter_id != actor.id:
-        # Return 404 rather than 403 to prevent same-institution incident enumeration.
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Incident not found.",
-        )
-    return incident
-
-
 def get_incident_detail(
     db: Session,
     *,
@@ -272,8 +452,8 @@ def get_incident_detail(
         institution_scope=institution_scope,
     )
     if actor.role == UserRole.ADMIN:
-        return _to_admin_detail(incident)
-    return _to_reporter_detail(incident)
+        return _to_admin_detail(db, incident)
+    return _to_reporter_detail(db, incident)
 
 
 def get_accessible_attachment(
@@ -309,3 +489,489 @@ def get_accessible_attachment(
         attachment.stored_filename,
     )
     return attachment, disk_path
+
+
+def add_reporter_note(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    payload: ReporterNoteCreateRequest,
+    ip_address: str | None,
+) -> ReporterIncidentNote:
+    """Allow the reporter to add a reporter_visible follow-up note if incident is not closed."""
+    incident = _load_accessible_incident(
+        db,
+        incident_id=incident_id,
+        actor=actor,
+        institution_scope=institution_scope,
+    )
+    if incident.status == IncidentStatus.CLOSED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot add notes to a closed incident.",
+        )
+
+    note = IncidentNote(
+        incident_id=incident.id,
+        institution_id=incident.institution_id,
+        author_id=actor.id,
+        body=payload.body,
+        visibility=NoteVisibility.REPORTER_VISIBLE,
+    )
+    db.add(note)
+    db.flush()
+
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            institution_id=incident.institution_id,
+            actor_id=actor.id,
+            event_type=IncidentEventType.NOTE_ADDED,
+            from_value=None,
+            to_value=NoteVisibility.REPORTER_VISIBLE.value,
+        )
+    )
+    write_audit_log(
+        db,
+        institution_id=incident.institution_id,
+        actor_user_id=actor.id,
+        action="incident.note_added",
+        entity_type="incident_note",
+        entity_id=note.id,
+        metadata={
+            "incident_id": incident.id,
+            "reference": incident.reference,
+            "visibility": NoteVisibility.REPORTER_VISIBLE.value,
+            "author_id": actor.id,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(note)
+
+    return ReporterIncidentNote(
+        id=note.id,
+        author_name=actor.full_name,
+        body=note.body,
+        visibility=NoteVisibility.REPORTER_VISIBLE,
+        created_at=note.created_at,
+    )
+
+
+def list_admin_incidents(
+    db: Session,
+    *,
+    institution_id: str,
+    status_filter: IncidentStatus | None,
+    severity: IncidentSeverity | None,
+    incident_type: IncidentType | None,
+    assignee_id: str | None,
+    department_id: str | None,
+    date_from: datetime | None,
+    date_to: datetime | None,
+    search: str | None,
+    sort: Literal["newest", "severity"],
+    limit: int,
+    offset: int,
+) -> PaginatedAdminIncidentsResponse:
+    """List and filter incidents strictly scoped to the admin's institution."""
+    filters = [Incident.institution_id == institution_id]
+    if status_filter is not None:
+        filters.append(Incident.status == status_filter)
+    if severity is not None:
+        filters.append(Incident.severity == severity)
+    if incident_type is not None:
+        filters.append(Incident.type == incident_type)
+    if assignee_id is not None:
+        if assignee_id == "unassigned":
+            filters.append(Incident.assignee_id.is_(None))
+        else:
+            filters.append(Incident.assignee_id == assignee_id)
+    if department_id is not None:
+        filters.append(Incident.department_id == department_id)
+    if date_from is not None:
+        filters.append(Incident.created_at >= ensure_utc(date_from))
+    if date_to is not None:
+        filters.append(Incident.created_at <= ensure_utc(date_to))
+
+    if search is not None and search.strip():
+        escaped = (
+            search.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pattern = f"%{escaped}%"
+        filters.append(
+            or_(
+                Incident.reference.ilike(pattern, escape="\\"),
+                Incident.description.ilike(pattern, escape="\\"),
+            )
+        )
+
+    total = db.scalar(select(func.count(Incident.id)).where(*filters)) or 0
+
+    if sort == "severity":
+        severity_rank = case(
+            {
+                IncidentSeverity.CRITICAL: 4,
+                IncidentSeverity.HIGH: 3,
+                IncidentSeverity.MEDIUM: 2,
+                IncidentSeverity.LOW: 1,
+            },
+            value=Incident.severity,
+            else_=0,
+        )
+        order_by_clauses = [severity_rank.desc(), Incident.created_at.desc()]
+    else:
+        order_by_clauses = [Incident.created_at.desc()]
+
+    rows = list(
+        db.scalars(
+            select(Incident)
+            .options(
+                joinedload(Incident.reporter),
+                joinedload(Incident.assignee),
+                joinedload(Incident.department),
+                selectinload(Incident.attachments),
+            )
+            .where(*filters)
+            .order_by(*order_by_clauses)
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    )
+    return PaginatedAdminIncidentsResponse(
+        items=[_to_admin_list_item(row) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def get_admin_incident_detail(
+    db: Session,
+    *,
+    incident_id: str,
+    institution_scope: str | None,
+) -> AdminIncidentDetail:
+    """Load full institution-scoped incident detail without auto-changing status."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    return _to_admin_detail(db, incident)
+
+
+def assign_incident(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    payload: IncidentAssignRequest,
+    ip_address: str | None,
+) -> AdminIncidentDetail:
+    """Assign an incident to an active admin of the same institution, or unassign."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    if payload.assignee_id is not None:
+        assignee = require_institution_record(
+            db.get(User, payload.assignee_id),
+            institution_scope,
+            detail="Assignee user not found.",
+        )
+        if (
+            assignee.role != UserRole.ADMIN
+            or not assignee.email_verified
+            or assignee.status != AccountStatus.ACTIVE
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Assignee must be an active administrator of the same institution.",
+            )
+
+    old_assignee_id = incident.assignee_id
+    incident.assignee_id = payload.assignee_id
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            institution_id=incident.institution_id,
+            actor_id=actor.id,
+            event_type=IncidentEventType.ASSIGNED,
+            from_value=old_assignee_id,
+            to_value=payload.assignee_id,
+        )
+    )
+    write_audit_log(
+        db,
+        institution_id=incident.institution_id,
+        actor_user_id=actor.id,
+        action="incident.assigned",
+        entity_type="incident",
+        entity_id=incident.id,
+        metadata={
+            "reference": incident.reference,
+            "from_assignee_id": old_assignee_id,
+            "to_assignee_id": payload.assignee_id,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    refreshed = _load_admin_incident(
+        db,
+        incident_id=incident.id,
+        institution_scope=institution_scope,
+    )
+    return _to_admin_detail(db, refreshed)
+
+
+def override_incident_severity(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    payload: IncidentSeverityUpdateRequest,
+    ip_address: str | None,
+) -> AdminIncidentDetail:
+    """Override incident severity with a required reason and record event + audit log."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    old_severity = incident.severity
+    incident.severity = payload.severity
+
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            institution_id=incident.institution_id,
+            actor_id=actor.id,
+            event_type=IncidentEventType.SEVERITY_CHANGED,
+            from_value=old_severity.value,
+            to_value=payload.severity.value,
+        )
+    )
+    write_audit_log(
+        db,
+        institution_id=incident.institution_id,
+        actor_user_id=actor.id,
+        action="incident.severity_overridden",
+        entity_type="incident",
+        entity_id=incident.id,
+        metadata={
+            "reference": incident.reference,
+            "from_severity": old_severity.value,
+            "to_severity": payload.severity.value,
+            "reason": payload.reason,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    refreshed = _load_admin_incident(
+        db,
+        incident_id=incident.id,
+        institution_scope=institution_scope,
+    )
+    return _to_admin_detail(db, refreshed)
+
+
+def change_incident_status(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    payload: IncidentStatusUpdateRequest,
+    ip_address: str | None,
+) -> AdminIncidentDetail:
+    """Transition incident status enforcing INCIDENT_STATUS_TRANSITIONS and resolution rules."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    old_status = incident.status
+    target_status = payload.status
+
+    if not can_transition_incident_status(old_status, target_status):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Invalid status transition from '{old_status.value}' "
+                f"to '{target_status.value}'."
+            ),
+        )
+
+    now = utc_now()
+    if target_status == IncidentStatus.RESOLVED:
+        if not payload.resolution_summary or payload.resolution_outcome is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Moving an incident to resolved requires resolution_summary and resolution_outcome.",
+            )
+        incident.status = IncidentStatus.RESOLVED
+        incident.resolution_summary = payload.resolution_summary
+        incident.resolution_outcome = payload.resolution_outcome
+        incident.resolved_at = now
+
+        db.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                institution_id=incident.institution_id,
+                actor_id=actor.id,
+                event_type=IncidentEventType.RESOLVED,
+                from_value=old_status.value,
+                to_value=IncidentStatus.RESOLVED.value,
+            )
+        )
+        write_audit_log(
+            db,
+            institution_id=incident.institution_id,
+            actor_user_id=actor.id,
+            action="incident.resolved",
+            entity_type="incident",
+            entity_id=incident.id,
+            metadata={
+                "reference": incident.reference,
+                "from_status": old_status.value,
+                "to_status": IncidentStatus.RESOLVED.value,
+                "resolution_outcome": payload.resolution_outcome.value,
+            },
+            ip_address=ip_address,
+        )
+    elif (
+        old_status == IncidentStatus.RESOLVED
+        and target_status == IncidentStatus.INVESTIGATING
+    ):
+        incident.status = IncidentStatus.INVESTIGATING
+        incident.resolved_at = None
+
+        db.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                institution_id=incident.institution_id,
+                actor_id=actor.id,
+                event_type=IncidentEventType.REOPENED,
+                from_value=old_status.value,
+                to_value=IncidentStatus.INVESTIGATING.value,
+            )
+        )
+        write_audit_log(
+            db,
+            institution_id=incident.institution_id,
+            actor_user_id=actor.id,
+            action="incident.status_changed",
+            entity_type="incident",
+            entity_id=incident.id,
+            metadata={
+                "reference": incident.reference,
+                "from_status": old_status.value,
+                "to_status": IncidentStatus.INVESTIGATING.value,
+                "reopened": True,
+            },
+            ip_address=ip_address,
+        )
+    else:
+        incident.status = target_status
+        if target_status == IncidentStatus.CLOSED:
+            incident.closed_at = now
+
+        db.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                institution_id=incident.institution_id,
+                actor_id=actor.id,
+                event_type=IncidentEventType.STATUS_CHANGED,
+                from_value=old_status.value,
+                to_value=target_status.value,
+            )
+        )
+        write_audit_log(
+            db,
+            institution_id=incident.institution_id,
+            actor_user_id=actor.id,
+            action="incident.status_changed",
+            entity_type="incident",
+            entity_id=incident.id,
+            metadata={
+                "reference": incident.reference,
+                "from_status": old_status.value,
+                "to_status": target_status.value,
+            },
+            ip_address=ip_address,
+        )
+
+    db.commit()
+    refreshed = _load_admin_incident(
+        db,
+        incident_id=incident.id,
+        institution_scope=institution_scope,
+    )
+    return _to_admin_detail(db, refreshed)
+
+
+def add_admin_note(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    payload: AdminNoteCreateRequest,
+    ip_address: str | None,
+) -> AdminIncidentNote:
+    """Append an internal or reporter_visible plain-text investigation note."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    note = IncidentNote(
+        incident_id=incident.id,
+        institution_id=incident.institution_id,
+        author_id=actor.id,
+        body=payload.body,
+        visibility=payload.visibility,
+    )
+    db.add(note)
+    db.flush()
+
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            institution_id=incident.institution_id,
+            actor_id=actor.id,
+            event_type=IncidentEventType.NOTE_ADDED,
+            from_value=None,
+            to_value=payload.visibility.value,
+        )
+    )
+    write_audit_log(
+        db,
+        institution_id=incident.institution_id,
+        actor_user_id=actor.id,
+        action="incident.note_added",
+        entity_type="incident_note",
+        entity_id=note.id,
+        metadata={
+            "incident_id": incident.id,
+            "reference": incident.reference,
+            "visibility": payload.visibility.value,
+            "author_id": actor.id,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(note)
+
+    return _to_admin_note(note, actor)

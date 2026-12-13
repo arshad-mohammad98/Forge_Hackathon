@@ -17,6 +17,8 @@ from app.schemas.incident import (
     IncidentCreateResponse,
     PaginatedReporterIncidentsResponse,
     ReporterIncidentDetail,
+    ReporterIncidentNote,
+    ReporterNoteCreateRequest,
 )
 from app.services import incident_service
 from app.services.file_service import (
@@ -138,6 +140,30 @@ def get_incident(
         incident_id=incident_id,
         actor=actor,
         institution_scope=institution_scope,
+    )
+
+
+@router.post(
+    "/{incident_id}/notes",
+    response_model=ReporterIncidentNote,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_reporter_note(
+    incident_id: str,
+    payload: ReporterNoteCreateRequest,
+    request: Request,
+    actor: User = Depends(require_roles(UserRole.STUDENT, UserRole.FACULTY)),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> ReporterIncidentNote:
+    """Allow the incident reporter to add a reporter_visible follow-up note before closure."""
+    return incident_service.add_reporter_note(
+        db,
+        incident_id=incident_id,
+        actor=actor,
+        institution_scope=institution_scope,
+        payload=payload,
+        ip_address=_client_ip(request),
     )
 
 

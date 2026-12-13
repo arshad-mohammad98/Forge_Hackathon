@@ -27,6 +27,8 @@ from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin, enum_values
 if TYPE_CHECKING:
     from app.models.department import Department
     from app.models.incident_attachment import IncidentAttachment
+    from app.models.incident_event import IncidentEvent
+    from app.models.incident_note import IncidentNote
     from app.models.institution import Institution
     from app.models.user import User
 
@@ -129,4 +131,14 @@ class Incident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="incident",
         cascade="all, delete-orphan",
         order_by="IncidentAttachment.created_at",
+    )
+    notes: Mapped[list["IncidentNote"]] = relationship(
+        back_populates="incident",
+        cascade="all, delete-orphan",
+        order_by="IncidentNote.created_at",
+    )
+    events: Mapped[list["IncidentEvent"]] = relationship(
+        back_populates="incident",
+        cascade="all, delete-orphan",
+        order_by="IncidentEvent.created_at",
     )

@@ -6,15 +6,19 @@ from app.models.department import Department
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.enums import (
     AccountStatus,
+    IncidentEventType,
     IncidentSeverity,
     IncidentStatus,
     IncidentType,
+    NoteVisibility,
     ResolutionOutcome,
     UserRole,
 )
 from app.models.incident import Incident
 from app.models.incident_attachment import IncidentAttachment
 from app.models.incident_counter import IncidentCounter
+from app.models.incident_event import IncidentEvent
+from app.models.incident_note import IncidentNote
 from app.models.institution import Institution
 from app.models.login_history import LoginHistory
 from app.models.refresh_token import RefreshToken
@@ -31,11 +35,15 @@ __all__ = [
     "Incident",
     "IncidentAttachment",
     "IncidentCounter",
+    "IncidentEvent",
+    "IncidentEventType",
+    "IncidentNote",
     "IncidentSeverity",
     "IncidentStatus",
     "IncidentType",
     "Institution",
     "LoginHistory",
+    "NoteVisibility",
     "RefreshToken",
     "ResolutionOutcome",
     "StaffProfile",

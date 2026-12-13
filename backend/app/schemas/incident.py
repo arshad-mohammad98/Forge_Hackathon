@@ -1,15 +1,19 @@
-"""Pydantic schemas for incident submission and scoped incident views."""
+"""Pydantic schemas for incident submission, reporter views, and admin workflows."""
 
 from datetime import datetime
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import (
+    IncidentEventType,
     IncidentSeverity,
     IncidentStatus,
     IncidentType,
+    NoteVisibility,
     ResolutionOutcome,
+    UserRole,
 )
 
 MAX_SUSPICIOUS_URL_LENGTH = 2048
@@ -71,6 +75,30 @@ class IncidentAttachmentPublic(BaseModel):
     created_at: datetime
 
 
+class ReporterIncidentNote(BaseModel):
+    """Reporter-safe plain-text note (visibility strictly restricted to reporter_visible)."""
+
+    id: str
+    author_name: str
+    body: str
+    visibility: Literal[NoteVisibility.REPORTER_VISIBLE]
+    created_at: datetime
+
+
+class ReporterIncidentEvent(BaseModel):
+    """Reporter-safe incident timeline entry (status changes and resolution only)."""
+
+    id: str
+    event_type: Literal[
+        IncidentEventType.STATUS_CHANGED,
+        IncidentEventType.RESOLVED,
+        IncidentEventType.REOPENED,
+    ]
+    from_value: str | None
+    to_value: str | None
+    created_at: datetime
+
+
 class ReporterIncidentSummary(BaseModel):
     """Reporter-safe incident summary omitting internal notes and AI internals."""
 
@@ -93,20 +121,96 @@ class ReporterIncidentSummary(BaseModel):
 
 
 class ReporterIncidentDetail(ReporterIncidentSummary):
-    """Reporter-safe incident detail view with attachment metadata only."""
+    """Reporter-safe incident detail view with visible notes and filtered timeline."""
 
     attachments: list[IncidentAttachmentPublic]
+    notes: list[ReporterIncidentNote]
+    timeline: list[ReporterIncidentEvent]
 
 
-class AdminIncidentDetail(BaseModel):
-    """Institution-admin incident detail view (excludes notes until implemented in P3)."""
+class PaginatedReporterIncidentsResponse(BaseModel):
+    """Paginated list of a reporter's own incidents."""
+
+    items: list[ReporterIncidentSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminIncidentNote(BaseModel):
+    """Full investigation note visible to institution admins."""
+
+    id: str
+    incident_id: str
+    author_id: str
+    author_name: str
+    author_email: str
+    body: str
+    visibility: NoteVisibility
+    created_at: datetime
+
+
+class AdminIncidentEvent(BaseModel):
+    """Full per-incident lifecycle event visible to institution admins."""
+
+    id: str
+    incident_id: str
+    actor_id: str | None
+    actor_name: str | None
+    event_type: IncidentEventType
+    from_value: str | None
+    to_value: str | None
+    created_at: datetime
+
+
+class AdminIncidentListItem(BaseModel):
+    """Admin-scoped incident queue row including reporter and department info."""
 
     id: str
     institution_id: str
     reference: str
     reporter_id: str
     reporter_name: str
+    reporter_email: str
     department_id: str | None
+    department_name: str | None
+    type: IncidentType
+    description: str
+    suspicious_url: str | None
+    severity: IncidentSeverity
+    status: IncidentStatus
+    assignee_id: str | None
+    assignee_name: str | None
+    resolution_summary: str | None
+    resolution_outcome: ResolutionOutcome | None
+    resolved_at: datetime | None
+    closed_at: datetime | None
+    attachment_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class PaginatedAdminIncidentsResponse(BaseModel):
+    """Paginated list of institution incidents for admin triage."""
+
+    items: list[AdminIncidentListItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminIncidentDetail(BaseModel):
+    """Full institution-admin incident detail including internal notes and events."""
+
+    id: str
+    institution_id: str
+    reference: str
+    reporter_id: str
+    reporter_name: str
+    reporter_email: str
+    reporter_role: UserRole
+    department_id: str | None
+    department_name: str | None
     type: IncidentType
     description: str
     suspicious_url: str | None
@@ -122,14 +226,61 @@ class AdminIncidentDetail(BaseModel):
     ai_classification: str | None
     ai_summary: str | None
     attachments: list[IncidentAttachmentPublic]
+    notes: list[AdminIncidentNote]
+    events: list[AdminIncidentEvent]
     created_at: datetime
     updated_at: datetime
 
 
-class PaginatedReporterIncidentsResponse(BaseModel):
-    """Paginated list of a reporter's own incidents."""
+class IncidentAssignRequest(BaseModel):
+    """Admin request to assign an incident to a same-institution active admin or unassign."""
 
-    items: list[ReporterIncidentSummary]
-    total: int
-    limit: int
-    offset: int
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    assignee_id: str | None = Field(default=None, max_length=36)
+
+    @field_validator("assignee_id")
+    @classmethod
+    def normalize_empty_assignee(cls, value: str | None) -> str | None:
+        return None if value == "" else value
+
+
+class IncidentSeverityUpdateRequest(BaseModel):
+    """Admin request to override incident severity with a required reason."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    severity: IncidentSeverity
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+class IncidentStatusUpdateRequest(BaseModel):
+    """Admin request to transition incident status and supply resolution details when resolving."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    status: IncidentStatus
+    resolution_summary: str | None = Field(default=None, max_length=5000)
+    resolution_outcome: ResolutionOutcome | None = None
+
+    @field_validator("resolution_summary")
+    @classmethod
+    def normalize_empty_summary(cls, value: str | None) -> str | None:
+        return None if value == "" else value
+
+
+class AdminNoteCreateRequest(BaseModel):
+    """Admin request to append a plain-text internal or reporter-visible note."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=5000)
+    visibility: NoteVisibility = NoteVisibility.INTERNAL
+
+
+class ReporterNoteCreateRequest(BaseModel):
+    """Reporter request to append a plain-text follow-up note (visibility forced server-side)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    body: str = Field(min_length=1, max_length=5000)
