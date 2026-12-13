@@ -1,4 +1,4 @@
-"""Shared domain enums for user roles and account lifecycle statuses."""
+"""Shared domain enums for users, accounts, and incident workflows."""
 
 from enum import Enum
 
@@ -19,3 +19,42 @@ class AccountStatus(str, Enum):
     PENDING_APPROVAL = "pending_approval"
     ACTIVE = "active"
     SUSPENDED = "suspended"
+
+
+class IncidentType(str, Enum):
+    """Categories of user-reported cybersecurity incidents."""
+
+    PHISHING = "phishing"
+    SUSPICIOUS_LOGIN = "suspicious_login"
+    MALWARE = "malware"
+    DATA_EXPOSURE = "data_exposure"
+    OTHER = "other"
+
+
+class IncidentSeverity(str, Enum):
+    """Severity levels assigned to incidents."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class IncidentStatus(str, Enum):
+    """Lifecycle states of an incident."""
+
+    NEW = "new"
+    UNDER_REVIEW = "under_review"
+    INVESTIGATING = "investigating"
+    RESOLVED = "resolved"
+    CLOSED = "closed"
+
+
+class ResolutionOutcome(str, Enum):
+    """Categorized outcome choices when closing or resolving an incident."""
+
+    CONFIRMED_THREAT = "confirmed_threat"
+    FALSE_ALARM = "false_alarm"
+    RESOLVED_WITH_ACTION = "resolved_with_action"
+    DUPLICATE = "duplicate"
+    OTHER = "other"

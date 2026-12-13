@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.admin_invitation import AdminInvitation
     from app.models.audit_log import AuditLog
     from app.models.department import Department
+    from app.models.incident import Incident
     from app.models.user import User
 
 
@@ -35,3 +36,4 @@ class Institution(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         cascade="all, delete-orphan",
     )
     audit_logs: Mapped[list["AuditLog"]] = relationship(back_populates="institution")
+    incidents: Mapped[list["Incident"]] = relationship(back_populates="institution")

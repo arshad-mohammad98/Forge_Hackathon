@@ -79,6 +79,17 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
+## Incident Reporting & Attachment Pipeline (P2 Foundation)
+
+- **Schema & Atomic References (`incidents`, `incident_attachments`, `incident_counters`):**
+  - `incidents` stores `institution_id`, per-institution unique `reference` (`INC-YYYY-NNNN`), `reporter_id`, copied `department_id`, `type`, `description`, `suspicious_url`, `severity`, `status` (default `new`), `assignee_id`, `resolution_*`, timestamps, and empty `ai_*` columns reserved for P3; indexed on `(institution_id, status)`, `(institution_id, created_at)`, and `(reporter_id)`.
+  - `incident_counters` (`(institution_id, year)` composite PK, `last_number`) generates `INC-YYYY-NNNN` atomically inside the same database transaction as the incident insert.
+  - `incident_attachments` records safe `original_filename` metadata, random UUID `stored_filename`, canonical `content_type`, and `size_bytes`.
+- **Severity & Lifecycle Rules:** `app/services/severity_rules.py` assigns initial deterministic severity (`malware`/`data_exposure` -> `high`, `phishing` with URL -> `medium`, `suspicious_login` -> `medium`, `other`/URL-less `phishing` -> `low`) until replaced by the AI classifier in P3. `app/services/incident_rules.py` defines `INCIDENT_STATUS_TRANSITIONS` for upcoming admin lifecycle routes.
+- **Reporter Endpoints & Upload Safety:** `POST /api/incidents` (`student`, `faculty` only; `10/hour/user` rate limit) validates descriptions (`10..5000` chars) and `http`/`https` `suspicious_url` values (`<=2048` chars, zero embedded credentials, never fetched) with Pydantic (`IncidentCreatePayload`), validates up to 3 PNG/JPEG/WEBP images (`<=5 MB` each) strictly by magic bytes (`app/services/file_service.py`), writes random UUID filenames under `backend/uploads/incidents/<institution_id>/`, and logs `incident.created` (`type` and `reference` metadata only) to `audit_logs`. `GET /api/incidents/mine`, `GET /api/incidents/{id}`, and `GET /api/incidents/{id}/attachments/{attachment_id}` enforce strict reporter/admin `institution_id` scoping (`404` on other users/tenants), omit internal/AI details and disk paths for reporters, and stream downloads with `X-Content-Type-Options: nosniff` and sanitized `Content-Disposition` headers.
+
+---
+
 ## Modules (M1–M9)
 
 - **M1 — Auth, Roles, and Institutions:** Multi-institution tenancy, user registration/verification/approval lifecycle, JWT + refresh token authentication, and backend RBAC enforcement.
@@ -112,9 +123,9 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement admin and super-admin account approval endpoints (`pending_approval` -> `active` / `suspended`), admin invitations, and institution onboarding
 - [x] Connect Next.js authentication flows and role-gated views to backend APIs
 
-### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3) *(Next)*
-- [ ] Implement incident submission, attachment type/size validation, and status lifecycle (`new`, `under_review`, `investigating`, `resolved`, `closed`)
-- [ ] Build reporter and administrator notification feeds
+### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3) *(In Progress)*
+- [x] Create incident tables, atomic `INC-YYYY-NNNN` counter migration, magic-byte file uploads, and reporter incident APIs
+- [ ] Implement admin incident lifecycle updates, investigation notes, and reporter/administrator notification feeds
 - [ ] Integrate `scikit-learn` threat scoring pipeline
 - [ ] Integrate Gemini API threat explanation layer treating all user content as untrusted data
 

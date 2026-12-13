@@ -147,3 +147,14 @@ def rate_limit(
         rate_limiter.check(bucket, client_ip, max_requests, window_seconds)
 
     return _dependency
+
+
+def check_user_rate_limit(
+    bucket: str,
+    user_id: str,
+    *,
+    max_requests: int,
+    window_seconds: int,
+) -> None:
+    """Enforce per-user request limits for authenticated endpoints."""
+    rate_limiter.check(bucket, user_id, max_requests, window_seconds)

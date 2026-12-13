@@ -1,0 +1,171 @@
+"""Reporter-side incident submission, listing, detail, and attachment streaming API routes."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import FileResponse
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_institution_scope, require_roles
+from app.core.database import get_db
+from app.core.rate_limit import check_user_rate_limit
+from app.models import IncidentStatus, IncidentType, User, UserRole
+from app.schemas.incident import (
+    AdminIncidentDetail,
+    IncidentCreatePayload,
+    IncidentCreateResponse,
+    PaginatedReporterIncidentsResponse,
+    ReporterIncidentDetail,
+)
+from app.services import incident_service
+from app.services.file_service import (
+    build_safe_content_disposition,
+    validate_and_save_incident_attachments,
+)
+
+router = APIRouter(prefix="/incidents", tags=["incidents"])
+
+
+def _client_ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
+
+
+def _raise_validation_error(exc: ValidationError) -> None:
+    errors = []
+    for err in exc.errors():
+        cleaned = dict(err)
+        cleaned.pop("ctx", None)
+        cleaned.pop("url", None)
+        errors.append(cleaned)
+    raise HTTPException(status_code=422, detail=errors)
+
+
+@router.post(
+    "",
+    response_model=IncidentCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def submit_incident(
+    request: Request,
+    incident_type: Annotated[IncidentType, Form(alias="type")],
+    description: Annotated[str, Form()],
+    suspicious_url: Annotated[str | None, Form()] = None,
+    files: Annotated[list[UploadFile], File()] = [],
+    actor: User = Depends(require_roles(UserRole.STUDENT, UserRole.FACULTY)),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> IncidentCreateResponse:
+    """Submit a new cybersecurity incident report with up to 3 image screenshots."""
+    if institution_scope is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Reporter account must belong to an institution.",
+        )
+
+    check_user_rate_limit(
+        "incidents:create",
+        actor.id,
+        max_requests=10,
+        window_seconds=3600,
+    )
+
+    try:
+        payload = IncidentCreatePayload(
+            type=incident_type,
+            description=description,
+            suspicious_url=suspicious_url,
+        )
+    except ValidationError as exc:
+        _raise_validation_error(exc)
+
+    saved_files = await validate_and_save_incident_attachments(
+        institution_id=institution_scope,
+        files=files,
+    )
+    return incident_service.create_incident(
+        db,
+        actor=actor,
+        institution_id=institution_scope,
+        payload=payload,
+        saved_files=saved_files,
+        ip_address=_client_ip(request),
+    )
+
+
+@router.get("/mine", response_model=PaginatedReporterIncidentsResponse)
+def list_my_incidents(
+    status_filter: IncidentStatus | None = Query(default=None, alias="status"),
+    type_filter: IncidentType | None = Query(default=None, alias="type"),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    actor: User = Depends(require_roles(UserRole.STUDENT, UserRole.FACULTY)),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> PaginatedReporterIncidentsResponse:
+    """Return paginated incidents reported by the authenticated student or faculty."""
+    if institution_scope is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Reporter account must belong to an institution.",
+        )
+    return incident_service.list_my_incidents(
+        db,
+        reporter_id=actor.id,
+        institution_id=institution_scope,
+        status_filter=status_filter,
+        type_filter=type_filter,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get(
+    "/{incident_id}",
+    response_model=ReporterIncidentDetail | AdminIncidentDetail,
+)
+def get_incident(
+    incident_id: str,
+    actor: User = Depends(
+        require_roles(UserRole.STUDENT, UserRole.FACULTY, UserRole.ADMIN)
+    ),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> ReporterIncidentDetail | AdminIncidentDetail:
+    """Retrieve one incident if the caller is the reporter or same-institution admin."""
+    return incident_service.get_incident_detail(
+        db,
+        incident_id=incident_id,
+        actor=actor,
+        institution_scope=institution_scope,
+    )
+
+
+@router.get("/{incident_id}/attachments/{attachment_id}")
+def download_incident_attachment(
+    incident_id: str,
+    attachment_id: str,
+    actor: User = Depends(
+        require_roles(UserRole.STUDENT, UserRole.FACULTY, UserRole.ADMIN)
+    ),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    """Stream an incident image attachment after checking reporter/admin scoping."""
+    attachment, disk_path = incident_service.get_accessible_attachment(
+        db,
+        incident_id=incident_id,
+        attachment_id=attachment_id,
+        actor=actor,
+        institution_scope=institution_scope,
+    )
+    return FileResponse(
+        path=disk_path,
+        media_type=attachment.content_type,
+        headers={
+            "Content-Disposition": build_safe_content_disposition(
+                attachment.original_filename
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
