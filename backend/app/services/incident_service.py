@@ -43,6 +43,7 @@ from app.schemas.incident import (
     ReporterIncidentSummary,
     ReporterNoteCreateRequest,
 )
+from app.services import notification_service
 from app.services.common import ensure_utc, utc_now, write_audit_log
 from app.services.file_service import (
     SavedAttachmentFile,
@@ -377,6 +378,7 @@ def create_incident(
             },
             ip_address=ip_address,
         )
+        notification_service.notify_incident_submitted(db, incident=incident)
         db.commit()
         db.refresh(incident)
     except Exception:
@@ -548,6 +550,7 @@ def add_reporter_note(
         },
         ip_address=ip_address,
     )
+    notification_service.notify_reporter_followup_note(db, incident=incident)
     db.commit()
     db.refresh(note)
 
@@ -723,6 +726,12 @@ def assign_incident(
         },
         ip_address=ip_address,
     )
+    if payload.assignee_id is not None:
+        notification_service.notify_incident_assigned(
+            db,
+            incident=incident,
+            assignee_id=payload.assignee_id,
+        )
     db.commit()
 
     refreshed = _load_admin_incident(
@@ -912,6 +921,11 @@ def change_incident_status(
             ip_address=ip_address,
         )
 
+    notification_service.notify_incident_status_changed(
+        db,
+        incident=incident,
+        new_status=target_status,
+    )
     db.commit()
     refreshed = _load_admin_incident(
         db,
@@ -971,6 +985,8 @@ def add_admin_note(
         },
         ip_address=ip_address,
     )
+    if payload.visibility == NoteVisibility.REPORTER_VISIBLE:
+        notification_service.notify_admin_visible_note(db, incident=incident)
     db.commit()
     db.refresh(note)
 

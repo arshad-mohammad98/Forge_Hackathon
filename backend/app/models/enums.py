@@ -77,3 +77,15 @@ class IncidentEventType(str, Enum):
     NOTE_ADDED = "note_added"
     RESOLVED = "resolved"
     REOPENED = "reopened"
+
+
+class NotificationType(str, Enum):
+    """In-app notification categories."""
+
+    INCIDENT_SUBMITTED = "incident_submitted"
+    INCIDENT_STATUS = "incident_status"
+    INCIDENT_ASSIGNED = "incident_assigned"
+    INCIDENT_NOTE = "incident_note"
+    CRITICAL_ALERT = "critical_alert"
+    ANNOUNCEMENT = "announcement"
+    ACCOUNT = "account"

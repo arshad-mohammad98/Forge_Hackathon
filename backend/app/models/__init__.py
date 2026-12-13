@@ -11,6 +11,7 @@ from app.models.enums import (
     IncidentStatus,
     IncidentType,
     NoteVisibility,
+    NotificationType,
     ResolutionOutcome,
     UserRole,
 )
@@ -21,6 +22,7 @@ from app.models.incident_event import IncidentEvent
 from app.models.incident_note import IncidentNote
 from app.models.institution import Institution
 from app.models.login_history import LoginHistory
+from app.models.notification import Notification
 from app.models.refresh_token import RefreshToken
 from app.models.staff_profile import StaffProfile
 from app.models.student_profile import StudentProfile
@@ -44,6 +46,8 @@ __all__ = [
     "Institution",
     "LoginHistory",
     "NoteVisibility",
+    "Notification",
+    "NotificationType",
     "RefreshToken",
     "ResolutionOutcome",
     "StaffProfile",

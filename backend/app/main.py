@@ -7,11 +7,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import dev_test
+from app.api.admin_audit import router as admin_audit_router
+from app.api.admin_dashboard import faculty_router, router as admin_dashboard_router
 from app.api.admin_incidents import router as admin_incidents_router
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.institutions import router as institutions_router
+from app.api.notifications import (
+    admin_announcements_router,
+    router as notifications_router,
+)
 from app.api.users_admin import router as admin_router, superadmin_router
 from app.core.config import settings, validate_runtime_security
 
@@ -38,8 +44,13 @@ app.include_router(health_router, prefix="/api")
 app.include_router(auth_router, prefix="/api")
 app.include_router(incidents_router, prefix="/api")
 app.include_router(institutions_router, prefix="/api")
+app.include_router(notifications_router, prefix="/api")
+app.include_router(faculty_router, prefix="/api")
 app.include_router(admin_router, prefix="/api")
 app.include_router(admin_incidents_router, prefix="/api")
+app.include_router(admin_dashboard_router, prefix="/api")
+app.include_router(admin_audit_router, prefix="/api")
+app.include_router(admin_announcements_router, prefix="/api")
 app.include_router(superadmin_router, prefix="/api")
 
 # Mount RBAC test routes ONLY in development mode; disable in all other environments.
