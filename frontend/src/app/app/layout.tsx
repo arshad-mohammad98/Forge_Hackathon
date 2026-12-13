@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Loader2, ShieldCheck } from "lucide-react";
 
 import { AppShell } from "@/components/app/app-shell";
-import { MockIncidentsProvider } from "@/components/app/mock-incidents-context";
 import { useAuth } from "@/lib/auth";
 
 /**
@@ -52,11 +51,9 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
   }
 
   return (
-    <MockIncidentsProvider>
-      <Suspense fallback={<div className="min-h-screen bg-background" />}>
-        <AppShell>{children}</AppShell>
-      </Suspense>
-    </MockIncidentsProvider>
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <AppShell>{children}</AppShell>
+    </Suspense>
   );
 }
 

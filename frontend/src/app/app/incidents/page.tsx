@@ -1,18 +1,26 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
-import { Filter, Search, ShieldAlert } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { RefreshCw, Search, ShieldAlert } from "lucide-react";
 
 import {
   SeverityBadge,
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
-import { useMockIncidents } from "@/components/app/mock-incidents-context";
+import {
+  formatPortalDateTime,
+  PortalErrorState,
+  TableRowsSkeleton,
+} from "@/components/app/portal-states";
 import { RoleGuard } from "@/components/app/role-guard";
-import { Button } from "@/components/ui/button";
+import {
+  ControlledSelect,
+  type SelectOption,
+} from "@/components/register/form-controls";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -21,22 +29,23 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  type AdminIncidentListItem,
+  listActiveInstitutionAdmins,
+  listAdminIncidents,
+  listInstitutionDepartments,
+} from "@/lib/api/admin-incidents";
 import {
   INCIDENT_STATUS_LABELS,
   INCIDENT_TYPE_LABELS,
   type IncidentSeverity,
   type IncidentStatus,
   type IncidentType,
-} from "@/lib/mock-data";
+} from "@/lib/api/types";
+import { useAuth } from "@/lib/auth";
 
-const STATUS_FILTER_OPTIONS: { value: "all" | IncidentStatus; label: string }[] = [
+const STATUS_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Statuses" },
   { value: "new", label: INCIDENT_STATUS_LABELS.new },
   { value: "under_review", label: INCIDENT_STATUS_LABELS.under_review },
@@ -45,10 +54,7 @@ const STATUS_FILTER_OPTIONS: { value: "all" | IncidentStatus; label: string }[] 
   { value: "closed", label: INCIDENT_STATUS_LABELS.closed },
 ];
 
-const SEVERITY_FILTER_OPTIONS: {
-  value: "all" | IncidentSeverity;
-  label: string;
-}[] = [
+const SEVERITY_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Severities" },
   { value: "critical", label: "Critical" },
   { value: "high", label: "High" },
@@ -56,7 +62,7 @@ const SEVERITY_FILTER_OPTIONS: {
   { value: "low", label: "Low" },
 ];
 
-const TYPE_FILTER_OPTIONS: { value: "all" | IncidentType; label: string }[] = [
+const TYPE_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Types" },
   { value: "phishing", label: INCIDENT_TYPE_LABELS.phishing },
   { value: "suspicious_login", label: INCIDENT_TYPE_LABELS.suspicious_login },
@@ -65,221 +71,453 @@ const TYPE_FILTER_OPTIONS: { value: "all" | IncidentType; label: string }[] = [
   { value: "other", label: INCIDENT_TYPE_LABELS.other },
 ];
 
-export default function AdminIncidentsPage() {
-  const router = useRouter();
-  const { incidents } = useMockIncidents();
+const SORT_OPTIONS: SelectOption[] = [
+  { value: "newest", label: "Newest First" },
+  { value: "severity", label: "Highest Severity First" },
+];
 
-  const [statusFilter, setStatusFilter] = useState<"all" | IncidentStatus>(
-    "all",
-  );
-  const [severityFilter, setSeverityFilter] = useState<
-    "all" | IncidentSeverity
-  >("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | IncidentType>("all");
-  const [searchQuery, setSearchQuery] = useState("");
+function AdminIncidentsContent() {
+  const { user } = useAuth();
+  const limit = 20;
 
-  const filteredIncidents = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return incidents.filter((inc) => {
-      if (statusFilter !== "all" && inc.status !== statusFilter) return false;
-      if (severityFilter !== "all" && inc.severity !== severityFilter)
-        return false;
-      if (typeFilter !== "all" && inc.type !== typeFilter) return false;
-      if (query) {
-        const matches =
-          inc.id.toLowerCase().includes(query) ||
-          inc.title.toLowerCase().includes(query) ||
-          inc.department.toLowerCase().includes(query) ||
-          inc.assignee.toLowerCase().includes(query);
-        if (!matches) return false;
-      }
-      return true;
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [assigneeFilter, setAssigneeFilter] = useState("all");
+  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const [sortBy, setSortBy] = useState<"newest" | "severity">("newest");
+  const [searchInput, setSearchInput] = useState("");
+  const [appliedSearch, setAppliedSearch] = useState("");
+  const [offset, setOffset] = useState(0);
+
+  const [adminOptions, setAdminOptions] = useState<SelectOption[]>([
+    { value: "all", label: "All Assignees" },
+    { value: "unassigned", label: "Unassigned Only" },
+  ]);
+  const [departmentOptions, setDepartmentOptions] = useState<SelectOption[]>([
+    { value: "all", label: "All Departments" },
+  ]);
+
+  const [items, setItems] = useState<AdminIncidentListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  // Load filter dropdown options (institution admins and departments).
+  useEffect(() => {
+    let active = true;
+    const institutionId = user?.institution_id;
+
+    Promise.all([
+      listActiveInstitutionAdmins().catch(() => []),
+      institutionId
+        ? listInstitutionDepartments(institutionId).catch(() => [])
+        : Promise.resolve([]),
+    ]).then(([admins, departments]) => {
+      if (!active) return;
+      setAdminOptions([
+        { value: "all", label: "All Assignees" },
+        { value: "unassigned", label: "Unassigned Only" },
+        ...admins.map((admin) => ({
+          value: admin.id,
+          label: admin.full_name,
+        })),
+      ]);
+      setDepartmentOptions([
+        { value: "all", label: "All Departments" },
+        ...departments.map((dept) => ({
+          value: dept.id,
+          label: dept.name,
+        })),
+      ]);
     });
-  }, [incidents, searchQuery, severityFilter, statusFilter, typeFilter]);
 
-  function resetFilters() {
+    return () => {
+      active = false;
+    };
+  }, [user?.institution_id]);
+
+  // Debounce text search slightly so typing filters naturally.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (searchInput !== appliedSearch) {
+        setAppliedSearch(searchInput);
+        setOffset(0);
+      }
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [searchInput, appliedSearch]);
+
+  const fetchQueue = useCallback(async () => {
+    return listAdminIncidents({
+      status:
+        statusFilter !== "all" ? (statusFilter as IncidentStatus) : undefined,
+      severity:
+        severityFilter !== "all"
+          ? (severityFilter as IncidentSeverity)
+          : undefined,
+      type: typeFilter !== "all" ? (typeFilter as IncidentType) : undefined,
+      assignee_id: assigneeFilter !== "all" ? assigneeFilter : undefined,
+      department_id:
+        departmentFilter !== "all" ? departmentFilter : undefined,
+      search: appliedSearch.trim() || undefined,
+      sort: sortBy,
+      limit,
+      offset,
+    });
+  }, [
+    statusFilter,
+    severityFilter,
+    typeFilter,
+    assigneeFilter,
+    departmentFilter,
+    appliedSearch,
+    sortBy,
+    offset,
+  ]);
+
+  useEffect(() => {
+    let active = true;
+    fetchQueue()
+      .then((res) => {
+        if (!active) return;
+        setItems(res.items);
+        setTotal(res.total);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setError(err);
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [fetchQueue]);
+
+  const handleManualRefresh = () => {
+    setRefreshing(true);
+    fetchQueue()
+      .then((res) => {
+        setItems(res.items);
+        setTotal(res.total);
+        setError(null);
+      })
+      .catch((err) => {
+        setError(err);
+      })
+      .finally(() => {
+        setRefreshing(false);
+      });
+  };
+
+  const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setAppliedSearch(searchInput);
+    setOffset(0);
+  };
+
+  const clearFilters = () => {
     setStatusFilter("all");
     setSeverityFilter("all");
     setTypeFilter("all");
-    setSearchQuery("");
+    setAssigneeFilter("all");
+    setDepartmentFilter("all");
+    setSortBy("newest");
+    setSearchInput("");
+    setAppliedSearch("");
+    setOffset(0);
+  };
+
+  if (error) {
+    return <PortalErrorState error={error} onRetry={handleManualRefresh} />;
   }
 
+  const startIndex = total === 0 ? 0 : offset + 1;
+  const endIndex = Math.min(offset + items.length, total);
+
   return (
-    <RoleGuard allowedRoles={["admin", "super_admin"]}>
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Institution Incident Queue
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Filter campus threat reports by status, severity, or type. Select any
-          row to investigate and triage.
-        </p>
+    <div className="flex flex-col gap-6">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <Badge
+            variant="outline"
+            className="border-primary/35 bg-primary/10 font-mono text-[11px] uppercase tracking-wider text-primary"
+          >
+            Institution Triage Queue
+          </Badge>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+            Incident Queue
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Filter, assign, investigate, and resolve incidents reported inside your institution.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleManualRefresh}
+          disabled={refreshing || loading}
+        >
+          <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
+          Refresh
+        </Button>
       </div>
 
-      {/* Filters Bar */}
+      {/* Filters Card */}
       <Card className="border-border/80 bg-card/90">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-sm font-medium">
-            <Filter className="size-4 text-primary" aria-hidden="true" />
-            Filter Incidents
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            <Input
-              placeholder="Search ID, title, dept..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-8"
-            />
+        <CardContent className="flex flex-col gap-4 pt-5">
+          <form
+            onSubmit={handleSearchSubmit}
+            className="flex flex-col gap-2 sm:flex-row sm:items-center"
+          >
+            <div className="relative flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search by reference (INC-2026-...) or description keywords..."
+                className="pl-9"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <Button type="submit" variant="secondary" size="sm">
+                Search
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={clearFilters}
+              >
+                Reset
+              </Button>
+            </div>
+          </form>
+
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-status" className="text-xs">
+                Status
+              </Label>
+              <ControlledSelect
+                id="filter-status"
+                placeholder="All Statuses"
+                value={statusFilter}
+                options={STATUS_OPTIONS}
+                onChange={(val) => {
+                  setStatusFilter(val || "all");
+                  setOffset(0);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-severity" className="text-xs">
+                Severity
+              </Label>
+              <ControlledSelect
+                id="filter-severity"
+                placeholder="All Severities"
+                value={severityFilter}
+                options={SEVERITY_OPTIONS}
+                onChange={(val) => {
+                  setSeverityFilter(val || "all");
+                  setOffset(0);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-type" className="text-xs">
+                Type
+              </Label>
+              <ControlledSelect
+                id="filter-type"
+                placeholder="All Types"
+                value={typeFilter}
+                options={TYPE_OPTIONS}
+                onChange={(val) => {
+                  setTypeFilter(val || "all");
+                  setOffset(0);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-assignee" className="text-xs">
+                Assignee
+              </Label>
+              <ControlledSelect
+                id="filter-assignee"
+                placeholder="All Assignees"
+                value={assigneeFilter}
+                options={adminOptions}
+                onChange={(val) => {
+                  setAssigneeFilter(val || "all");
+                  setOffset(0);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-department" className="text-xs">
+                Department
+              </Label>
+              <ControlledSelect
+                id="filter-department"
+                placeholder="All Departments"
+                value={departmentFilter}
+                options={departmentOptions}
+                onChange={(val) => {
+                  setDepartmentFilter(val || "all");
+                  setOffset(0);
+                }}
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="filter-sort" className="text-xs">
+                Sort Order
+              </Label>
+              <ControlledSelect
+                id="filter-sort"
+                placeholder="Newest First"
+                value={sortBy}
+                options={SORT_OPTIONS}
+                onChange={(val) => {
+                  setSortBy((val as "newest" | "severity") || "newest");
+                  setOffset(0);
+                }}
+              />
+            </div>
           </div>
-
-          <Select
-            items={STATUS_FILTER_OPTIONS}
-            value={statusFilter}
-            onValueChange={(val) =>
-              setStatusFilter((val as "all" | IncidentStatus) ?? "all")
-            }
-          >
-            <SelectTrigger className="h-8 w-full bg-input/25 text-xs">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {STATUS_FILTER_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            items={SEVERITY_FILTER_OPTIONS}
-            value={severityFilter}
-            onValueChange={(val) =>
-              setSeverityFilter((val as "all" | IncidentSeverity) ?? "all")
-            }
-          >
-            <SelectTrigger className="h-8 w-full bg-input/25 text-xs">
-              <SelectValue placeholder="Severity" />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {SEVERITY_FILTER_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-
-          <Select
-            items={TYPE_FILTER_OPTIONS}
-            value={typeFilter}
-            onValueChange={(val) =>
-              setTypeFilter((val as "all" | IncidentType) ?? "all")
-            }
-          >
-            <SelectTrigger className="h-8 w-full bg-input/25 text-xs">
-              <SelectValue placeholder="Type" />
-            </SelectTrigger>
-            <SelectContent align="start">
-              {TYPE_FILTER_OPTIONS.map((opt) => (
-                <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </CardContent>
       </Card>
 
-      {/* Incidents Table */}
+      {/* Queue Table */}
       <Card className="border-border/80 bg-card/90">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/70 pb-4">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ShieldAlert className="size-4 text-primary" aria-hidden="true" />
-              Incidents ({filteredIncidents.length})
-            </CardTitle>
-            <CardDescription>
-              Local mock state — updates on detail pages persist across this
-              session
-            </CardDescription>
+        <CardHeader className="border-b border-border/70 pb-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle className="text-base">
+                Matching Incidents ({total})
+              </CardTitle>
+              <CardDescription>
+                Showing {startIndex}–{endIndex} of {total} incident record
+                {total === 1 ? "" : "s"}
+              </CardDescription>
+            </div>
+            <Badge variant="outline" className="font-mono text-[11px]">
+              AI Risk: P3 Pending
+            </Badge>
           </div>
-          {(statusFilter !== "all" ||
-            severityFilter !== "all" ||
-            typeFilter !== "all" ||
-            searchQuery) && (
-            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
-              Clear filters
-            </Button>
-          )}
         </CardHeader>
-
-        <CardContent className="p-0">
-          {filteredIncidents.length === 0 ? (
-            <div className="p-8 text-center text-sm text-muted-foreground">
-              No incidents match the selected filters.
+        <CardContent className="pt-4">
+          {loading ? (
+            <TableRowsSkeleton rows={6} />
+          ) : items.length === 0 ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+              <ShieldAlert
+                className="size-8 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <p className="text-sm font-medium text-foreground">
+                No incidents match the selected filters
+              </p>
+              <p className="max-w-md text-xs text-muted-foreground">
+                Try clearing filters or broadening your search term to inspect all campus reports.
+              </p>
+              <Button variant="outline" size="sm" onClick={clearFilters}>
+                Clear All Filters
+              </Button>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border/70 bg-muted/35 text-xs uppercase tracking-wider text-muted-foreground">
-                    <th className="px-4 py-3 font-medium">ID</th>
-                    <th className="px-4 py-3 font-medium">Incident</th>
-                    <th className="px-4 py-3 font-medium">Type</th>
-                    <th className="px-4 py-3 font-medium">Severity</th>
-                    <th className="px-4 py-3 font-medium">Status</th>
-                    <th className="px-4 py-3 font-medium">Assignee</th>
-                    <th className="hidden px-4 py-3 font-medium lg:table-cell">
-                      Reported
-                    </th>
+                  <tr className="border-b border-border/70 text-xs uppercase tracking-wider text-muted-foreground">
+                    <th className="py-2.5 pr-4 font-medium">Reference</th>
+                    <th className="py-2.5 pr-4 font-medium">Type &amp; Summary</th>
+                    <th className="py-2.5 pr-4 font-medium">Severity</th>
+                    <th className="py-2.5 pr-4 font-medium">Status</th>
+                    <th className="py-2.5 pr-4 font-medium">Reporter / Dept</th>
+                    <th className="py-2.5 pr-4 font-medium">Assignee</th>
+                    <th className="py-2.5 pr-4 font-medium">Reported</th>
+                    <th className="py-2.5 text-right font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
-                  {filteredIncidents.map((inc) => (
+                <tbody className="divide-y divide-border/50">
+                  {items.map((item) => (
                     <tr
-                      key={inc.id}
-                      onClick={() => router.push(`/app/incidents/${inc.id}`)}
-                      className="cursor-pointer transition-colors hover:bg-muted/40"
+                      key={item.id}
+                      className="transition-colors hover:bg-muted/25"
                     >
-                      <td className="whitespace-nowrap px-4 py-3.5 font-mono text-xs font-medium text-primary">
+                      <td className="py-3 pr-4 align-top font-mono text-xs font-medium text-primary">
                         <Link
-                          href={`/app/incidents/${inc.id}`}
-                          onClick={(e) => e.stopPropagation()}
+                          href={`/app/incidents/${item.id}`}
                           className="hover:underline"
                         >
-                          {inc.id}
+                          {item.reference}
                         </Link>
                       </td>
-                      <td className="max-w-xs px-4 py-3.5">
-                        <p className="truncate font-medium text-foreground">
-                          {inc.title}
+                      <td className="max-w-xs py-3 pr-4 align-top">
+                        <div className="flex flex-col gap-1">
+                          <TypeBadge type={item.type} />
+                          <p className="line-clamp-2 text-xs text-muted-foreground">
+                            {item.description}
+                          </p>
+                        </div>
+                      </td>
+                      <td className="py-3 pr-4 align-top">
+                        <SeverityBadge severity={item.severity} />
+                      </td>
+                      <td className="py-3 pr-4 align-top">
+                        <StatusBadge status={item.status} />
+                      </td>
+                      <td className="py-3 pr-4 align-top text-xs">
+                        <p className="font-medium text-foreground">
+                          {item.reporter_name}
                         </p>
-                        <p className="truncate text-xs text-muted-foreground">
-                          {inc.department}
+                        <p className="text-muted-foreground">
+                          {item.department_name ?? "No department"}
                         </p>
                       </td>
-                      <td className="px-4 py-3.5">
-                        <TypeBadge type={inc.type} />
+                      <td className="py-3 pr-4 align-top text-xs">
+                        {item.assignee_name ? (
+                          <span className="font-medium text-foreground">
+                            {item.assignee_name}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-warning">
+                            Unassigned
+                          </span>
+                        )}
                       </td>
-                      <td className="px-4 py-3.5">
-                        <SeverityBadge severity={inc.severity} />
+                      <td className="py-3 pr-4 align-top font-mono text-[11px] text-muted-foreground">
+                        {formatPortalDateTime(item.created_at)}
                       </td>
-                      <td className="px-4 py-3.5">
-                        <StatusBadge status={inc.status} />
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3.5 text-xs text-muted-foreground">
-                        {inc.assignee}
-                      </td>
-                      <td className="hidden whitespace-nowrap px-4 py-3.5 font-mono text-xs text-muted-foreground lg:table-cell">
-                        {inc.reportedAt}
+                      <td className="py-3 text-right align-top">
+                        <Link
+                          href={`/app/incidents/${item.id}`}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                            className: "h-7 px-2.5 text-xs",
+                          })}
+                        >
+                          Inspect
+                        </Link>
                       </td>
                     </tr>
                   ))}
@@ -287,9 +525,46 @@ export default function AdminIncidentsPage() {
               </table>
             </div>
           )}
+
+          {/* Pagination Footer */}
+          {!loading && total > limit && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground">
+              <span>
+                Page {Math.floor(offset / limit) + 1} of{" "}
+                {Math.max(1, Math.ceil(total / limit))}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={offset === 0}
+                  onClick={() => setOffset(Math.max(0, offset - limit))}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={offset + limit >= total}
+                  onClick={() => setOffset(offset + limit)}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+export default function AdminIncidentsPage() {
+  return (
+    <RoleGuard allowedRoles={["admin"]}>
+      <AdminIncidentsContent />
     </RoleGuard>
   );
 }

@@ -135,6 +135,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Create incident tables, atomic `INC-YYYY-NNNN` counter migration, magic-byte file uploads, and reporter incident APIs
 - [x] Implement admin incident triage, assignment, strict status lifecycle, investigation notes, severity overrides, and resolution workflows
 - [x] Build reporter and administrator notification feeds, announcements, dashboard statistics API, read-only audit log viewer/CSV export, and synthetic demo incident seeder
+- [x] Connect frontend reporter portal, admin triage workspace, Recharts dashboard, live notifications bell, and audit log viewer to P2 backend APIs
 - [ ] Integrate `scikit-learn` threat scoring pipeline
 - [ ] Integrate Gemini API threat explanation layer treating all user content as untrusted data
 

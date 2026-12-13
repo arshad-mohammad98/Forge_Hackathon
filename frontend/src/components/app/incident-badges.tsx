@@ -7,7 +7,7 @@ import {
   type IncidentSeverity,
   type IncidentStatus,
   type IncidentType,
-} from "@/lib/mock-data";
+} from "@/lib/api/types";
 
 const SEVERITY_STYLES: Record<IncidentSeverity, string> = {
   critical: "border-danger/45 bg-danger/15 text-danger",

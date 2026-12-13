@@ -156,13 +156,13 @@ async function buildApiError(response: Response): Promise<ApiError> {
 }
 
 /**
- * Send credentials (httpOnly refresh cookie), attach the in-memory Bearer access token,
- * and on HTTP 401 attempt one token refresh + retry before clearing auth and redirecting.
+ * Internal fetch wrapper sending credentials, attaching the in-memory Bearer token,
+ * and retrying once on HTTP 401 via POST /api/auth/refresh before clearing auth.
  */
-export async function apiFetch<T>(
+async function apiFetchRaw(
   path: string,
   options: ApiFetchOptions = {}
-): Promise<T> {
+): Promise<Response> {
   const {
     skipAuth = false,
     skipAuthRedirect = false,
@@ -232,11 +232,34 @@ export async function apiFetch<T>(
     throw await buildApiError(response);
   }
 
+  return response;
+}
+
+/**
+ * Authenticated JSON API fetch wrapper.
+ */
+export async function apiFetch<T>(
+  path: string,
+  options: ApiFetchOptions = {}
+): Promise<T> {
+  const response = await apiFetchRaw(path, options);
+
   if (response.status === 204) {
     return undefined as T;
   }
 
   return (await response.json()) as T;
+}
+
+/**
+ * Authenticated binary/text download helper (used for attachment previews and CSV exports).
+ */
+export async function apiFetchBlob(
+  path: string,
+  options: ApiFetchOptions = {}
+): Promise<Blob> {
+  const response = await apiFetchRaw(path, options);
+  return response.blob();
 }
 
 export async function getBackendHealth(): Promise<HealthStatus> {

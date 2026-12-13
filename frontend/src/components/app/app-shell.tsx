@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   FileText,
   KeyRound,
   LayoutDashboard,
+  Loader2,
   LogOut,
   Menu,
   Network,
@@ -31,9 +32,16 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 
-import { useMockIncidents } from "@/components/app/mock-incidents-context";
+import { formatPortalDateTime } from "@/components/app/portal-states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  getUnreadNotificationCount,
+  listNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  type NotificationItem,
+} from "@/lib/api/notifications";
 import { useAuth, type UserRole } from "@/lib/auth";
 
 interface NavItem {
@@ -57,6 +65,7 @@ const ADMIN_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
   { label: "Users", href: "/app/users", icon: Users },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
   { label: "Threat Graph", href: "/app/threat-graph", icon: Network },
   { label: "AI Analyst", href: "/app/ai-analyst", icon: Bot },
   { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
@@ -75,7 +84,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: "Super Admin",
 };
 
-// Note: Sidebar navigation is built from the verified user.role for UX only;
+// Sidebar links reflect the authenticated user.role for navigation UX only;
 // the backend remains the source of truth for authorization on every endpoint.
 function getNavForRole(role: UserRole): readonly NavItem[] {
   if (role === "admin" || role === "super_admin") {
@@ -93,17 +102,75 @@ function isNavItemActive(pathname: string, href: string): boolean {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, logout } = useAuth();
-  const {
-    notifications,
-    unreadCount,
-    markNotificationRead,
-    markAllNotificationsRead,
-  } = useMockIncidents();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [recentNotifications, setRecentNotifications] = useState<
+    NotificationItem[]
+  >([]);
+  const [notifsLoading, setNotifsLoading] = useState(false);
+
+  const refreshUnreadCount = useCallback(async () => {
+    if (!user) return;
+    try {
+      const count = await getUnreadNotificationCount();
+      setUnreadCount(count);
+    } catch {
+      // Ignore transient poll errors; auth failures are handled by apiFetch.
+    }
+  }, [user]);
+
+  const loadLatestFive = useCallback(async () => {
+    if (!user) return;
+    setNotifsLoading(true);
+    try {
+      const res = await listNotifications({ limit: 5, offset: 0 });
+      setRecentNotifications(res.items);
+    } catch {
+      setRecentNotifications([]);
+    } finally {
+      setNotifsLoading(false);
+    }
+  }, [user]);
+
+  // Poll unread count every 30 seconds and sync on custom alerts page updates.
+  useEffect(() => {
+    if (!user) return;
+
+    let active = true;
+    const syncInitial = async () => {
+      try {
+        const count = await getUnreadNotificationCount();
+        if (active) setUnreadCount(count);
+      } catch {
+        // Ignore transient network failures.
+      }
+    };
+    void syncInitial();
+
+    const intervalId = setInterval(() => {
+      void refreshUnreadCount();
+    }, 30_000);
+
+    const onUpdated = () => {
+      void refreshUnreadCount();
+    };
+    window.addEventListener("cybershield:notifications-updated", onUpdated);
+
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      window.removeEventListener(
+        "cybershield:notifications-updated",
+        onUpdated,
+      );
+    };
+  }, [user, refreshUnreadCount]);
 
   if (!user) {
     return null;
@@ -115,6 +182,51 @@ export function AppShell({ children }: { children: ReactNode }) {
   const closeMenus = () => {
     setNotifOpen(false);
     setUserMenuOpen(false);
+  };
+
+  const handleToggleNotifBell = () => {
+    setUserMenuOpen(false);
+    const nextOpen = !notifOpen;
+    setNotifOpen(nextOpen);
+    if (nextOpen) {
+      void loadLatestFive();
+      void refreshUnreadCount();
+    }
+  };
+
+  const handleNotificationClick = async (item: NotificationItem) => {
+    if (!item.read_at) {
+      try {
+        const updated = await markNotificationRead(item.id);
+        setRecentNotifications((prev) =>
+          prev.map((n) => (n.id === updated.id ? updated : n)),
+        );
+        setUnreadCount((prev) => Math.max(0, prev - 1));
+        window.dispatchEvent(
+          new CustomEvent("cybershield:notifications-updated"),
+        );
+      } catch {
+        // Navigate cleanly even if read mark fails transiently.
+      }
+    }
+    setNotifOpen(false);
+    if (item.link && item.link.startsWith("/")) {
+      router.push(item.link);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await markAllNotificationsRead();
+      const nowIso = new Date().toISOString();
+      setRecentNotifications((prev) =>
+        prev.map((n) => (n.read_at ? n : { ...n, read_at: nowIso })),
+      );
+      setUnreadCount(0);
+      window.dispatchEvent(new CustomEvent("cybershield:notifications-updated"));
+    } catch {
+      // Keep UI responsive on transient error.
+    }
   };
 
   const renderSidebarContent = (onNavigate?: () => void) => (
@@ -143,7 +255,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="Portal Navigation"
         className="flex-1 overflow-y-auto px-3 py-4"
       >
-        <p className="mb-2 px-2.5 font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+        <p className="mb-2 px-2.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
           {roleLabel}
         </p>
         <ul className="flex flex-col gap-1">
@@ -280,16 +392,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 size="icon"
                 aria-label="Notifications"
                 aria-expanded={notifOpen}
-                onClick={() => {
-                  setUserMenuOpen(false);
-                  setNotifOpen((prev) => !prev);
-                }}
+                onClick={handleToggleNotifBell}
                 className="relative"
               >
                 <Bell className="size-4" />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-danger font-mono text-[10px] font-semibold text-white">
-                    {unreadCount}
+                  <span className="absolute -top-1 -right-1 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 font-mono text-[10px] font-semibold text-white">
+                    {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
               </Button>
@@ -298,43 +407,71 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-3 shadow-2xl">
                   <div className="mb-2 flex items-center justify-between border-b border-border/70 pb-2">
                     <span className="text-xs font-semibold">
-                      Security Alerts (Mock Preview)
+                      Recent Notifications
                     </span>
                     <button
                       type="button"
-                      onClick={markAllNotificationsRead}
+                      onClick={() => void handleMarkAllRead()}
                       className="flex items-center gap-1 text-[11px] text-primary hover:underline"
                     >
                       <CheckCheck className="size-3" />
                       Mark all read
                     </button>
                   </div>
-                  <div className="flex flex-col gap-2">
-                    {notifications.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => markNotificationRead(item.id)}
-                        className={cn(
-                          "rounded-lg border p-2.5 text-left transition-colors",
-                          item.unread
-                            ? "border-primary/35 bg-primary/5"
-                            : "border-border/60 bg-muted/20 opacity-80",
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-foreground">
-                            {item.title}
-                          </span>
-                          <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                            {item.timeAgo}
-                          </span>
-                        </div>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {item.detail}
-                        </p>
-                      </button>
-                    ))}
+
+                  {notifsLoading ? (
+                    <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin text-primary" />
+                      Loading notifications...
+                    </div>
+                  ) : recentNotifications.length === 0 ? (
+                    <p className="py-5 text-center text-xs text-muted-foreground">
+                      No notifications yet.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      {recentNotifications.map((item) => {
+                        const isUnread = !item.read_at;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => void handleNotificationClick(item)}
+                            className={cn(
+                              "rounded-lg border p-2.5 text-left transition-colors hover:border-primary/45",
+                              isUnread
+                                ? "border-primary/40 bg-primary/5"
+                                : "border-border/60 bg-muted/20 opacity-85",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate text-xs font-medium text-foreground">
+                                {item.title}
+                              </span>
+                              {isUnread && (
+                                <span className="size-2 shrink-0 rounded-full bg-primary" />
+                              )}
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                              {item.body}
+                            </p>
+                            <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                              {formatPortalDateTime(item.created_at)}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="mt-2 border-t border-border/70 pt-2 text-center">
+                    <Link
+                      href="/app/alerts"
+                      onClick={closeMenus}
+                      className="text-xs font-medium text-primary hover:underline"
+                    >
+                      View all alerts
+                    </Link>
                   </div>
                 </div>
               )}
