@@ -38,7 +38,7 @@ export function FieldWrapper({
           {!optional && <span className="text-danger">*</span>}
         </Label>
         {optional && (
-          <span className="text-[11px] text-muted-foreground">Optional</span>
+          <span className="text-xs text-muted-foreground">Optional</span>
         )}
       </div>
       {children}
@@ -82,7 +82,7 @@ export function ControlledSelect({
         id={id}
         aria-invalid={invalid}
         className={cn(
-          "h-8 w-full bg-input/25 text-sm",
+          "w-full",
           invalid && "border-danger ring-2 ring-danger/25",
         )}
       >
@@ -129,15 +129,15 @@ export function PasswordStrengthMeter({ password }: PasswordStrengthMeterProps) 
           <span
             key={segment}
             className={cn(
-              "h-1.5 rounded-full transition-colors",
+              "h-1.5 rounded-full transition-colors duration-150",
               segment <= activeSegments
                 ? barColors[strength.score]
-                : "bg-muted",
+                : "bg-neutral-subtle",
             )}
           />
         ))}
       </div>
-      <div className="flex flex-col gap-0.5 text-[11px] sm:flex-row sm:items-center sm:justify-between sm:gap-2">
+      <div className="flex flex-col gap-0.5 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2">
         <span className={labelColors[strength.score]}>
           Strength: {password.length === 0 ? "Not set" : strength.label}
         </span>

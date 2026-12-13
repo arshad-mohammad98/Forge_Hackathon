@@ -1,22 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  AlertCircle,
-  Building2,
-  Check,
-  CheckCircle2,
-  Copy,
-  KeyRound,
-  Loader2,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  UserCheck,
-  UserX,
-  Users,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
+import { PageHeader } from "@/components/app/page-header";
 import { RoleGuard } from "@/components/app/role-guard";
 import {
   ControlledSelect,
@@ -110,28 +97,25 @@ const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: "suspended", label: "Suspended" },
 ];
 
-function statusBadgeClass(status: AccountStatus): string {
+function statusBadgeVariant(
+  status: AccountStatus,
+): "success" | "warning" | "secondary" | "destructive" {
   switch (status) {
     case "active":
-      return "border-success/45 bg-success/10 text-success";
+      return "success";
     case "pending_approval":
-      return "border-warning/45 bg-warning/10 text-warning";
+      return "warning";
     case "pending_verification":
-      return "border-primary/40 bg-primary/10 text-primary";
+      return "secondary";
     case "suspended":
-      return "border-danger/45 bg-danger/10 text-danger";
+      return "destructive";
   }
 }
 
-function invitationStatusClass(status: "unused" | "used" | "expired"): string {
-  switch (status) {
-    case "unused":
-      return "border-success/45 bg-success/10 text-success";
-    case "used":
-      return "border-primary/40 bg-primary/10 text-primary";
-    case "expired":
-      return "border-border bg-muted/40 text-muted-foreground";
-  }
+function invitationStatusVariant(
+  status: "unused" | "used" | "expired",
+): "success" | "secondary" {
+  return status === "unused" ? "success" : "secondary";
 }
 
 function formatDate(iso: string | null): string {
@@ -647,24 +631,22 @@ function UsersManagementContent() {
   const renderApprovalsAndDirectory = () => (
     <div className="flex flex-col gap-6">
       {/* Pending Approval Queue */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60">
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border">
           <div>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <UserCheck className="size-4 text-warning" />
-              {isSuperAdmin
-                ? "Pending Administrator Approvals"
-                : "Pending Faculty Approvals"}
-              <Badge
-                variant="outline"
-                className="border-warning/45 bg-warning/10 font-mono text-xs text-warning"
-              >
+            <div className="flex items-center gap-2">
+              <CardTitle>
+                {isSuperAdmin
+                  ? "Pending administrator approvals"
+                  : "Pending faculty approvals"}
+              </CardTitle>
+              <Badge variant={pendingTotal > 0 ? "warning" : "secondary"}>
                 {pendingTotal}
               </Badge>
-            </CardTitle>
+            </div>
             <CardDescription className="mt-1">
               {isSuperAdmin
-                ? "Verified institution administrator registrations awaiting Super Admin approval."
+                ? "Verified institution administrator registrations awaiting platform approval."
                 : "Verified faculty registrations within your institution awaiting approval."}
             </CardDescription>
           </div>
@@ -674,23 +656,20 @@ function UsersManagementContent() {
             size="sm"
             onClick={() => void loadPendingUsers()}
             disabled={pendingLoading}
-            className="gap-1.5"
           >
-            <RefreshCw
-              className={`size-3.5 ${pendingLoading ? "animate-spin" : ""}`}
-            />
+            <RefreshCw className="size-4" strokeWidth={1.5} />
             Refresh
           </Button>
         </CardHeader>
 
-        <CardContent className="pt-5">
+        <CardContent>
           {pendingLoading ? (
-            <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin text-primary" />
-              Loading pending approvals...
+            <div className="flex flex-col gap-2 py-2">
+              <div className="h-12 rounded-md bg-neutral-subtle" />
+              <div className="h-12 rounded-md bg-neutral-subtle" />
             </div>
           ) : pendingUsers.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+            <p className="py-6 text-center text-sm text-muted-foreground">
               No accounts currently awaiting approval.
             </p>
           ) : (
@@ -703,23 +682,15 @@ function UsersManagementContent() {
                 return (
                   <div
                     key={pending.id}
-                    className="flex flex-col justify-between gap-4 rounded-xl border border-border/80 bg-muted/25 p-4 lg:flex-row lg:items-center"
+                    className="flex flex-col justify-between gap-4 rounded-md border border-border bg-background p-4 lg:flex-row lg:items-center"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-foreground">
+                        <span className="font-medium text-foreground">
                           {pending.full_name}
                         </span>
-                        <Badge
-                          variant="outline"
-                          className="border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
-                        >
-                          {pending.role}
-                        </Badge>
-                        <Badge
-                          variant="outline"
-                          className={`font-mono text-[10px] ${statusBadgeClass(pending.status)}`}
-                        >
+                        <Badge variant="secondary">{pending.role}</Badge>
+                        <Badge variant={statusBadgeVariant(pending.status)}>
                           {pending.status}
                         </Badge>
                       </div>
@@ -727,14 +698,14 @@ function UsersManagementContent() {
                         {pending.email}
                         {inst ? ` · ${inst.name} (${inst.code})` : ""}
                       </p>
-                      <p className="font-mono text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         Registered: {formatDate(pending.created_at)}
                       </p>
                     </div>
 
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <Input
-                        placeholder="Optional review note / reason"
+                        placeholder="Optional review reason"
                         value={actionReasons[pending.id] ?? ""}
                         onChange={(e) =>
                           setActionReasons((prev) => ({
@@ -742,7 +713,7 @@ function UsersManagementContent() {
                             [pending.id]: e.target.value,
                           }))
                         }
-                        className="h-8 text-xs sm:w-52"
+                        className="sm:w-52"
                       />
                       <div className="flex items-center gap-2">
                         <Button
@@ -752,22 +723,18 @@ function UsersManagementContent() {
                           onClick={() =>
                             void handleUserLifecycleAction(pending.id, "approve")
                           }
-                          className="gap-1.5 bg-success text-black hover:bg-success/90"
                         >
-                          <CheckCircle2 className="size-3.5" />
                           Approve
                         </Button>
                         <Button
                           type="button"
                           size="sm"
-                          variant="outline"
+                          variant="destructive"
                           disabled={isBusy}
                           onClick={() =>
                             void handleUserLifecycleAction(pending.id, "reject")
                           }
-                          className="gap-1.5 border-danger/45 text-danger hover:bg-danger/10"
                         >
-                          <UserX className="size-3.5" />
                           Reject
                         </Button>
                       </div>
@@ -781,24 +748,20 @@ function UsersManagementContent() {
       </Card>
 
       {/* Institution Users Directory */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/60">
+      <Card>
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Users className="size-4 text-primary" />
-                {isSuperAdmin ? "All Platform Users" : "Institution Users"}
-                <Badge
-                  variant="outline"
-                  className="border-border font-mono text-xs text-muted-foreground"
-                >
-                  {usersTotal}
-                </Badge>
-              </CardTitle>
+              <div className="flex items-center gap-2">
+                <CardTitle>
+                  {isSuperAdmin ? "All platform users" : "Institution users"}
+                </CardTitle>
+                <Badge variant="secondary">{usersTotal}</Badge>
+              </div>
               <CardDescription className="mt-1">
                 {isSuperAdmin
                   ? "Filter users across onboarded institutions and manage account status."
-                  : "Scoped to your institution on the backend."}
+                  : "Scoped to your institution on the server."}
               </CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -830,30 +793,31 @@ function UsersManagementContent() {
           </div>
         </CardHeader>
 
-        <CardContent className="pt-5">
+        <CardContent>
           {usersLoading ? (
-            <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin text-primary" />
-              Loading users directory...
+            <div className="flex flex-col gap-2 py-2">
+              <div className="h-11 rounded-md bg-neutral-subtle" />
+              <div className="h-11 rounded-md bg-neutral-subtle" />
+              <div className="h-11 rounded-md bg-neutral-subtle" />
             </div>
           ) : usersList.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+            <p className="py-6 text-center text-sm text-muted-foreground">
               No users match the selected filters.
             </p>
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-[680px] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-border/80 font-mono text-[11px] uppercase text-muted-foreground">
-                      <th className="py-2.5 pr-4">User</th>
-                      <th className="py-2.5 pr-4">Role</th>
-                      <th className="py-2.5 pr-4">Status</th>
-                      <th className="py-2.5 pr-4">Last Login</th>
-                      <th className="py-2.5 text-right">Actions</th>
+                    <tr className="border-b border-border text-xs font-medium text-muted-foreground">
+                      <th className="py-2.5 pr-4 font-medium">User</th>
+                      <th className="py-2.5 pr-4 font-medium">Role</th>
+                      <th className="py-2.5 pr-4 font-medium">Status</th>
+                      <th className="py-2.5 pr-4 font-medium">Last login</th>
+                      <th className="py-2.5 text-right font-medium">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-border">
                     {usersList.map((entry) => {
                       const canManage = canManageTargetUser(entry);
                       const isBusy = busyUserId === entry.id;
@@ -861,7 +825,10 @@ function UsersManagementContent() {
                         ? institutionLookup.get(entry.institution_id)
                         : undefined;
                       return (
-                        <tr key={entry.id} className="hover:bg-muted/20">
+                        <tr
+                          key={entry.id}
+                          className="transition-colors duration-150 hover:bg-background"
+                        >
                           <td className="py-3 pr-4">
                             <p className="font-medium text-foreground">
                               {entry.full_name}
@@ -872,27 +839,19 @@ function UsersManagementContent() {
                             </p>
                           </td>
                           <td className="py-3 pr-4">
-                            <Badge
-                              variant="outline"
-                              className="border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
-                            >
-                              {entry.role}
-                            </Badge>
+                            <Badge variant="secondary">{entry.role}</Badge>
                           </td>
                           <td className="py-3 pr-4">
-                            <Badge
-                              variant="outline"
-                              className={`font-mono text-[10px] ${statusBadgeClass(entry.status)}`}
-                            >
+                            <Badge variant={statusBadgeVariant(entry.status)}>
                               {entry.status}
                             </Badge>
                           </td>
-                          <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
+                          <td className="py-3 pr-4 text-xs text-muted-foreground">
                             {formatDate(entry.last_login_at)}
                           </td>
                           <td className="py-3 text-right">
                             {!canManage ? (
-                              <span className="font-mono text-[11px] text-muted-foreground">
+                              <span className="text-xs text-muted-foreground">
                                 Protected
                               </span>
                             ) : (
@@ -901,7 +860,7 @@ function UsersManagementContent() {
                                   <>
                                     <Button
                                       type="button"
-                                      size="sm"
+                                      size="xs"
                                       disabled={isBusy}
                                       onClick={() =>
                                         void handleUserLifecycleAction(
@@ -909,14 +868,13 @@ function UsersManagementContent() {
                                           "approve",
                                         )
                                       }
-                                      className="h-7 px-2.5 text-xs"
                                     >
                                       Approve
                                     </Button>
                                     <Button
                                       type="button"
-                                      size="sm"
-                                      variant="outline"
+                                      size="xs"
+                                      variant="destructive"
                                       disabled={isBusy}
                                       onClick={() =>
                                         void handleUserLifecycleAction(
@@ -924,7 +882,6 @@ function UsersManagementContent() {
                                           "reject",
                                         )
                                       }
-                                      className="h-7 border-danger/45 px-2.5 text-xs text-danger"
                                     >
                                       Reject
                                     </Button>
@@ -933,8 +890,8 @@ function UsersManagementContent() {
                                 {entry.status === "active" && (
                                   <Button
                                     type="button"
-                                    size="sm"
-                                    variant="outline"
+                                    size="xs"
+                                    variant="destructive"
                                     disabled={isBusy}
                                     onClick={() =>
                                       void handleUserLifecycleAction(
@@ -942,7 +899,6 @@ function UsersManagementContent() {
                                         "suspend",
                                       )
                                     }
-                                    className="h-7 border-danger/45 px-2.5 text-xs text-danger hover:bg-danger/10"
                                   >
                                     Suspend
                                   </Button>
@@ -950,7 +906,7 @@ function UsersManagementContent() {
                                 {entry.status === "suspended" && (
                                   <Button
                                     type="button"
-                                    size="sm"
+                                    size="xs"
                                     variant="outline"
                                     disabled={isBusy}
                                     onClick={() =>
@@ -959,7 +915,6 @@ function UsersManagementContent() {
                                         "reactivate",
                                       )
                                     }
-                                    className="h-7 border-success/45 px-2.5 text-xs text-success hover:bg-success/10"
                                   >
                                     Reactivate
                                   </Button>
@@ -974,7 +929,7 @@ function UsersManagementContent() {
                 </table>
               </div>
 
-              <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-4 text-xs text-muted-foreground">
+              <div className="mt-4 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
                 <span>
                   Showing {usersOffset + 1}–
                   {Math.min(usersOffset + usersList.length, usersTotal)} of{" "}
@@ -1011,43 +966,30 @@ function UsersManagementContent() {
   );
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div>
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            {isSuperAdmin
-              ? "Users, Invitations & Institutions"
-              : "User Approvals & Directory"}
-          </h1>
-          <Badge
-            variant="outline"
-            className="border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
-          >
-            {user?.role}
-          </Badge>
-        </div>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {isSuperAdmin
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={
+          isSuperAdmin
+            ? "Users, invitations, and institutions"
+            : "User approvals and directory"
+        }
+        description={
+          isSuperAdmin
             ? "Approve verified administrators, issue single-use admin invitations, and onboard institutions."
-            : "Review verified faculty requests and manage account lifecycle for your institution."}
-        </p>
-      </div>
+            : "Review verified faculty requests and manage account lifecycle for your institution."
+        }
+      />
 
       {feedback && (
         <div
           role={feedback.tone === "danger" ? "alert" : "status"}
-          className={`flex items-start gap-2.5 rounded-lg border p-3.5 text-sm ${
+          className={`rounded-md border p-3 text-sm ${
             feedback.tone === "success"
-              ? "border-success/45 bg-success/10 text-success"
-              : "border-danger/45 bg-danger/10 text-danger"
+              ? "border-success/30 bg-success-subtle text-success"
+              : "border-danger/30 bg-danger-subtle text-danger"
           }`}
         >
-          {feedback.tone === "success" ? (
-            <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
-          ) : (
-            <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          )}
-          <span className="text-foreground">{feedback.text}</span>
+          {feedback.text}
         </div>
       )}
 
@@ -1056,14 +998,10 @@ function UsersManagementContent() {
       ) : (
         <Tabs defaultValue="approvals" className="gap-5">
           <TabsList>
-            <TabsTrigger value="approvals" className="px-3">
-              Approvals & Users
-            </TabsTrigger>
-            <TabsTrigger value="invitations" className="px-3">
-              Admin Invitations
-            </TabsTrigger>
-            <TabsTrigger value="institutions" className="px-3">
-              Institutions & Departments
+            <TabsTrigger value="approvals">Approvals and users</TabsTrigger>
+            <TabsTrigger value="invitations">Admin invitations</TabsTrigger>
+            <TabsTrigger value="institutions">
+              Institutions and departments
             </TabsTrigger>
           </TabsList>
 
@@ -1073,24 +1011,21 @@ function UsersManagementContent() {
 
           <TabsContent value="invitations" className="flex flex-col gap-6">
             {/* Create Invitation Card */}
-            <Card className="border-border/80 bg-card/90">
-              <CardHeader className="border-b border-border/60">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <KeyRound className="size-4 text-primary" />
-                  Create One-Time Admin Invitation
-                </CardTitle>
+            <Card>
+              <CardHeader className="border-b border-border">
+                <CardTitle>Create one-time admin invitation</CardTitle>
                 <CardDescription>
                   Generate an invitation code for onboarding an institution
                   administrator. Only a SHA-256 hash is stored in the database.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-5">
+              <CardContent>
                 <form
                   onSubmit={handleCreateInvitation}
                   className="grid gap-4 sm:grid-cols-4 sm:items-end"
                 >
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <Label htmlFor="invite-inst">Target Institution</Label>
+                    <Label htmlFor="invite-inst">Target institution</Label>
                     <ControlledSelect
                       id="invite-inst"
                       placeholder={
@@ -1128,26 +1063,20 @@ function UsersManagementContent() {
                       <Button
                         type="submit"
                         disabled={inviteSubmitting}
-                        className="shrink-0 gap-1.5"
+                        className="shrink-0"
                       >
-                        {inviteSubmitting ? (
-                          <Loader2 className="size-4 animate-spin" />
-                        ) : (
-                          <Plus className="size-4" />
-                        )}
-                        Generate
+                        {inviteSubmitting ? "Creating..." : "Generate"}
                       </Button>
                     </div>
                   </div>
                 </form>
 
                 {createdInvitation && (
-                  <div className="mt-5 rounded-xl border border-warning/45 bg-warning/10 p-4">
+                  <div className="mt-5 rounded-md border border-border bg-background p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="flex items-center gap-1.5 text-sm font-semibold text-warning">
-                          <ShieldAlert className="size-4" />
-                          Copy Invitation Code Now (Shown Once Only)
+                        <p className="text-sm font-medium text-foreground">
+                          Copy invitation code now (shown once only)
                         </p>
                         <p className="mt-1 text-xs text-muted-foreground">
                           Expires {formatDate(createdInvitation.expires_at)}.
@@ -1159,22 +1088,11 @@ function UsersManagementContent() {
                         size="sm"
                         variant="outline"
                         onClick={() => void handleCopyInvitationCode()}
-                        className="gap-1.5 border-warning/50 bg-background/80"
                       >
-                        {copiedInvite ? (
-                          <>
-                            <Check className="size-3.5 text-success" />
-                            Copied
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="size-3.5" />
-                            Copy Code
-                          </>
-                        )}
+                        {copiedInvite ? "Copied" : "Copy code"}
                       </Button>
                     </div>
-                    <div className="mt-3 rounded-lg border border-border bg-background/90 px-3 py-2 font-mono text-sm font-semibold tracking-wide text-foreground select-all">
+                    <div className="mt-3 rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm font-medium text-foreground select-all">
                       {createdInvitation.invitation_code}
                     </div>
                   </div>
@@ -1183,12 +1101,10 @@ function UsersManagementContent() {
             </Card>
 
             {/* Invitations List */}
-            <Card className="border-border/80 bg-card/90">
-              <CardHeader className="flex flex-row items-center justify-between border-b border-border/60">
+            <Card>
+              <CardHeader className="flex flex-row items-center justify-between border-b border-border">
                 <div>
-                  <CardTitle className="text-lg">
-                    Issued Admin Invitations
-                  </CardTitle>
+                  <CardTitle>Issued admin invitations</CardTitle>
                   <CardDescription>
                     Plain invitation codes are never stored or displayed again
                     after creation.
@@ -1200,41 +1116,49 @@ function UsersManagementContent() {
                   variant="outline"
                   onClick={() => void loadSuperAdminData()}
                   disabled={invitationsLoading}
-                  className="gap-1.5"
                 >
-                  <RefreshCw
-                    className={`size-3.5 ${invitationsLoading ? "animate-spin" : ""}`}
-                  />
+                  <RefreshCw className="size-4" strokeWidth={1.5} />
                   Refresh
                 </Button>
               </CardHeader>
-              <CardContent className="pt-5">
+              <CardContent>
                 {invitationsLoading ? (
-                  <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-                    <Loader2 className="size-4 animate-spin text-primary" />
-                    Loading invitations...
+                  <div className="flex flex-col gap-2 py-2">
+                    <div className="h-10 rounded-md bg-neutral-subtle" />
+                    <div className="h-10 rounded-md bg-neutral-subtle" />
                   </div>
                 ) : invitations.length === 0 ? (
-                  <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
+                  <p className="py-6 text-center text-sm text-muted-foreground">
                     No admin invitations generated yet.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
+                    <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                       <thead>
-                        <tr className="border-b border-border/80 font-mono text-[11px] uppercase text-muted-foreground">
-                          <th className="py-2.5 pr-4">Institution</th>
-                          <th className="py-2.5 pr-4">Designation</th>
-                          <th className="py-2.5 pr-4">Status</th>
-                          <th className="py-2.5 pr-4">Expires At</th>
-                          <th className="py-2.5 text-right">Action</th>
+                        <tr className="border-b border-border text-xs font-medium text-muted-foreground">
+                          <th className="py-2.5 pr-4 font-medium">
+                            Institution
+                          </th>
+                          <th className="py-2.5 pr-4 font-medium">
+                            Designation
+                          </th>
+                          <th className="py-2.5 pr-4 font-medium">Status</th>
+                          <th className="py-2.5 pr-4 font-medium">
+                            Expires at
+                          </th>
+                          <th className="py-2.5 text-right font-medium">
+                            Action
+                          </th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-border/60">
+                      <tbody className="divide-y divide-border">
                         {invitations.map((inv) => {
                           const inst = institutionLookup.get(inv.institution_id);
                           return (
-                            <tr key={inv.id} className="hover:bg-muted/20">
+                            <tr
+                              key={inv.id}
+                              className="transition-colors duration-150 hover:bg-background"
+                            >
                               <td className="py-3 pr-4 font-medium">
                                 {inst
                                   ? `${inst.name} (${inst.code})`
@@ -1245,31 +1169,29 @@ function UsersManagementContent() {
                               </td>
                               <td className="py-3 pr-4">
                                 <Badge
-                                  variant="outline"
-                                  className={`font-mono text-[10px] ${invitationStatusClass(inv.status)}`}
+                                  variant={invitationStatusVariant(inv.status)}
                                 >
                                   {inv.status}
                                 </Badge>
                               </td>
-                              <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
+                              <td className="py-3 pr-4 text-xs text-muted-foreground">
                                 {formatDate(inv.expires_at)}
                               </td>
                               <td className="py-3 text-right">
                                 {inv.status === "unused" ? (
                                   <Button
                                     type="button"
-                                    size="sm"
-                                    variant="outline"
+                                    size="xs"
+                                    variant="destructive"
                                     disabled={busyInviteId === inv.id}
                                     onClick={() =>
                                       void handleRevokeInvitation(inv.id)
                                     }
-                                    className="h-7 border-danger/45 px-2.5 text-xs text-danger hover:bg-danger/10"
                                   >
                                     Revoke
                                   </Button>
                                 ) : (
-                                  <span className="font-mono text-[11px] text-muted-foreground">
+                                  <span className="text-xs text-muted-foreground">
                                     {inv.used_at
                                       ? `Used ${formatDate(inv.used_at)}`
                                       : "Inactive"}
@@ -1290,24 +1212,21 @@ function UsersManagementContent() {
           <TabsContent value="institutions" className="flex flex-col gap-6">
             <div className="grid gap-6 lg:grid-cols-2">
               {/* Create Institution */}
-              <Card className="border-border/80 bg-card/90">
-                <CardHeader className="border-b border-border/60">
-                  <CardTitle className="flex items-center gap-2 text-lg">
-                    <Building2 className="size-4 text-primary" />
-                    Onboard New Institution
-                  </CardTitle>
+              <Card>
+                <CardHeader className="border-b border-border">
+                  <CardTitle>Onboard new institution</CardTitle>
                   <CardDescription>
                     Users can only register under active institutions onboarded
                     here.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="pt-5">
+                <CardContent>
                   <form
                     onSubmit={handleCreateInstitution}
                     className="flex flex-col gap-4"
                   >
                     <div className="flex flex-col gap-1.5">
-                      <Label htmlFor="inst-name">Institution Name</Label>
+                      <Label htmlFor="inst-name">Institution name</Label>
                       <Input
                         id="inst-name"
                         required
@@ -1328,7 +1247,7 @@ function UsersManagementContent() {
                         />
                       </div>
                       <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="inst-domain">Email Domain</Label>
+                        <Label htmlFor="inst-domain">Email domain</Label>
                         <Input
                           id="inst-domain"
                           required
@@ -1341,31 +1260,24 @@ function UsersManagementContent() {
                     <Button
                       type="submit"
                       disabled={instSubmitting}
-                      className="w-full gap-1.5 sm:w-auto"
+                      className="w-full sm:w-auto"
                     >
-                      {instSubmitting ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Plus className="size-4" />
-                      )}
-                      Create Institution
+                      {instSubmitting ? "Creating..." : "Create institution"}
                     </Button>
                   </form>
                 </CardContent>
               </Card>
 
               {/* Add Departments */}
-              <Card className="border-border/80 bg-card/90">
-                <CardHeader className="border-b border-border/60">
-                  <CardTitle className="text-lg">
-                    Manage Institution Departments
-                  </CardTitle>
+              <Card>
+                <CardHeader className="border-b border-border">
+                  <CardTitle>Manage institution departments</CardTitle>
                   <CardDescription>
                     Add single or comma-separated departments to the selected
                     institution.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="pt-5">
+                <CardContent>
                   <form
                     onSubmit={handleAddDepartments}
                     className="flex flex-col gap-4"
@@ -1382,7 +1294,7 @@ function UsersManagementContent() {
                     </div>
                     <div className="flex flex-col gap-1.5">
                       <Label htmlFor="dept-names">
-                        Department Name(s) (comma-separated)
+                        Department names (comma-separated)
                       </Label>
                       <Input
                         id="dept-names"
@@ -1394,66 +1306,62 @@ function UsersManagementContent() {
                     <Button
                       type="submit"
                       disabled={deptSubmitting}
-                      className="w-full gap-1.5 sm:w-auto"
+                      className="w-full sm:w-auto"
                     >
-                      {deptSubmitting ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <Plus className="size-4" />
-                      )}
-                      Add Department(s)
+                      {deptSubmitting ? "Adding..." : "Add departments"}
                     </Button>
                   </form>
 
-                    <div className="mt-5 border-t border-border/60 pt-4">
-                      <p className="mb-2 font-mono text-[11px] uppercase text-muted-foreground">
-                        Existing Departments (
-                        {deptInstId ? selectedInstDepartments.length : 0})
-                      </p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {!deptInstId || selectedInstDepartments.length === 0 ? (
-                          <span className="text-xs text-muted-foreground">
-                            No departments added yet.
-                          </span>
-                        ) : (
-                          selectedInstDepartments.map((dept) => (
-                            <Badge
-                              key={dept.id}
-                              variant="outline"
-                              className="border-border bg-muted/35 text-xs"
-                            >
-                              {dept.name}
-                            </Badge>
-                          ))
-                        )}
-                      </div>
+                  <div className="mt-5 border-t border-border pt-4">
+                    <p className="mb-2 text-xs font-medium text-muted-foreground">
+                      Existing departments (
+                      {deptInstId ? selectedInstDepartments.length : 0})
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {!deptInstId || selectedInstDepartments.length === 0 ? (
+                        <span className="text-xs text-muted-foreground">
+                          No departments added yet.
+                        </span>
+                      ) : (
+                        selectedInstDepartments.map((dept) => (
+                          <Badge key={dept.id} variant="secondary">
+                            {dept.name}
+                          </Badge>
+                        ))
+                      )}
                     </div>
+                  </div>
                 </CardContent>
               </Card>
             </div>
 
             {/* Institutions Directory */}
-            <Card className="border-border/80 bg-card/90">
-              <CardHeader className="border-b border-border/60">
-                <CardTitle className="text-lg">
-                  Onboarded Institutions ({institutions.length})
+            <Card>
+              <CardHeader className="border-b border-border">
+                <CardTitle>
+                  Onboarded institutions ({institutions.length})
                 </CardTitle>
               </CardHeader>
-              <CardContent className="pt-5">
+              <CardContent>
                 <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
+                  <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                     <thead>
-                      <tr className="border-b border-border/80 font-mono text-[11px] uppercase text-muted-foreground">
-                        <th className="py-2.5 pr-4">Name</th>
-                        <th className="py-2.5 pr-4">Code</th>
-                        <th className="py-2.5 pr-4">Email Domain</th>
-                        <th className="py-2.5 pr-4">Status</th>
-                        <th className="py-2.5">Created</th>
+                      <tr className="border-b border-border text-xs font-medium text-muted-foreground">
+                        <th className="py-2.5 pr-4 font-medium">Name</th>
+                        <th className="py-2.5 pr-4 font-medium">Code</th>
+                        <th className="py-2.5 pr-4 font-medium">
+                          Email domain
+                        </th>
+                        <th className="py-2.5 pr-4 font-medium">Status</th>
+                        <th className="py-2.5 font-medium">Created</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-border/60">
+                    <tbody className="divide-y divide-border">
                       {institutions.map((inst) => (
-                        <tr key={inst.id} className="hover:bg-muted/20">
+                        <tr
+                          key={inst.id}
+                          className="transition-colors duration-150 hover:bg-background"
+                        >
                           <td className="py-3 pr-4 font-medium">{inst.name}</td>
                           <td className="py-3 pr-4 font-mono text-xs text-primary">
                             {inst.code}
@@ -1463,17 +1371,14 @@ function UsersManagementContent() {
                           </td>
                           <td className="py-3 pr-4">
                             <Badge
-                              variant="outline"
-                              className={
-                                inst.is_active
-                                  ? "border-success/45 bg-success/10 font-mono text-[10px] text-success"
-                                  : "border-danger/45 bg-danger/10 font-mono text-[10px] text-danger"
+                              variant={
+                                inst.is_active ? "success" : "destructive"
                               }
                             >
                               {inst.is_active ? "active" : "inactive"}
                             </Badge>
                           </td>
-                          <td className="py-3 font-mono text-xs text-muted-foreground">
+                          <td className="py-3 text-xs text-muted-foreground">
                             {formatDate(inst.created_at)}
                           </td>
                         </tr>

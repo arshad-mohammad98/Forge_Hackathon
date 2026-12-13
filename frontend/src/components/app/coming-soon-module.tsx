@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { ArrowLeft, Construction } from "lucide-react";
 
+import { PageHeader } from "@/components/app/page-header";
 import { RoleGuard } from "@/components/app/role-guard";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -12,7 +12,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import type { UserRole } from "@/lib/auth";
-import { cn } from "cn";
 
 interface ComingSoonModuleProps {
   title: string;
@@ -32,54 +31,41 @@ export function ComingSoonModule({
   allowedRoles,
 }: ComingSoonModuleProps) {
   const content = (
-    <div className="mx-auto max-w-4xl">
-      <div className="mb-6">
-        <Link
-          href="/app"
-          className={cn(
-            buttonVariants({ variant: "outline", size: "sm" }),
-            "gap-1.5",
-          )}
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Back to Dashboard
-        </Link>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={title}
+        description={description}
+        actions={
+          <Link
+            href="/app"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Back to dashboard
+          </Link>
+        }
+      />
 
-      <Card className="border-border/90 bg-card/95 shadow-xl">
-        <CardHeader className="gap-3 border-b border-border/70 pb-5">
+      <Card>
+        <CardHeader className="border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Badge
-              variant="outline"
-              className="border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
-            >
-              {moduleCode}
-            </Badge>
-            <Badge
-              variant="outline"
-              className="border-warning/45 bg-warning/15 font-mono text-[11px] text-warning"
-            >
-              Coming in phase {phase}
-            </Badge>
-          </div>
-          <div className="flex items-center gap-3 pt-1">
-            <span className="flex size-10 items-center justify-center rounded-lg border border-border bg-secondary text-primary">
-              <Construction className="size-5" aria-hidden="true" />
-            </span>
-            <div>
-              <CardTitle className="text-xl sm:text-2xl">{title}</CardTitle>
-              <CardDescription className="mt-1">{description}</CardDescription>
+            <CardTitle>Module status</CardTitle>
+            <div className="flex items-center gap-2">
+              <Badge variant="secondary">{moduleCode}</Badge>
+              <Badge variant="secondary">Scheduled for phase {phase}</Badge>
             </div>
           </div>
+          <CardDescription>
+            This section is planned for a later milestone and does not yet execute backend requests.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="pt-5">
-          <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Planned Capabilities
+        <CardContent>
+          <p className="mb-3 text-sm font-medium text-foreground">
+            Planned capabilities
           </p>
           <ul className="space-y-2 text-sm text-muted-foreground">
             {highlights.map((item) => (
               <li key={item} className="flex gap-2">
-                <span className="text-primary">•</span>
+                <span aria-hidden="true">-</span>
                 <span>{item}</span>
               </li>
             ))}

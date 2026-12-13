@@ -2,16 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  FileUp,
-  Loader2,
-  ShieldAlert,
-  Trash2,
-} from "lucide-react";
+import { Trash2 } from "lucide-react";
 
-import { SeverityBadge, StatusBadge, TypeBadge } from "@/components/app/incident-badges";
+import {
+  SeverityBadge,
+  StatusBadge,
+  TypeBadge,
+} from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import { RoleGuard } from "@/components/app/role-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -207,75 +205,47 @@ function ReportIncidentContent() {
 
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-6">
-      <div>
-        <Badge
-          variant="outline"
-          className="border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
-        >
-          M2 · Incident Reporting
-        </Badge>
-        <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-          Report a Cybersecurity Incident
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Submit suspicious links, phishing lures, malware sightings, or data
-          exposures directly to your institution&apos;s security team.
-        </p>
-      </div>
+      <PageHeader
+        title="Report a security incident"
+        description="Submit suspicious links, phishing messages, malware sightings, or data exposures to your institution's security team."
+      />
 
       {createdIncident ? (
-        <Card className="border-success/45 bg-card/90 shadow-xl">
-          <CardHeader className="border-b border-border/60">
+        <Card>
+          <CardHeader className="border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-success">
-                <CheckCircle2 className="size-5" aria-hidden="true" />
-                <CardTitle className="text-xl">
-                  Incident Submitted Successfully
-                </CardTitle>
-              </div>
-              <Badge
-                variant="outline"
-                className="border-primary/40 bg-primary/10 font-mono text-xs text-primary"
-              >
-                {createdIncident.reference}
-              </Badge>
+              <CardTitle className="text-lg">
+                Incident submitted successfully
+              </CardTitle>
+              <Badge variant="default">{createdIncident.reference}</Badge>
             </div>
-            <CardDescription className="pt-1 text-foreground/85">
-              Your report has been logged for security triage under your
-              institution.
+            <CardDescription>
+              Your report has been logged for review under your institution.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-4 pt-5 text-sm">
-            <div className="grid gap-3 rounded-lg border border-border/80 bg-muted/25 p-4 sm:grid-cols-4">
+          <CardContent className="flex flex-col gap-4 text-sm">
+            <div className="grid gap-3 rounded-md border border-border bg-background p-4 sm:grid-cols-4">
               <div>
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Reference
-                </p>
-                <p className="mt-1 font-mono font-semibold text-primary">
+                <p className="text-xs text-muted-foreground">Reference</p>
+                <p className="mt-1 font-mono text-sm font-medium text-primary">
                   {createdIncident.reference}
                 </p>
               </div>
               <div>
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Type
-                </p>
+                <p className="text-xs text-muted-foreground">Type</p>
                 <div className="mt-1">
                   <TypeBadge type={createdIncident.type} />
                 </div>
               </div>
               <div>
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Initial Severity
-                </p>
+                <p className="text-xs text-muted-foreground">Initial severity</p>
                 <div className="mt-1">
                   <SeverityBadge severity={createdIncident.severity} />
                 </div>
               </div>
               <div>
-                <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Status
-                </p>
+                <p className="text-xs text-muted-foreground">Status</p>
                 <div className="mt-1">
                   <StatusBadge status={createdIncident.status} />
                 </div>
@@ -287,41 +257,37 @@ function ReportIncidentContent() {
                 href={`/app/reports/${createdIncident.id}`}
                 className={buttonVariants({ variant: "default" })}
               >
-                View Submitted Report
+                View submitted report
               </Link>
               <Link
                 href="/app/reports"
                 className={buttonVariants({ variant: "outline" })}
               >
-                Go to My Reports
+                Go to my reports
               </Link>
               <Button type="button" variant="outline" onClick={handleReset}>
-                Report Another Incident
+                Report another incident
               </Button>
             </div>
           </CardContent>
         </Card>
       ) : (
-        <Card className="border-border/80 bg-card/90 shadow-lg">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <ShieldAlert className="size-4 text-primary" aria-hidden="true" />
-              Incident Evidence Form
-            </CardTitle>
+        <Card>
+          <CardHeader className="border-b border-border">
+            <CardTitle>Incident evidence</CardTitle>
             <CardDescription>
               Reporter identity, institution, and department are assigned
               automatically on the server.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="pt-6">
+          <CardContent>
             {serverError && (
               <div
                 role="alert"
-                className="mb-5 flex items-start gap-2.5 rounded-lg border border-danger/45 bg-danger/10 p-3.5 text-sm text-danger"
+                className="mb-5 rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
               >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span>{serverError}</span>
+                {serverError}
               </div>
             )}
 
@@ -332,7 +298,7 @@ function ReportIncidentContent() {
             >
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="inc-type">
-                  Incident Type<span className="text-danger">*</span>
+                  Incident type<span className="text-danger">*</span>
                 </Label>
                 <Select
                   items={INCIDENT_TYPE_OPTIONS}
@@ -345,7 +311,7 @@ function ReportIncidentContent() {
                   <SelectTrigger
                     id="inc-type"
                     aria-invalid={Boolean(errors.type)}
-                    className="h-9 w-full bg-input/25 text-sm"
+                    className="w-full"
                   >
                     <SelectValue placeholder="Select incident category" />
                   </SelectTrigger>
@@ -369,17 +335,19 @@ function ReportIncidentContent() {
                 <textarea
                   id="inc-desc"
                   rows={5}
-                  placeholder="Describe what happened, sender details, or affected system (10–5000 characters)..."
+                  placeholder="Describe what happened, sender details, or affected systems (10-5000 characters)..."
                   value={description}
                   aria-invalid={Boolean(errors.description)}
                   onChange={(e) => {
                     setDescription(e.target.value);
                     setErrors((prev) => ({ ...prev, description: undefined }));
                   }}
-                  className="w-full rounded-lg border border-input bg-input/25 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:outline-none"
                 />
-                <div className="flex justify-between text-[11px] text-muted-foreground">
-                  <span>{errors.description || "Plain text only."}</span>
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span className={errors.description ? "text-danger" : ""}>
+                    {errors.description || "Plain text only."}
+                  </span>
                   <span>{description.trim().length} / 5000</span>
                 </div>
               </div>
@@ -402,9 +370,9 @@ function ReportIncidentContent() {
                     setErrors((prev) => ({ ...prev, suspiciousUrl: undefined }));
                   }}
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  Stored safely as text without embedded credentials; never
-                  fetched automatically.
+                <p className="text-xs text-muted-foreground">
+                  Stored safely as text without embedded credentials and never
+                  opened automatically.
                 </p>
                 {errors.suspiciousUrl && (
                   <p className="text-xs text-danger">{errors.suspiciousUrl}</p>
@@ -413,16 +381,15 @@ function ReportIncidentContent() {
 
               <div className="flex flex-col gap-2">
                 <Label htmlFor="inc-files">
-                  Evidence Screenshots{" "}
+                  Evidence screenshots{" "}
                   <span className="text-xs font-normal text-muted-foreground">
-                    (Optional, up to 3 PNG/JPEG/WEBP images, max 5 MB each)
+                    (Optional, up to 3 PNG, JPEG, or WEBP images, max 5 MB each)
                   </span>
                 </Label>
                 <label
                   htmlFor="inc-files"
-                  className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-muted/20 p-4 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
+                  className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border bg-background p-4 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:border-primary hover:text-foreground"
                 >
-                  <FileUp className="size-4 text-primary" aria-hidden="true" />
                   <span>
                     Choose screenshot image(s) ({selectedFiles.length}/
                     {MAX_ATTACHMENTS} selected)
@@ -450,34 +417,34 @@ function ReportIncidentContent() {
                     {selectedFiles.map((entry) => (
                       <div
                         key={entry.id}
-                        className="flex flex-col overflow-hidden rounded-lg border border-border/80 bg-muted/25"
+                        className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface"
                       >
-                        <div className="flex h-28 items-center justify-center bg-background/70 p-2">
+                        <div className="flex h-28 items-center justify-center bg-background p-2">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={entry.previewUrl}
                             alt={entry.file.name}
-                            className="max-h-full max-w-full rounded object-contain"
+                            className="max-h-full max-w-full rounded-md object-contain"
                           />
                         </div>
-                        <div className="flex items-center justify-between gap-2 border-t border-border/60 p-2">
+                        <div className="flex items-center justify-between gap-2 border-t border-border p-2">
                           <div className="min-w-0">
-                            <p className="truncate text-[11px] font-medium text-foreground">
+                            <p className="truncate text-xs font-medium text-foreground">
                               {entry.file.name}
                             </p>
-                            <p className="font-mono text-[10px] text-muted-foreground">
+                            <p className="text-xs text-muted-foreground">
                               {(entry.file.size / 1024).toFixed(1)} KB
                             </p>
                           </div>
                           <Button
                             type="button"
-                            size="icon"
+                            size="icon-xs"
                             variant="ghost"
                             aria-label={`Remove ${entry.file.name}`}
                             onClick={() => removeSelectedFile(entry.id)}
-                            className="size-7 text-danger hover:bg-danger/10"
+                            className="text-danger hover:bg-danger-subtle"
                           >
-                            <Trash2 className="size-3.5" />
+                            <Trash2 className="size-3.5" strokeWidth={1.5} />
                           </Button>
                         </div>
                       </div>
@@ -486,21 +453,13 @@ function ReportIncidentContent() {
                 )}
               </div>
 
-              <div className="flex justify-end border-t border-border/60 pt-4">
+              <div className="flex justify-end border-t border-border pt-4">
                 <Button
                   type="submit"
-                  size="lg"
                   disabled={submitting}
-                  className="w-full px-6 font-semibold sm:w-auto"
+                  className="w-full sm:w-auto"
                 >
-                  {submitting ? (
-                    <>
-                      <Loader2 className="mr-2 size-4 animate-spin" />
-                      Submitting Incident...
-                    </>
-                  ) : (
-                    "Submit Incident Report"
-                  )}
+                  {submitting ? "Submitting..." : "Submit incident report"}
                 </Button>
               </div>
             </form>

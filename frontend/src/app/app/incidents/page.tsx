@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { RefreshCw, Search, ShieldAlert } from "lucide-react";
+import { RefreshCw, Search } from "lucide-react";
 
 import {
   SeverityBadge,
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
@@ -245,44 +246,34 @@ function AdminIncidentsContent() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Badge
+      <PageHeader
+        title="Incident queue"
+        description="Filter, assign, investigate, and resolve incidents reported inside your institution."
+        actions={
+          <Button
+            type="button"
             variant="outline"
-            className="border-primary/35 bg-primary/10 font-mono text-[11px] uppercase tracking-wider text-primary"
+            onClick={handleManualRefresh}
+            disabled={refreshing || loading}
           >
-            Institution Triage Queue
-          </Badge>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-            Incident Queue
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Filter, assign, investigate, and resolve incidents reported inside your institution.
-          </p>
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleManualRefresh}
-          disabled={refreshing || loading}
-        >
-          <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
-      </div>
+            <RefreshCw className="size-4" strokeWidth={1.5} />
+            Refresh
+          </Button>
+        }
+      />
 
       {/* Filters Card */}
-      <Card className="border-border/80 bg-card/90">
-        <CardContent className="flex flex-col gap-4 pt-5">
+      <Card>
+        <CardContent className="flex flex-col gap-4">
           <form
             onSubmit={handleSearchSubmit}
             className="flex flex-col gap-2 sm:flex-row sm:items-center"
           >
             <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                strokeWidth={1.5}
+              />
               <Input
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
@@ -291,13 +282,12 @@ function AdminIncidentsContent() {
               />
             </div>
             <div className="flex items-center gap-2">
-              <Button type="submit" variant="secondary" size="sm">
+              <Button type="submit" variant="secondary">
                 Search
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 onClick={clearFilters}
               >
                 Reset
@@ -388,7 +378,7 @@ function AdminIncidentsContent() {
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="filter-sort" className="text-xs">
-                Sort Order
+                Sort order
               </Label>
               <ControlledSelect
                 id="filter-sort"
@@ -406,62 +396,56 @@ function AdminIncidentsContent() {
       </Card>
 
       {/* Queue Table */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/70 pb-4">
+      <Card>
+        <CardHeader className="border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base">
-                Matching Incidents ({total})
-              </CardTitle>
+              <CardTitle>Matching incidents ({total})</CardTitle>
               <CardDescription>
                 Showing {startIndex}–{endIndex} of {total} incident record
                 {total === 1 ? "" : "s"}
               </CardDescription>
             </div>
-            <Badge variant="outline" className="font-mono text-[11px]">
-              AI Risk: P3 Pending
-            </Badge>
+            <Badge variant="secondary">AI risk: phase P3</Badge>
           </div>
         </CardHeader>
-        <CardContent className="pt-4">
+        <CardContent>
           {loading ? (
             <TableRowsSkeleton rows={6} />
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-              <ShieldAlert
-                className="size-8 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="text-sm font-medium text-foreground">
-                No incidents match the selected filters
+            <div className="py-12 text-center">
+              <p className="text-sm text-muted-foreground">
+                No incidents match the selected filters.
               </p>
-              <p className="max-w-md text-xs text-muted-foreground">
-                Try clearing filters or broadening your search term to inspect all campus reports.
-              </p>
-              <Button variant="outline" size="sm" onClick={clearFilters}>
-                Clear All Filters
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={clearFilters}
+                className="mt-3"
+              >
+                Clear filters
               </Button>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[780px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border/70 text-xs uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b border-border text-xs font-medium text-muted-foreground">
                     <th className="py-2.5 pr-4 font-medium">Reference</th>
-                    <th className="py-2.5 pr-4 font-medium">Type &amp; Summary</th>
+                    <th className="py-2.5 pr-4 font-medium">Type and summary</th>
                     <th className="py-2.5 pr-4 font-medium">Severity</th>
                     <th className="py-2.5 pr-4 font-medium">Status</th>
-                    <th className="py-2.5 pr-4 font-medium">Reporter / Dept</th>
+                    <th className="py-2.5 pr-4 font-medium">Reporter and dept</th>
                     <th className="py-2.5 pr-4 font-medium">Assignee</th>
                     <th className="py-2.5 pr-4 font-medium">Reported</th>
                     <th className="py-2.5 text-right font-medium">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody className="divide-y divide-border">
                   {items.map((item) => (
                     <tr
                       key={item.id}
-                      className="transition-colors hover:bg-muted/25"
+                      className="transition-colors duration-150 hover:bg-background"
                     >
                       <td className="py-3 pr-4 align-top font-mono text-xs font-medium text-primary">
                         <Link
@@ -499,12 +483,12 @@ function AdminIncidentsContent() {
                             {item.assignee_name}
                           </span>
                         ) : (
-                          <span className="font-mono text-warning">
+                          <span className="text-muted-foreground">
                             Unassigned
                           </span>
                         )}
                       </td>
-                      <td className="py-3 pr-4 align-top font-mono text-[11px] text-muted-foreground">
+                      <td className="py-3 pr-4 align-top text-xs text-muted-foreground">
                         {formatPortalDateTime(item.created_at)}
                       </td>
                       <td className="py-3 text-right align-top">
@@ -512,8 +496,7 @@ function AdminIncidentsContent() {
                           href={`/app/incidents/${item.id}`}
                           className={buttonVariants({
                             variant: "outline",
-                            size: "sm",
-                            className: "h-7 px-2.5 text-xs",
+                            size: "xs",
                           })}
                         >
                           Inspect
@@ -528,7 +511,7 @@ function AdminIncidentsContent() {
 
           {/* Pagination Footer */}
           {!loading && total > limit && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
               <span>
                 Page {Math.floor(offset / limit) + 1} of{" "}
                 {Math.max(1, Math.ceil(total / limit))}

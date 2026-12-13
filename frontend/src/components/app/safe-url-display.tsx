@@ -1,20 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ShieldAlert } from "lucide-react";
+import { Check, Copy } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 /**
  * Render a user-submitted suspicious URL strictly as plain non-clickable text
- * with a copy button so analysts/reporters never click an untrusted link by accident.
+ * with a copy button so analysts and reporters do not click an untrusted link.
  */
 export function SafeUrlDisplay({ url }: { url: string | null }) {
   const [copied, setCopied] = useState(false);
 
   if (!url) {
     return (
-      <span className="text-xs text-muted-foreground">No URL submitted.</span>
+      <span className="text-sm text-muted-foreground">No URL submitted.</span>
     );
   }
 
@@ -29,33 +29,31 @@ export function SafeUrlDisplay({ url }: { url: string | null }) {
   };
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-warning/35 bg-warning/5 p-3">
+    <div className="flex flex-col gap-2 rounded-md border border-border bg-background p-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 font-mono text-[11px] font-medium text-warning">
-          <ShieldAlert className="size-3.5" aria-hidden="true" />
+        <span className="text-xs font-medium text-muted-foreground">
           Submitted URL (non-clickable plain text)
         </span>
         <Button
           type="button"
-          size="sm"
+          size="xs"
           variant="outline"
           onClick={() => void handleCopy()}
-          className="h-7 gap-1.5 px-2.5 text-xs"
         >
           {copied ? (
             <>
-              <Check className="size-3 text-success" />
+              <Check className="size-3.5 text-success" strokeWidth={1.5} />
               Copied
             </>
           ) : (
             <>
-              <Copy className="size-3" />
+              <Copy className="size-3.5" strokeWidth={1.5} />
               Copy URL
             </>
           )}
         </Button>
       </div>
-      <code className="block break-all rounded border border-border/70 bg-background/80 px-2.5 py-2 font-mono text-xs text-foreground select-all">
+      <code className="block break-all rounded-md border border-border bg-surface px-2.5 py-2 font-mono text-xs text-foreground select-all">
         {url}
       </code>
     </div>

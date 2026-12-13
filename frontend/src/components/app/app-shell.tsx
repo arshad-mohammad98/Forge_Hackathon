@@ -8,22 +8,19 @@ import {
   AlertTriangle,
   Bell,
   BellRing,
-  BookOpenCheck,
+  BookOpen,
   Bot,
-  CheckCheck,
   CheckSquare,
   Crosshair,
   FileText,
   KeyRound,
   LayoutDashboard,
-  Loader2,
   LogOut,
   Menu,
   Network,
   ScanSearch,
   ScrollText,
   ShieldAlert,
-  ShieldCheck,
   TrendingUp,
   UserCircle,
   Users,
@@ -43,21 +40,21 @@ import {
   type NotificationItem,
 } from "@/lib/api/notifications";
 import { useAuth, type UserRole } from "@/lib/auth";
+import { BRAND_NAME } from "@/lib/brand";
 
 interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
-  badge?: string;
 }
 
 const REPORTER_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Report Incident", href: "/app/report", icon: AlertTriangle },
-  { label: "Scan Link/Message", href: "/app/scan", icon: ScanSearch },
-  { label: "My Reports", href: "/app/reports", icon: FileText },
+  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+  { label: "My reports", href: "/app/reports", icon: FileText },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpenCheck },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
@@ -66,22 +63,22 @@ const ADMIN_NAV: readonly NavItem[] = [
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
   { label: "Users", href: "/app/users", icon: Users },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Threat Graph", href: "/app/threat-graph", icon: Network },
-  { label: "AI Analyst", href: "/app/ai-analyst", icon: Bot },
+  { label: "Threat graph", href: "/app/threat-graph", icon: Network },
+  { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
   { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
   { label: "Simulator", href: "/app/simulator", icon: Crosshair },
-  { label: "Leak Scanner", href: "/app/leak-scanner", icon: KeyRound },
+  { label: "Leak scanner", href: "/app/leak-scanner", icon: KeyRound },
   { label: "Network", href: "/app/network", icon: Activity },
   { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
-  { label: "Audit Logs", href: "/app/audit-logs", icon: ScrollText },
+  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
 const ROLE_LABELS: Record<UserRole, string> = {
   student: "Student",
   faculty: "Faculty",
-  admin: "Institution Admin",
-  super_admin: "Super Admin",
+  admin: "Institution admin",
+  super_admin: "Super admin",
 };
 
 // Sidebar links reflect the authenticated user.role for navigation UX only;
@@ -230,35 +227,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   };
 
   const renderSidebarContent = (onNavigate?: () => void) => (
-    <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2.5 border-b border-border/80 px-4">
+    <div className="flex h-full flex-col bg-surface">
+      <div className="flex h-16 items-center border-b border-border px-5">
         <Link
           href="/"
           onClick={onNavigate}
-          className="flex min-w-0 items-center gap-2.5 font-semibold tracking-tight text-foreground"
+          className="font-serif text-lg font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary"
         >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/35 bg-primary/10 text-primary">
-            <ShieldCheck className="size-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">CyberShield</p>
-            <p className="truncate font-mono text-[10px] text-primary">
-              {user.role === "admin" || user.role === "super_admin"
-                ? "SOC Operations"
-                : "Campus Portal"}
-            </p>
-          </div>
+          {BRAND_NAME}
         </Link>
       </div>
 
       <nav
-        aria-label="Portal Navigation"
+        aria-label="Portal navigation"
         className="flex-1 overflow-y-auto px-3 py-4"
       >
-        <p className="mb-2 px-2.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+        <p className="mb-2 px-2.5 text-xs font-medium text-muted-foreground">
           {roleLabel}
         </p>
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = isNavItemActive(pathname, item.href);
@@ -271,24 +258,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onNavigate?.();
                   }}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                    "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "border border-primary/35 bg-primary/12 text-primary shadow-xs"
-                      : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                      ? "bg-accent-subtle font-medium text-primary"
+                      : "text-muted-foreground hover:bg-background hover:text-foreground",
                   )}
                 >
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <Icon className="size-4 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {item.badge && (
-                    <Badge
-                      variant="outline"
-                      className="h-4 border-border/80 px-1 font-mono text-[9px]"
-                    >
-                      {item.badge}
-                    </Badge>
-                  )}
+                  <Icon
+                    className="size-4 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">{item.label}</span>
                 </Link>
               </li>
             );
@@ -296,31 +277,17 @@ export function AppShell({ children }: { children: ReactNode }) {
         </ul>
       </nav>
 
-      <div className="border-t border-border/80 p-3">
-        <div className="rounded-lg border border-border/70 bg-muted/35 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-xs font-medium text-foreground">
-              {user.full_name}
-            </span>
-            <Badge
-              variant="outline"
-              className="border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
-            >
-              {user.role}
-            </Badge>
-          </div>
-          <p className="mt-1 truncate text-[11px] text-muted-foreground">
-            {user.email}
-          </p>
-        </div>
+      <div className="border-t border-border px-4 py-3 text-xs">
+        <p className="truncate font-medium text-foreground">{user.full_name}</p>
+        <p className="mt-0.5 truncate text-muted-foreground">{user.email}</p>
       </div>
     </div>
   );
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-screen bg-background text-sm text-foreground">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r border-border/80 bg-card/70 lg:block">
+      <aside className="hidden w-60 shrink-0 border-r border-border bg-surface lg:block">
         <div className="sticky top-0 h-screen">{renderSidebarContent()}</div>
       </aside>
 
@@ -331,18 +298,18 @@ export function AppShell({ children }: { children: ReactNode }) {
             type="button"
             aria-label="Close navigation drawer"
             onClick={() => setMobileNavOpen(false)}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs"
+            className="fixed inset-0 bg-foreground/25"
           />
-          <aside className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-2xl">
+          <aside className="relative z-10 flex h-full w-60 max-w-[85vw] flex-col border-r border-border bg-surface shadow-(--shadow-popover)">
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               aria-label="Close navigation menu"
               onClick={() => setMobileNavOpen(false)}
               className="absolute top-3.5 right-3"
             >
-              <X className="size-4" />
+              <X className="size-4" strokeWidth={1.5} />
             </Button>
             {renderSidebarContent(() => setMobileNavOpen(false))}
           </aside>
@@ -351,7 +318,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-border/80 bg-background/85 px-4 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-surface px-4 sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
@@ -361,29 +328,16 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={() => setMobileNavOpen(true)}
               className="lg:hidden"
             >
-              <Menu className="size-4" />
+              <Menu className="size-4" strokeWidth={1.5} />
             </Button>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-semibold sm:text-base">
-                  CyberShield Portal
-                </span>
-                <Badge
-                  variant="outline"
-                  className="hidden border-success/40 bg-success/10 font-mono text-[10px] text-success sm:inline-flex"
-                >
-                  Authenticated
-                </Badge>
-              </div>
-              <p className="hidden truncate text-xs text-muted-foreground sm:block">
-                {user.institution_id
-                  ? `Institution-scoped session (${roleLabel})`
-                  : "Platform-wide governance session (Super Admin)"}
-              </p>
-            </div>
+            <span className="truncate text-sm text-muted-foreground">
+              {user.institution_id
+                ? `Institutional portal · ${roleLabel}`
+                : `Platform administration · ${roleLabel}`}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5">
             {/* Notifications Bell */}
             <div className="relative">
               <Button
@@ -395,34 +349,33 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={handleToggleNotifBell}
                 className="relative"
               >
-                <Bell className="size-4" />
+                <Bell className="size-4" strokeWidth={1.5} />
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 font-mono text-[10px] font-semibold text-white">
+                  <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-medium text-danger-foreground">
                     {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
               </Button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-card p-3 shadow-2xl">
-                  <div className="mb-2 flex items-center justify-between border-b border-border/70 pb-2">
-                    <span className="text-xs font-semibold">
-                      Recent Notifications
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-popover p-3 shadow-(--shadow-popover)">
+                  <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      Recent notifications
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleMarkAllRead()}
-                      className="flex items-center gap-1 text-[11px] text-primary hover:underline"
+                      className="text-xs font-medium text-primary transition-colors duration-150 hover:underline"
                     >
-                      <CheckCheck className="size-3" />
                       Mark all read
                     </button>
                   </div>
 
                   {notifsLoading ? (
-                    <div className="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
-                      <Loader2 className="size-3.5 animate-spin text-primary" />
-                      Loading notifications...
+                    <div className="flex flex-col gap-2 py-2">
+                      <div className="h-12 rounded-md bg-neutral-subtle" />
+                      <div className="h-12 rounded-md bg-neutral-subtle" />
                     </div>
                   ) : recentNotifications.length === 0 ? (
                     <p className="py-5 text-center text-xs text-muted-foreground">
@@ -438,24 +391,22 @@ export function AppShell({ children }: { children: ReactNode }) {
                             type="button"
                             onClick={() => void handleNotificationClick(item)}
                             className={cn(
-                              "rounded-lg border p-2.5 text-left transition-colors hover:border-primary/45",
+                              "rounded-md border p-2.5 text-left transition-colors duration-150 hover:bg-background",
                               isUnread
-                                ? "border-primary/40 bg-primary/5"
-                                : "border-border/60 bg-muted/20 opacity-85",
+                                ? "border-primary/40 bg-accent-subtle/50"
+                                : "border-border bg-surface",
                             )}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="truncate text-xs font-medium text-foreground">
                                 {item.title}
                               </span>
-                              {isUnread && (
-                                <span className="size-2 shrink-0 rounded-full bg-primary" />
-                              )}
+                              {isUnread && <Badge variant="default">Unread</Badge>}
                             </div>
-                            <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                               {item.body}
                             </p>
-                            <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                            <p className="mt-1 text-xs text-muted-foreground">
                               {formatPortalDateTime(item.created_at)}
                             </p>
                           </button>
@@ -464,7 +415,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     </div>
                   )}
 
-                  <div className="mt-2 border-t border-border/70 pt-2 text-center">
+                  <div className="mt-2 border-t border-border pt-2 text-center">
                     <Link
                       href="/app/alerts"
                       onClick={closeMenus}
@@ -482,56 +433,56 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
                 aria-label="User menu"
                 aria-expanded={userMenuOpen}
                 onClick={() => {
                   setNotifOpen(false);
                   setUserMenuOpen((prev) => !prev);
                 }}
-                className="h-9 gap-2 px-2.5"
+                className="gap-2 px-3"
               >
-                <span className="flex size-6 items-center justify-center rounded-full bg-primary/15 font-mono text-xs font-semibold text-primary">
-                  {user.full_name.charAt(0).toUpperCase()}
-                </span>
-                <span className="hidden max-w-28 truncate text-xs font-medium sm:inline">
+                <span className="hidden max-w-36 truncate sm:inline">
                   {user.full_name}
                 </span>
+                <span className="sm:hidden">Account</span>
               </Button>
 
               {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-xl border border-border bg-card p-3 shadow-2xl">
-                  <div className="border-b border-border/70 pb-2.5">
+                <div className="absolute right-0 mt-2 w-60 rounded-lg border border-border bg-popover p-3 shadow-(--shadow-popover)">
+                  <div className="border-b border-border pb-2.5">
                     <p className="truncate text-xs font-semibold text-foreground">
                       {user.full_name}
                     </p>
-                    <p className="truncate text-[11px] text-muted-foreground">
+                    <p className="truncate text-xs text-muted-foreground">
                       {user.email}
                     </p>
-                    <Badge
-                      variant="outline"
-                      className="mt-1.5 border-primary/35 bg-primary/10 font-mono text-[10px] text-primary"
-                    >
-                      {roleLabel}
-                    </Badge>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Role: {roleLabel}
+                    </p>
                   </div>
                   <div className="mt-2 flex flex-col gap-1">
                     <Link
                       href="/app/profile"
                       onClick={closeMenus}
-                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                      className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
                     >
-                      <UserCircle className="size-3.5 text-primary" />
-                      Profile & Login History
+                      <UserCircle
+                        className="size-4 text-muted-foreground"
+                        strokeWidth={1.5}
+                      />
+                      Profile and login history
                     </Link>
                     {(user.role === "admin" || user.role === "super_admin") && (
                       <Link
                         href="/app/users"
                         onClick={closeMenus}
-                        className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted/60"
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
                       >
-                        <Users className="size-3.5 text-primary" />
-                        Users & Approvals
+                        <Users
+                          className="size-4 text-muted-foreground"
+                          strokeWidth={1.5}
+                        />
+                        Users and approvals
                       </Link>
                     )}
                     <button
@@ -540,10 +491,10 @@ export function AppShell({ children }: { children: ReactNode }) {
                         closeMenus();
                         void logout();
                       }}
-                      className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-danger transition-colors hover:bg-danger/10"
+                      className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle"
                     >
-                      <LogOut className="size-3.5" />
-                      Sign Out
+                      <LogOut className="size-4" strokeWidth={1.5} />
+                      Sign out
                     </button>
                   </div>
                 </div>
@@ -552,7 +503,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="flex-1 p-6 sm:p-8">
+          <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+        </main>
       </div>
     </div>
   );

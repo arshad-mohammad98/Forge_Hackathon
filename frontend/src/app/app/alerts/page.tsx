@@ -3,23 +3,17 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import {
-  BellRing,
-  Check,
-  CheckCheck,
-  ExternalLink,
-  Megaphone,
-  RefreshCw,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "cn";
 
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
   TableRowsSkeleton,
 } from "@/components/app/portal-states";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -35,23 +29,26 @@ import {
 } from "@/lib/api/notifications";
 import type { NotificationType } from "@/lib/api/types";
 
-const TYPE_STYLES: Record<NotificationType, string> = {
-  critical_alert: "border-danger/45 bg-danger/10 text-danger",
-  announcement: "border-warning/45 bg-warning/10 text-warning",
-  incident_submitted: "border-primary/40 bg-primary/10 text-primary",
-  incident_status: "border-success/45 bg-success/10 text-success",
-  incident_assigned: "border-primary/40 bg-primary/10 text-primary",
-  incident_note: "border-border bg-secondary text-secondary-foreground",
-  account: "border-border bg-muted/40 text-muted-foreground",
+const TYPE_VARIANTS: Record<
+  NotificationType,
+  "destructive" | "secondary" | "success" | "default"
+> = {
+  critical_alert: "destructive",
+  announcement: "secondary",
+  incident_submitted: "secondary",
+  incident_status: "secondary",
+  incident_assigned: "secondary",
+  incident_note: "secondary",
+  account: "secondary",
 };
 
 const TYPE_LABELS: Record<NotificationType, string> = {
-  critical_alert: "Critical Alert",
+  critical_alert: "Critical alert",
   announcement: "Announcement",
   incident_submitted: "Submitted",
-  incident_status: "Status Update",
+  incident_status: "Status update",
   incident_assigned: "Assigned",
-  incident_note: "New Note",
+  incident_note: "New note",
   account: "Account",
 };
 
@@ -165,84 +162,61 @@ export default function AlertsPage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            Alerts &amp; Notifications
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Institution announcements, incident status updates, and high-risk
-            triage alerts.
-          </p>
-        </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Alerts and notifications"
+        description="Institution announcements, incident status updates, and high-severity triage notices."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant={unreadOnly ? "default" : "outline"}
+              onClick={() => {
+                const next = !unreadOnly;
+                setUnreadOnly(next);
+                setOffset(0);
+                setLoading(true);
+              }}
+            >
+              {unreadOnly ? "Showing unread" : "Unread only"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleMarkAllRead()}
+            >
+              Mark all read
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void reloadNow()}
+              disabled={loading}
+            >
+              <RefreshCw className="size-4" strokeWidth={1.5} />
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={unreadOnly ? "default" : "outline"}
-            size="sm"
-            onClick={() => {
-              const next = !unreadOnly;
-              setUnreadOnly(next);
-              setOffset(0);
-              setLoading(true);
-            }}
-          >
-            {unreadOnly ? "Showing Unread" : "Unread Only"}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void handleMarkAllRead()}
-            className="gap-1.5"
-          >
-            <CheckCheck className="size-3.5" />
-            Mark all read
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void reloadNow()}
-            disabled={loading}
-            className="gap-1.5"
-          >
-            <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
-            Refresh
-          </Button>
-        </div>
-      </div>
-
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/60">
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <BellRing className="size-4 text-primary" aria-hidden="true" />
-            Notification History ({total})
-          </CardTitle>
+      <Card>
+        <CardHeader className="border-b border-border">
+          <CardTitle>Notification history ({total})</CardTitle>
           <CardDescription>
             Scoped strictly to your account and verified institution.
           </CardDescription>
         </CardHeader>
 
-        <CardContent className="pt-5">
+        <CardContent>
           {loading ? (
             <TableRowsSkeleton rows={5} />
           ) : items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/80 bg-muted/20 p-10 text-center">
-              <Megaphone
-                className="mx-auto mb-2 size-7 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="text-sm font-medium text-foreground">
+            <div className="py-10 text-center">
+              <p className="text-sm text-muted-foreground">
                 {unreadOnly
-                  ? "No unread notifications remaining"
-                  : "No notifications yet"}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Updates appear here when incidents are submitted, assigned,
-                updated, or when campus admins broadcast announcements.
+                  ? "No unread notifications remaining."
+                  : "No notifications yet."}
               </p>
             </div>
           ) : (
@@ -253,32 +227,19 @@ export default function AlertsPage() {
                   <div
                     key={item.id}
                     className={cn(
-                      "flex flex-col justify-between gap-3 rounded-xl border p-4 transition-colors sm:flex-row sm:items-center",
+                      "flex flex-col justify-between gap-3 rounded-md border p-4 transition-colors duration-150 sm:flex-row sm:items-center",
                       isUnread
-                        ? "border-primary/45 bg-primary/5"
-                        : "border-border/75 bg-muted/20",
+                        ? "border-primary/40 bg-accent-subtle/40"
+                        : "border-border bg-surface",
                     )}
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "font-mono text-[10px]",
-                            TYPE_STYLES[item.type],
-                          )}
-                        >
+                        <Badge variant={TYPE_VARIANTS[item.type]}>
                           {TYPE_LABELS[item.type]}
                         </Badge>
-                        {isUnread && (
-                          <Badge
-                            variant="outline"
-                            className="border-primary/45 bg-primary/15 font-mono text-[10px] text-primary"
-                          >
-                            Unread
-                          </Badge>
-                        )}
-                        <span className="font-mono text-[11px] text-muted-foreground">
+                        {isUnread && <Badge variant="default">Unread</Badge>}
+                        <span className="text-xs text-muted-foreground">
                           {formatPortalDateTime(item.created_at)}
                         </span>
                       </div>
@@ -295,9 +256,7 @@ export default function AlertsPage() {
                           size="sm"
                           variant="outline"
                           onClick={() => void handleMarkRead(item, false)}
-                          className="gap-1 text-xs"
                         >
-                          <Check className="size-3.5" />
                           Mark read
                         </Button>
                       )}
@@ -305,10 +264,12 @@ export default function AlertsPage() {
                         <Link
                           href={item.link}
                           onClick={() => void handleMarkRead(item, false)}
-                          className="inline-flex h-8 items-center gap-1 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:border-primary/45 hover:text-primary"
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                         >
                           Open
-                          <ExternalLink className="size-3" />
                         </Link>
                       )}
                     </div>
@@ -317,7 +278,7 @@ export default function AlertsPage() {
               })}
 
               {total > limit && (
-                <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-4 text-xs text-muted-foreground">
+                <div className="mt-3 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
                   <span>
                     Showing {offset + 1}–{Math.min(offset + items.length, total)}{" "}
                     of {total}

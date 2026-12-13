@@ -1,18 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import {
-  AlertCircle,
-  CheckCircle2,
-  History,
-  KeyRound,
-  Loader2,
-  LogOut,
-  RefreshCw,
-  ShieldCheck,
-  UserCircle,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
+import { PageHeader } from "@/components/app/page-header";
 import { PasswordStrengthMeter } from "@/components/register/form-controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -169,103 +160,74 @@ export default function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Profile & Security Activity
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Inspect your institutional account details, recent sign-in activity,
-          and password controls.
-        </p>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Profile and security activity"
+        description="Inspect your institutional account details, recent sign-in history, and password controls."
+      />
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Account Profile Details */}
-        <Card className="border-border/80 bg-card/90">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <UserCircle className="size-4 text-primary" />
-              Account Details
-            </CardTitle>
+        <Card>
+          <CardHeader className="border-b border-border">
+            <CardTitle>Account details</CardTitle>
             <CardDescription>
               Verified identity and role attributes loaded from /api/auth/me.
             </CardDescription>
           </CardHeader>
-          <CardContent className="pt-5">
+          <CardContent>
             <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Full Name
-                </dt>
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">Full name</dt>
                 <dd className="mt-1 font-medium text-foreground">
                   {user.full_name}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Email
-                </dt>
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">Email</dt>
                 <dd className="mt-1 truncate font-medium text-foreground">
                   {user.email}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Role
-                </dt>
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">Role</dt>
                 <dd className="mt-1">
-                  <Badge
-                    variant="outline"
-                    className="border-primary/35 bg-primary/10 font-mono text-xs text-primary"
-                  >
-                    {user.role}
-                  </Badge>
+                  <Badge variant="secondary">{user.role}</Badge>
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Account Status
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">
+                  Account status
                 </dt>
                 <dd className="mt-1">
-                  <Badge
-                    variant="outline"
-                    className="border-success/45 bg-success/10 font-mono text-xs text-success"
-                  >
-                    {user.status}
-                  </Badge>
+                  <Badge variant="success">{user.status}</Badge>
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Email Verified
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">
+                  Email verification
                 </dt>
-                <dd className="mt-1 flex items-center gap-1.5 text-xs font-medium text-foreground">
-                  <ShieldCheck className="size-3.5 text-success" />
+                <dd className="mt-1 text-xs font-medium text-foreground">
                   {user.email_verified ? "Verified" : "Unverified"}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Phone
-                </dt>
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">Phone</dt>
                 <dd className="mt-1 text-xs font-medium text-foreground">
                   {user.phone || "Not provided"}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Last Login
-                </dt>
-                <dd className="mt-1 font-mono text-xs text-muted-foreground">
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">Last sign-in</dt>
+                <dd className="mt-1 text-xs text-muted-foreground">
                   {formatDateTime(user.last_login_at)}
                 </dd>
               </div>
-              <div className="rounded-lg border border-border/70 bg-muted/25 p-3">
-                <dt className="font-mono text-[10px] uppercase text-muted-foreground">
-                  Account Created
+              <div className="rounded-md border border-border bg-background p-3">
+                <dt className="text-xs text-muted-foreground">
+                  Account created
                 </dt>
-                <dd className="mt-1 font-mono text-xs text-muted-foreground">
+                <dd className="mt-1 text-xs text-muted-foreground">
                   {formatDateTime(user.created_at)}
                 </dd>
               </div>
@@ -274,46 +236,37 @@ export default function ProfilePage() {
         </Card>
 
         {/* Change Password */}
-        <Card className="border-border/80 bg-card/90">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <KeyRound className="size-4 text-primary" />
-              Change Password
-            </CardTitle>
+        <Card>
+          <CardHeader className="border-b border-border">
+            <CardTitle>Change password</CardTitle>
             <CardDescription>
               Updating your password revokes all active refresh sessions across
               devices.
             </CardDescription>
           </CardHeader>
-          <CardContent className="pt-5">
+          <CardContent>
             {passwordError && (
               <div
                 role="alert"
-                className="mb-4 flex items-start gap-2 rounded-lg border border-danger/45 bg-danger/10 p-3 text-xs text-danger"
+                className="mb-4 rounded-md border border-danger/30 bg-danger-subtle p-3 text-xs text-danger"
               >
-                <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                <span>{passwordError}</span>
+                {passwordError}
               </div>
             )}
 
             {passwordSuccess && (
               <div
                 role="status"
-                className="mb-4 flex flex-col gap-2.5 rounded-lg border border-success/45 bg-success/10 p-3.5 text-xs text-foreground"
+                className="mb-4 flex flex-col gap-2.5 rounded-md border border-success/30 bg-success-subtle p-3.5 text-xs text-foreground"
               >
-                <div className="flex items-start gap-2 text-success">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
-                  <span className="font-medium">{passwordSuccess}</span>
-                </div>
-                <div className="pl-6">
+                <p className="font-medium text-success">{passwordSuccess}</p>
+                <div>
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     onClick={() => void logout()}
-                    className="h-7 gap-1.5 border-success/45 text-xs"
                   >
-                    <LogOut className="size-3" />
                     Sign in with new password
                   </Button>
                 </div>
@@ -326,7 +279,7 @@ export default function ProfilePage() {
               className="flex flex-col gap-4"
             >
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="current-password">Current Password</Label>
+                <Label htmlFor="current-password">Current password</Label>
                 <Input
                   id="current-password"
                   type="password"
@@ -337,7 +290,7 @@ export default function ProfilePage() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="new-password">New Password</Label>
+                <Label htmlFor="new-password">New password</Label>
                 <Input
                   id="new-password"
                   type="password"
@@ -351,7 +304,7 @@ export default function ProfilePage() {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="confirm-new-password">
-                  Confirm New Password
+                  Confirm new password
                 </Label>
                 <Input
                   id="confirm-new-password"
@@ -365,16 +318,9 @@ export default function ProfilePage() {
               <Button
                 type="submit"
                 disabled={changingPassword}
-                className="w-full font-semibold sm:w-auto"
+                className="w-full sm:w-auto"
               >
-                {changingPassword ? (
-                  <>
-                    <Loader2 className="mr-2 size-4 animate-spin" />
-                    Updating Password...
-                  </>
-                ) : (
-                  "Update Password"
-                )}
+                {changingPassword ? "Updating password..." : "Update password"}
               </Button>
             </form>
           </CardContent>
@@ -382,13 +328,10 @@ export default function ProfilePage() {
       </div>
 
       {/* Recent Login History */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="flex flex-row items-center justify-between border-b border-border/60">
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between border-b border-border">
           <div>
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <History className="size-4 text-primary" />
-              Recent Login History
-            </CardTitle>
+            <CardTitle>Recent sign-in history</CardTitle>
             <CardDescription>
               Audit log of successful and failed sign-in attempts for your
               account.
@@ -400,60 +343,55 @@ export default function ProfilePage() {
             size="sm"
             onClick={() => void refreshLoginHistory()}
             disabled={historyLoading}
-            className="gap-1.5"
           >
-            <RefreshCw
-              className={`size-3.5 ${historyLoading ? "animate-spin" : ""}`}
-            />
+            <RefreshCw className="size-4" strokeWidth={1.5} />
             Refresh
           </Button>
         </CardHeader>
-        <CardContent className="pt-5">
+        <CardContent>
           {historyError && (
             <div
               role="alert"
-              className="mb-4 flex items-start gap-2 rounded-lg border border-danger/45 bg-danger/10 p-3 text-xs text-danger"
+              className="mb-4 rounded-md border border-danger/30 bg-danger-subtle p-3 text-xs text-danger"
             >
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <span>{historyError}</span>
+              {historyError}
             </div>
           )}
 
           {historyLoading ? (
-            <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
-              <Loader2 className="size-4 animate-spin text-primary" />
-              Loading login history...
+            <div className="flex flex-col gap-2 py-2">
+              <div className="h-10 rounded-md bg-neutral-subtle" />
+              <div className="h-10 rounded-md bg-neutral-subtle" />
+              <div className="h-10 rounded-md bg-neutral-subtle" />
             </div>
           ) : history.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-              No login history recorded yet.
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No sign-in history recorded yet.
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
+              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border/80 font-mono text-[11px] uppercase text-muted-foreground">
-                    <th className="py-2.5 pr-4">Timestamp</th>
-                    <th className="py-2.5 pr-4">Result</th>
-                    <th className="py-2.5 pr-4">Email Attempted</th>
-                    <th className="py-2.5 pr-4">IP Address</th>
-                    <th className="py-2.5">User Agent</th>
+                  <tr className="border-b border-border text-xs font-medium text-muted-foreground">
+                    <th className="py-2.5 pr-4 font-medium">Timestamp</th>
+                    <th className="py-2.5 pr-4 font-medium">Result</th>
+                    <th className="py-2.5 pr-4 font-medium">Email attempted</th>
+                    <th className="py-2.5 pr-4 font-medium">IP address</th>
+                    <th className="py-2.5 font-medium">User agent</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
+                <tbody className="divide-y divide-border">
                   {history.map((item) => (
-                    <tr key={item.id} className="hover:bg-muted/20">
-                      <td className="whitespace-nowrap py-3 pr-4 font-mono text-xs text-muted-foreground">
+                    <tr
+                      key={item.id}
+                      className="transition-colors duration-150 hover:bg-background"
+                    >
+                      <td className="whitespace-nowrap py-3 pr-4 text-xs text-muted-foreground">
                         {formatDateTime(item.created_at)}
                       </td>
                       <td className="py-3 pr-4">
                         <Badge
-                          variant="outline"
-                          className={
-                            item.success
-                              ? "border-success/45 bg-success/10 font-mono text-[10px] text-success"
-                              : "border-danger/45 bg-danger/10 font-mono text-[10px] text-danger"
-                          }
+                          variant={item.success ? "success" : "destructive"}
                         >
                           {item.success ? "Success" : "Failed"}
                         </Badge>

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Download, RefreshCw, ScrollText, Search } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
@@ -208,57 +209,41 @@ function AuditLogsContent() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <Badge
-            variant="outline"
-            className="border-primary/35 bg-primary/10 font-mono text-[11px] uppercase tracking-wider text-primary"
-          >
-            Immutable Audit Trail
-          </Badge>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
-            Audit Logs
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Read-only record of authentication, approval, incident triage, and administrative actions.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleManualRefresh}
-            disabled={refreshing || loading}
-          >
-            <RefreshCw
-              className={`size-3.5 ${refreshing ? "animate-spin" : ""}`}
-            />
-            Refresh
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => void handleExportCsv()}
-            disabled={exporting}
-          >
-            <Download className="size-3.5" />
-            {exporting ? "Exporting..." : "Export CSV"}
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Audit logs"
+        description="Read-only record of authentication, approval, incident triage, and administrative actions."
+        actions={
+          <>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleManualRefresh}
+              disabled={refreshing || loading}
+            >
+              <RefreshCw className="size-4" strokeWidth={1.5} />
+              Refresh
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleExportCsv()}
+              disabled={exporting}
+            >
+              <Download className="size-4" strokeWidth={1.5} />
+              {exporting ? "Exporting..." : "Export CSV"}
+            </Button>
+          </>
+        }
+      />
 
       {exportError && (
-        <p className="rounded-lg border border-danger/40 bg-danger/10 px-4 py-2.5 text-xs text-danger">
+        <p className="rounded-md border border-danger/30 bg-danger-subtle px-4 py-2.5 text-xs text-danger">
           {exportError}
         </p>
       )}
 
       {/* Filters */}
-      <Card className="border-border/80 bg-card/90">
-        <CardContent className="pt-5">
+      <Card>
+        <CardContent>
           <form onSubmit={handleApplyFilters} className="flex flex-col gap-4">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <div className="flex flex-col gap-1.5">
@@ -275,7 +260,7 @@ function AuditLogsContent() {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="audit-actor" className="text-xs">
-                  Actor (Email or ID)
+                  Actor (email or ID)
                 </Label>
                 <Input
                   id="audit-actor"
@@ -287,7 +272,7 @@ function AuditLogsContent() {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="audit-entity-type" className="text-xs">
-                  Entity Type
+                  Entity type
                 </Label>
                 <ControlledSelect
                   id="audit-entity-type"
@@ -308,7 +293,7 @@ function AuditLogsContent() {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="audit-date-from" className="text-xs">
-                  From Date
+                  From date
                 </Label>
                 <Input
                   id="audit-date-from"
@@ -320,7 +305,7 @@ function AuditLogsContent() {
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="audit-date-to" className="text-xs">
-                  To Date
+                  To date
                 </Label>
                 <Input
                   id="audit-date-to"
@@ -332,13 +317,11 @@ function AuditLogsContent() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" variant="secondary">
-                <Search className="size-3.5" />
-                Apply Filters
+              <Button type="submit" variant="secondary">
+                Apply filters
               </Button>
               <Button
                 type="button"
-                size="sm"
                 variant="outline"
                 onClick={handleResetFilters}
               >
@@ -350,49 +333,43 @@ function AuditLogsContent() {
       </Card>
 
       {/* Audit Table */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/70 pb-4">
+      <Card>
+        <CardHeader className="border-b border-border">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <CardTitle className="text-base">
-                Audit Entries ({total})
-              </CardTitle>
+              <CardTitle>Audit entries ({total})</CardTitle>
               <CardDescription>
                 Showing {startIndex}–{endIndex} of {total} entry
-                {total === 1 ? "" : " entries"} (newest first; CSV capped at 5,000 rows)
+                {total === 1 ? "" : " entries"} (newest first; CSV capped at
+                5,000 rows)
               </CardDescription>
             </div>
-            <Badge variant="outline" className="font-mono text-[11px]">
-              Append-Only
-            </Badge>
+            <Badge variant="secondary">Read-only</Badge>
           </div>
         </CardHeader>
-        <CardContent className="pt-4">
+        <CardContent>
           {loading ? (
             <TableRowsSkeleton rows={8} />
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-              <ScrollText
-                className="size-8 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="text-sm font-medium text-foreground">
-                No audit entries match your filters
+            <div className="py-10 text-center">
+              <p className="text-sm text-muted-foreground">
+                No audit entries match your filters.
               </p>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={handleResetFilters}
+                className="mt-3"
               >
-                Clear Filters
+                Clear filters
               </Button>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[820px] border-collapse text-left text-sm">
                 <thead>
-                  <tr className="border-b border-border/70 text-xs uppercase tracking-wider text-muted-foreground">
+                  <tr className="border-b border-border text-xs font-medium text-muted-foreground">
                     <th className="py-2.5 pr-4 font-medium">Timestamp</th>
                     <th className="py-2.5 pr-4 font-medium">Action</th>
                     <th className="py-2.5 pr-4 font-medium">Actor</th>
@@ -401,22 +378,17 @@ function AuditLogsContent() {
                     <th className="py-2.5 font-medium">Source IP</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/50">
+                <tbody className="divide-y divide-border">
                   {items.map((entry) => (
                     <tr
                       key={entry.id}
-                      className="transition-colors hover:bg-muted/25"
+                      className="transition-colors duration-150 hover:bg-background"
                     >
-                      <td className="whitespace-nowrap py-3 pr-4 align-top font-mono text-[11px] text-muted-foreground">
+                      <td className="whitespace-nowrap py-3 pr-4 align-top text-xs text-muted-foreground">
                         {formatPortalDateTime(entry.created_at)}
                       </td>
                       <td className="py-3 pr-4 align-top">
-                        <Badge
-                          variant="outline"
-                          className="border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
-                        >
-                          {entry.action}
-                        </Badge>
+                        <Badge variant="secondary">{entry.action}</Badge>
                       </td>
                       <td className="py-3 pr-4 align-top text-xs">
                         {entry.actor_email ? (
@@ -424,7 +396,7 @@ function AuditLogsContent() {
                             <p className="font-medium text-foreground">
                               {entry.actor_name ?? entry.actor_email}
                             </p>
-                            <p className="font-mono text-[11px] text-muted-foreground">
+                            <p className="font-mono text-xs text-muted-foreground">
                               {entry.actor_email}
                             </p>
                           </div>
@@ -438,16 +410,16 @@ function AuditLogsContent() {
                         <span className="text-foreground">
                           {entry.entity_type}
                         </span>
-                        <span className="block max-w-[140px] truncate text-[11px] text-muted-foreground">
+                        <span className="block max-w-[140px] truncate text-xs text-muted-foreground">
                           {entry.entity_id}
                         </span>
                       </td>
                       <td className="max-w-xs py-3 pr-4 align-top">
-                        <code className="block break-all rounded border border-border/60 bg-muted/30 px-2 py-1 font-mono text-[11px] text-muted-foreground">
+                        <code className="block break-all rounded-md border border-border bg-background px-2 py-1 font-mono text-xs text-muted-foreground">
                           {JSON.stringify(entry.metadata ?? {})}
                         </code>
                       </td>
-                      <td className="whitespace-nowrap py-3 align-top font-mono text-[11px] text-muted-foreground">
+                      <td className="whitespace-nowrap py-3 align-top font-mono text-xs text-muted-foreground">
                         {entry.ip_address ?? "—"}
                       </td>
                     </tr>
@@ -458,7 +430,7 @@ function AuditLogsContent() {
           )}
 
           {!loading && total > limit && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-4 text-xs text-muted-foreground">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
               <span>
                 Page {Math.floor(offset / limit) + 1} of{" "}
                 {Math.max(1, Math.ceil(total / limit))}

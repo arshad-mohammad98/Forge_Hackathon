@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ShieldAlert } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
@@ -35,48 +34,42 @@ export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
     const homeHref = user.role === "super_admin" ? "/app/users" : "/app";
     return (
       <div className="mx-auto max-w-xl py-10">
-        <Card className="border-danger/45 bg-card/90 shadow-lg shadow-black/20">
-          <CardHeader className="border-b border-border/60">
+        <Card>
+          <CardHeader className="border-b border-border">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 text-danger">
-                <ShieldAlert className="size-5 shrink-0" aria-hidden="true" />
-                <CardTitle className="text-xl">Not authorized</CardTitle>
-              </div>
-              <Badge
-                variant="outline"
-                className="border-danger/45 bg-danger/10 font-mono text-xs text-danger"
-              >
-                403 Restricted
-              </Badge>
+              <h1 className="font-serif text-xl font-semibold text-foreground">
+                Not authorized
+              </h1>
+              <Badge variant="destructive">403 Restricted</Badge>
             </div>
-            <CardDescription className="pt-1 text-foreground/85">
+            <CardTitle className="sr-only">Not authorized</CardTitle>
+            <CardDescription>
               You do not have permission to view this administrative page.
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex flex-col gap-4 pt-5 text-sm text-muted-foreground">
+          <CardContent className="flex flex-col gap-4 pt-1 text-sm text-muted-foreground">
             <p>
               Your signed-in account role is{" "}
-              <span className="font-mono font-medium text-foreground">
-                {user.role}
-              </span>
-              . This route is restricted to{" "}
-              <span className="font-mono text-foreground">
+              <span className="font-medium text-foreground">{user.role}</span>.
+              This route is restricted to{" "}
+              <span className="font-medium text-foreground">
                 {allowedRoles.join(", ")}
               </span>{" "}
-              accounts, and corresponding API endpoints are blocked server-side.
+              accounts, and corresponding API endpoints are enforced by the
+              server.
             </p>
             <div className="flex flex-wrap gap-3">
               <Link
                 href={homeHref}
                 className={buttonVariants({ variant: "default" })}
               >
-                Return to My Portal
+                Return to portal
               </Link>
               <Link
                 href="/app/profile"
                 className={buttonVariants({ variant: "outline" })}
               >
-                View My Profile
+                View profile
               </Link>
             </div>
           </CardContent>

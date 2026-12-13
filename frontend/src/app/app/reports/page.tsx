@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { PlusCircle, RefreshCw, ShieldAlert } from "lucide-react";
-import { cn } from "cn";
+import { PlusCircle, RefreshCw } from "lucide-react";
 
 import {
   SeverityBadge,
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
@@ -124,36 +124,26 @@ function MyReportsContent() {
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-            My Submitted Reports
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Track status progression, analyst updates, and follow-up notes on
-            your submissions.
-          </p>
-        </div>
-        <Link
-          href="/app/report"
-          className={cn(
-            buttonVariants({ variant: "default" }),
-            "w-fit gap-2 font-semibold",
-          )}
-        >
-          <PlusCircle className="size-4" />
-          Report Incident
-        </Link>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="My reports"
+        description="Track status progression, analyst updates, and follow-up notes on your submissions."
+        actions={
+          <Link
+            href="/app/report"
+            className={buttonVariants({ variant: "default" })}
+          >
+            <PlusCircle className="size-4" strokeWidth={1.5} />
+            Report incident
+          </Link>
+        }
+      />
 
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/60">
+      <Card>
+        <CardHeader className="border-b border-border">
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <CardTitle className="text-lg">
-                Reports History ({total})
-              </CardTitle>
+              <CardTitle>Reports history ({total})</CardTitle>
               <CardDescription>
                 Filter your submitted reports by status or category.
               </CardDescription>
@@ -187,59 +177,57 @@ function MyReportsContent() {
               </div>
               <Button
                 type="button"
-                size="sm"
                 variant="outline"
                 onClick={() => void handleReload()}
                 disabled={loading}
-                className="gap-1.5"
               >
-                <RefreshCw
-                  className={cn("size-3.5", loading && "animate-spin")}
-                />
+                <RefreshCw className="size-4" strokeWidth={1.5} />
                 Refresh
               </Button>
             </div>
           </div>
         </CardHeader>
 
-        <CardContent className="pt-5">
+        <CardContent>
           {loading ? (
             <TableRowsSkeleton rows={5} />
           ) : items.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-border/80 bg-muted/20 p-10 text-center">
-              <ShieldAlert
-                className="mx-auto mb-2 size-7 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <p className="text-sm font-medium text-foreground">
-                No incident reports found
+            <div className="py-10 text-center">
+              <p className="text-sm text-muted-foreground">
+                No incident reports match the selected filters.
               </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Try clearing filters or submit a new threat report.
-              </p>
+              <Link
+                href="/app/report"
+                className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-3`}
+              >
+                Report incident
+              </Link>
             </div>
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
+                <table className="w-full min-w-[700px] border-collapse text-left text-sm">
                   <thead>
-                    <tr className="border-b border-border/80 font-mono text-[11px] uppercase text-muted-foreground">
-                      <th className="py-2.5 pr-4">Reference</th>
-                      <th className="py-2.5 pr-4">Type</th>
-                      <th className="py-2.5 pr-4">Summary</th>
-                      <th className="py-2.5 pr-4">Severity</th>
-                      <th className="py-2.5 pr-4">Status</th>
-                      <th className="py-2.5 pr-4">Assignee</th>
-                      <th className="py-2.5">Submitted</th>
+                    <tr className="border-b border-border text-xs font-medium text-muted-foreground">
+                      <th className="py-2.5 pr-4 font-medium">Reference</th>
+                      <th className="py-2.5 pr-4 font-medium">Type</th>
+                      <th className="py-2.5 pr-4 font-medium">Summary</th>
+                      <th className="py-2.5 pr-4 font-medium">Severity</th>
+                      <th className="py-2.5 pr-4 font-medium">Status</th>
+                      <th className="py-2.5 pr-4 font-medium">Assignee</th>
+                      <th className="py-2.5 font-medium">Submitted</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-border">
                     {items.map((inc) => (
-                      <tr key={inc.id} className="hover:bg-muted/25">
+                      <tr
+                        key={inc.id}
+                        className="transition-colors duration-150 hover:bg-background"
+                      >
                         <td className="whitespace-nowrap py-3 pr-4">
                           <Link
                             href={`/app/reports/${inc.id}`}
-                            className="font-mono text-xs font-semibold text-primary hover:underline"
+                            className="font-mono text-xs font-medium text-primary hover:underline"
                           >
                             {inc.reference}
                           </Link>
@@ -250,7 +238,7 @@ function MyReportsContent() {
                         <td className="max-w-xs py-3 pr-4">
                           <Link
                             href={`/app/reports/${inc.id}`}
-                            className="line-clamp-1 text-xs text-foreground hover:text-primary"
+                            className="line-clamp-1 text-sm text-foreground hover:text-primary"
                           >
                             {inc.description}
                           </Link>
@@ -264,7 +252,7 @@ function MyReportsContent() {
                         <td className="whitespace-nowrap py-3 pr-4 text-xs text-muted-foreground">
                           {inc.assignee_name || "Unassigned"}
                         </td>
-                        <td className="whitespace-nowrap py-3 font-mono text-xs text-muted-foreground">
+                        <td className="whitespace-nowrap py-3 text-xs text-muted-foreground">
                           {formatPortalDateTime(inc.created_at)}
                         </td>
                       </tr>
@@ -274,7 +262,7 @@ function MyReportsContent() {
               </div>
 
               {total > limit && (
-                <div className="mt-4 flex items-center justify-between border-t border-border/60 pt-4 text-xs text-muted-foreground">
+                <div className="mt-4 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
                   <span>
                     Showing {offset + 1}–
                     {Math.min(offset + items.length, total)} of {total}

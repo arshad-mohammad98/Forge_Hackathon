@@ -98,6 +98,15 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
+## Design System
+
+- **Brand Constant:** `CampusGuard` defined once in `frontend/src/lib/brand.ts` (`BRAND_NAME`).
+- **Light Theme Only (`color-scheme: light`):** Defined exclusively in `frontend/src/app/globals.css` — warm off-white background `#F7F6F3`, card/panel surface `#FFFFFF`, border `#E4E2DC`, text `#1F2328`, muted text `#5F6368`, accent `#1F4E8C` (hover `#193F72`, subtle `#EAF0F8`), danger `#B42318` on `#FBEAE8`, warning `#9A6700` on `#FBF1DC`, success `#2F6B3C` on `#E7F1E8`, and neutral pill `#4A4A45` on `#EFEDE8`.
+- **Typography:** `Inter` via `next/font/google` (`14px` base in `/app/*`, `16px` on public pages) and `Source Serif 4` reserved for `h1` page titles, landing headlines, and the plain-text brand wordmark; sentence case throughout without ALL CAPS labels or tracking-wide eyebrow badges.
+- **Components & Depth:** `6px` radius on interactive controls (`8px` on cards), `1px` borders instead of elevation shadows (subtle shadow allowed only on popovers/dropdowns), `36px` button and input height, visible `2px` accent focus rings, neutral pills by default (tinted pills only on high/critical severities, resolved states, and errors), thin `6px` progress bars instead of radial gauges, and calm 150ms color transitions.
+
+---
+
 ## Modules (M1–M9)
 
 - **M1 — Auth, Roles, and Institutions:** Multi-institution tenancy, user registration/verification/approval lifecycle, JWT + refresh token authentication, and backend RBAC enforcement.

@@ -1,20 +1,4 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  Bot,
-  CheckCircle2,
-  ClipboardList,
-  DatabaseZap,
-  FileSearch,
-  GraduationCap,
-  LockKeyhole,
-  MailWarning,
-  Network,
-  Radar,
-  ShieldCheck,
-  UserCheck,
-} from "lucide-react";
-import { cn } from "cn";
 
 import { BackendHealthPill } from "@/components/backend-health-pill";
 import { SiteShell } from "@/components/layout/site-shell";
@@ -23,234 +7,165 @@ import { buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 
 const WORKFLOW_STEPS = [
   {
-    step: "01",
+    number: "1",
     title: "Report",
     description:
-      "Students and faculty submit suspicious emails, messages, URLs, or anomalies in seconds.",
-    icon: MailWarning,
-    tone: "text-primary bg-primary/10 border-primary/25",
+      "Students and faculty submit suspicious emails, messages, or web links with optional screenshots.",
   },
   {
-    step: "02",
-    title: "Analyze",
+    number: "2",
+    title: "Check",
     description:
-      "ML risk scoring and Gemini explanations evaluate threat indicators safely as untrusted data.",
-    icon: FileSearch,
-    tone: "text-primary bg-primary/10 border-primary/25",
+      "Automated checks score phishing and malware indicators while treating submitted content as untrusted text.",
   },
   {
-    step: "03",
+    number: "3",
     title: "Connect",
     description:
-      "Related campus reports and indicators are linked inside an institution-scoped threat graph.",
-    icon: Network,
-    tone: "text-warning bg-warning/10 border-warning/25",
+      "Related campus reports sharing senders, URLs, or patterns are linked inside your institution.",
   },
   {
-    step: "04",
+    number: "4",
     title: "Respond",
     description:
-      "AI proposes remediation steps, while campus admins review and explicitly approve every action.",
-    icon: UserCheck,
-    tone: "text-success bg-success/10 border-success/25",
+      "Security administrators review investigation notes and approve any suggested response step before execution.",
   },
   {
-    step: "05",
-    title: "Audit",
+    number: "5",
+    title: "Record",
     description:
-      "Every triage status change, admin decision, and response step writes an audit log entry.",
-    icon: ClipboardList,
-    tone: "text-foreground bg-secondary border-border",
+      "Every triage change, note, approval, and resolution is preserved in a read-only audit log.",
   },
 ] as const;
 
-const PLATFORM_FEATURES = [
+const INCLUDED_ITEMS = [
   {
-    code: "M3",
-    title: "Phishing Detection",
+    title: "Incident reporting and intake",
     description:
-      "Automated risk scoring and indicator extraction for suspicious emails, spoofed logins, and malicious links.",
-    icon: MailWarning,
+      "Guided reporting for phishing, suspicious logins, malware, and data exposure with attachment checks.",
   },
   {
-    code: "M4",
-    title: "Threat Graph",
+    title: "Institution isolation",
     description:
-      "Interactive correlation map linking shared domains, senders, and targets across an institution.",
-    icon: Network,
+      "Every report, user directory, dashboard metric, and audit entry stays strictly scoped to one institution.",
   },
   {
-    code: "M5",
-    title: "AI Analyst",
+    title: "Triage workflow and notes",
     description:
-      "Clear investigation briefs and context summaries grounded strictly in verified report evidence.",
-    icon: Bot,
+      "Structured review steps, assignment tracking, private analyst notes, and reporter-visible updates.",
   },
   {
-    code: "M5",
-    title: "Approval Workflow",
+    title: "Human approval gate",
     description:
-      "Zero autonomous enforcement: AI suggests response plans that wait for explicit administrator approval.",
-    icon: CheckCircle2,
+      "Proposed responses and severity changes require explicit review by an authorized administrator.",
   },
   {
-    code: "M7",
-    title: "Leak Detection",
+    title: "Related-incident correlation",
     description:
-      "Monitors synthetic and authorized breach feeds alongside campus network anomaly signals.",
-    icon: DatabaseZap,
+      "Graph views connect recurring domains, accounts, and departments involved in a single campaign.",
   },
   {
-    code: "M8",
-    title: "Attack Simulator",
+    title: "Leak and anomaly monitoring",
     description:
-      "Campus digital twin modeling probable attack paths (outputs explicitly labeled as estimates).",
-    icon: Radar,
+      "Dedicated views for synthetic credential exposure feeds and unusual campus network activity.",
   },
   {
-    code: "M9",
-    title: "Awareness",
+    title: "Attack path simulations",
     description:
-      "Role-aware security guidance and predictive risk trend estimates tailored for students and faculty.",
-    icon: GraduationCap,
+      "Digital twin scenarios model potential lateral movement and are labeled clearly as estimates.",
   },
   {
-    code: "M6",
-    title: "Audit Logs",
+    title: "Read-only audit trail",
     description:
-      "Immutable, institution-scoped audit trail recording every consequential analyst and admin action.",
-    icon: ClipboardList,
+      "Searchable administrative event history with formula-safe CSV export for institutional review.",
+  },
+] as const;
+
+const AUDIENCES = [
+  {
+    role: "Students",
+    summary:
+      "Forward suspicious messages or campus portal links in under a minute without guessing who to email. Follow status updates from your own report list and receive plain-language resolution notes.",
+  },
+  {
+    role: "Faculty",
+    summary:
+      "Report targeted phishing, compromised lab accounts, or accidental file exposure affecting classes and research groups. Track aggregate department incident trends without exposing sensitive individual reports.",
+  },
+  {
+    role: "Administrators",
+    summary:
+      "Manage a single institutional queue with strict lifecycle controls, internal investigation threads, and user approval tools. Broadcast verified security advisories across campus and export audit logs when needed.",
   },
 ] as const;
 
 export default function LandingPage() {
   return (
     <SiteShell>
-      {/* Hero Section */}
-      <section className="relative overflow-hidden border-b border-border/70">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24">
-          <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="flex flex-col gap-6 lg:col-span-7">
-              <div className="flex flex-wrap items-center gap-3">
-                <Badge
-                  variant="outline"
-                  className="border-primary/35 bg-primary/10 px-3 py-1 font-mono text-[11px] uppercase tracking-wider text-primary"
-                >
-                  Multi-Institution Campus SOC
-                </Badge>
-                <BackendHealthPill />
-              </div>
-
-              <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-5xl sm:leading-[1.12]">
-                Intelligent Threat Defense Built for{" "}
-                <span className="text-primary">Educational Institutions</span>
+      {/* Hero */}
+      <section className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
+          <div className="grid items-start gap-10 lg:grid-cols-12 lg:items-center">
+            <div className="flex flex-col gap-5 lg:col-span-7">
+              <h1 className="font-serif text-3xl font-semibold tracking-tight text-foreground sm:text-[42px] sm:leading-[1.15]">
+                Report suspicious activity. Get it handled.
               </h1>
 
-              <p className="max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-                Students and faculty report suspicious activity in seconds.
-                CyberShield Campus correlates incidents with ML and AI
-                explanations, then puts verified campus administrators in full
-                control of every approved response and audit record.
+              <p className="max-w-xl text-base leading-relaxed text-muted-foreground">
+                A dedicated security reporting and response portal for colleges
+                and universities. Students and faculty flag potential threats
+                quickly, and campus administrators triage, investigate, and
+                document every resolution in one place.
               </p>
 
-              <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:items-center">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
                   href="/register"
-                  className={cn(
-                    buttonVariants({ variant: "default", size: "lg" }),
-                    "h-11 gap-2 px-6 text-sm font-semibold shadow-sm",
-                  )}
+                  className={buttonVariants({ variant: "default" })}
                 >
-                  Create Institution Account
-                  <ArrowRight className="size-4" aria-hidden="true" />
+                  Create account
                 </Link>
                 <Link
                   href="/login"
-                  className={cn(
-                    buttonVariants({ variant: "outline", size: "lg" }),
-                    "h-11 px-6 text-sm",
-                  )}
+                  className={buttonVariants({ variant: "outline" })}
                 >
-                  Sign In to Portal
+                  Sign in
                 </Link>
+                <BackendHealthPill />
               </div>
             </div>
 
-            {/* Security Governance Card */}
+            {/* Static Sample Incident Summary Card */}
             <div className="lg:col-span-5">
-              <Card className="border-border/90 bg-card/90 shadow-lg">
-                <CardHeader className="border-b border-border/70 pb-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-xs uppercase tracking-wider text-primary">
-                      Security Guardrails
+              <Card>
+                <CardHeader className="border-b border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-sm font-medium text-foreground">
+                      INC-2026-0148
                     </span>
-                    <Badge
-                      variant="outline"
-                      className="border-success/35 bg-success/10 font-mono text-[11px] text-success"
-                    >
-                      Human-in-the-Loop
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="secondary">Phishing</Badge>
+                      <Badge variant="secondary">Under review</Badge>
+                    </div>
                   </div>
-                  <CardTitle className="pt-1 text-lg">
-                    Built for Multi-Campus Isolation & Accountability
+                  <CardTitle className="pt-1">
+                    Sample incident report
                   </CardTitle>
-                  <CardDescription>
-                    Every tenant operates inside strict institutional boundaries
-                    with explicit approval gates.
-                  </CardDescription>
                 </CardHeader>
-                <CardContent className="flex flex-col gap-3.5 pt-4 text-sm">
-                  <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-muted/40 p-3">
-                    <LockKeyhole
-                      className="mt-0.5 size-4 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="font-medium text-foreground">
-                        Tenant-Scoped Data Access
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Incidents, threat graphs, and audit records stay
-                        strictly scoped to your institution.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-muted/40 p-3">
-                    <ShieldCheck
-                      className="mt-0.5 size-4 shrink-0 text-success"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="font-medium text-foreground">
-                        Zero Unsupervised AI Actions
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        AI recommendations remain proposals until reviewed and
-                        approved by an authorized admin.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-muted/40 p-3">
-                    <ClipboardList
-                      className="mt-0.5 size-4 shrink-0 text-warning"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="font-medium text-foreground">
-                        End-to-End Audit Trail
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        Account approvals, escalations, and containment actions
-                        are logged with timestamps and actors.
-                      </p>
-                    </div>
+                <CardContent className="flex flex-col gap-3">
+                  <p className="text-sm leading-relaxed text-foreground">
+                    Email claims campus single sign-on credentials expire today
+                    and directs recipients to fake-registrar.example.test.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">
+                    <span>Department: Computer Science</span>
+                    <span>Assigned to: Campus security</span>
                   </div>
                 </CardContent>
               </Card>
@@ -259,104 +174,91 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* How It Works (5-Step Loop) */}
-      <section id="how-it-works" className="border-b border-border/70 bg-card/25">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <div className="mb-10 flex flex-col gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-primary">
-              Core Loop
-            </span>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              How It Works
+      {/* How it works */}
+      <section id="how-it-works" className="border-b border-border bg-surface">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="mb-8 max-w-2xl">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              How it works
             </h2>
-            <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
-              A closed-loop workflow connecting campus reporters, AI triage, and
-              administrator governance.
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              Five steps take each campus submission from initial intake through
+              verified resolution and audit documentation.
             </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-            {WORKFLOW_STEPS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Card
-                  key={item.step}
-                  className="relative border-border/80 bg-card/85 transition-colors hover:border-primary/40"
-                >
-                  <CardHeader className="gap-3">
-                    <div className="flex items-center justify-between">
-                      <span
-                        className={cn(
-                          "flex size-9 items-center justify-center rounded-lg border",
-                          item.tone,
-                        )}
-                      >
-                        <Icon className="size-4" aria-hidden="true" />
-                      </span>
-                      <span className="font-mono text-xs font-medium text-muted-foreground">
-                        {item.step}
-                      </span>
-                    </div>
-                    <CardTitle className="text-base">{item.title}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {item.description}
-                    </p>
-                  </CardContent>
-                </Card>
-              );
-            })}
+          <div className="grid divide-y divide-border rounded-lg border border-border bg-surface md:grid-cols-5 md:divide-x md:divide-y-0">
+            {WORKFLOW_STEPS.map((step) => (
+              <div key={step.number} className="flex flex-col gap-2 p-5">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Step {step.number}
+                </span>
+                <h3 className="text-sm font-semibold text-foreground">
+                  {step.title}
+                </h3>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  {step.description}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Platform Features Grid */}
-      <section id="features">
-        <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
-          <div className="mb-10 flex flex-col gap-2">
-            <span className="font-mono text-xs uppercase tracking-wider text-primary">
-              Platform Modules
-            </span>
-            <h2 className="text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
-              Security Operations Across Campus
+      {/* What's included */}
+      <section id="whats-included" className="border-b border-border">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="mb-8 max-w-2xl">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              What&apos;s included
             </h2>
-            <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
-              Purpose-built capabilities spanning threat detection, graph
-              correlation, proactive defense simulation, and campus awareness.
+            <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+              Built around multi-institution tenant boundaries, explicit
+              administrator review, and traceable record keeping.
             </p>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {PLATFORM_FEATURES.map((feature) => {
-              const Icon = feature.icon;
-              return (
-                <Card
-                  key={feature.title}
-                  className="border-border/80 bg-card/80 transition-colors hover:border-primary/40"
-                >
-                  <CardHeader className="gap-3">
-                    <div className="flex items-center justify-between">
-                      <span className="flex size-9 items-center justify-center rounded-lg border border-border bg-secondary/70 text-primary">
-                        <Icon className="size-4" aria-hidden="true" />
-                      </span>
-                      <Badge
-                        variant="outline"
-                        className="border-border bg-muted/50 font-mono text-[10px] text-muted-foreground"
-                      >
-                        {feature.code}
-                      </Badge>
-                    </div>
-                    <CardTitle className="text-base">{feature.title}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      {feature.description}
-                    </p>
-                  </CardContent>
-                </Card>
-              );
-            })}
+          <dl className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+            {INCLUDED_ITEMS.map((item) => (
+              <div
+                key={item.title}
+                className="border-b border-border pb-5"
+              >
+                <dt className="text-sm font-semibold text-foreground">
+                  {item.title}
+                </dt>
+                <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                  {item.description}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      {/* Who it's for */}
+      <section id="who-its-for" className="bg-surface">
+        <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-16">
+          <div className="mb-8 max-w-2xl">
+            <h2 className="font-sans text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              Who it&apos;s for
+            </h2>
+          </div>
+
+          <div className="grid gap-8 md:grid-cols-3">
+            {AUDIENCES.map((item) => (
+              <div
+                key={item.role}
+                className="rounded-lg border border-border bg-background p-5"
+              >
+                <h3 className="text-base font-semibold text-foreground">
+                  {item.role}
+                </h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {item.summary}
+                </p>
+              </div>
+            ))}
           </div>
         </div>
       </section>

@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, FileImage, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { fetchAttachmentBlob } from "@/lib/api/incidents";
@@ -78,29 +77,23 @@ function AuthenticatedAttachmentCard({
   };
 
   return (
-    <div className="flex flex-col overflow-hidden rounded-lg border border-border/80 bg-muted/25">
-      <div className="flex h-36 items-center justify-center bg-background/60 p-2">
+    <div className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="flex h-36 items-center justify-center bg-background p-2">
         {objectUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={objectUrl}
             alt={attachment.original_filename}
-            className="max-h-full max-w-full rounded object-contain"
+            className="max-h-full max-w-full rounded-md object-contain"
           />
         ) : error ? (
-          <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
-            <FileImage className="size-6 text-danger" />
-            <span>Preview unavailable</span>
-          </div>
+          <span className="text-xs text-danger">Preview unavailable</span>
         ) : (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="size-4 animate-spin text-primary" />
-            <span>Loading image...</span>
-          </div>
+          <div className="h-24 w-36 rounded-md bg-neutral-subtle" />
         )}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-border/70 p-2.5">
+      <div className="flex items-center justify-between gap-2 border-t border-border p-2.5">
         <div className="min-w-0">
           <p
             className="truncate text-xs font-medium text-foreground"
@@ -108,19 +101,18 @@ function AuthenticatedAttachmentCard({
           >
             {attachment.original_filename}
           </p>
-          <p className="font-mono text-[10px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {attachment.content_type} · {formatBytes(attachment.size_bytes)}
           </p>
         </div>
         <Button
           type="button"
-          size="sm"
+          size="xs"
           variant="outline"
           onClick={() => void handleDownload()}
           aria-label={`Download ${attachment.original_filename}`}
-          className="h-7 shrink-0 gap-1 px-2 text-xs"
+          className="shrink-0"
         >
-          <Download className="size-3" />
           Save
         </Button>
       </div>
@@ -137,7 +129,7 @@ export function AttachmentGallery({
 }: AttachmentGalleryProps) {
   if (attachments.length === 0) {
     return (
-      <p className="text-xs text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         No image screenshots attached to this report.
       </p>
     );

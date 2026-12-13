@@ -2,15 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
-  MailCheck,
-  RefreshCw,
-  ShieldCheck,
-} from "lucide-react";
 
 import { SiteShell } from "@/components/layout/site-shell";
 import {
@@ -34,6 +25,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApiError, apiFetch } from "@/lib/api";
+import { BRAND_NAME } from "@/lib/brand";
 import {
   FACULTY_DESIGNATIONS,
   STUDENT_SEMESTERS,
@@ -499,212 +491,183 @@ export default function RegisterPage() {
 
   return (
     <SiteShell>
-      <section className="mx-auto w-full max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-        <div className="mb-8 max-w-2xl">
-          <Badge
-            variant="outline"
-            className="mb-3 border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
+      <section className="mx-auto w-full max-w-[640px] px-4 py-10 sm:py-14">
+        <div className="mb-6 text-center">
+          <Link
+            href="/"
+            className="font-serif text-xl font-semibold tracking-tight text-foreground"
           >
-            Institution-Scoped Onboarding
-          </Badge>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            Register an Institutional Account
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground sm:text-base">
-            Choose your campus role below. Your email domain must match your
-            selected institution&apos;s verified domain.
-          </p>
+            {BRAND_NAME}
+          </Link>
         </div>
 
-        <RoleCards
-          selectedRole={selectedRole}
-          onSelectRole={handleRoleChange}
-        />
+        <Card>
+          <CardHeader className="border-b border-border">
+            <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
+              Create an institutional account
+            </h1>
+            <CardTitle className="sr-only">
+              Create an institutional account
+            </CardTitle>
+            <CardDescription>
+              Select your campus role. Your email address must match the verified
+              domain of your chosen institution.
+            </CardDescription>
+          </CardHeader>
 
-        {institutionsError && (
-          <div
-            role="alert"
-            className="mt-6 flex flex-col justify-between gap-3 rounded-lg border border-danger/45 bg-danger/10 p-4 text-sm sm:flex-row sm:items-center"
-          >
-            <div className="flex items-start gap-2.5 text-danger">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <span>{institutionsError}</span>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void handleRetryInstitutions()}
-              className="shrink-0 gap-1.5"
-            >
-              <RefreshCw className="size-3.5" />
-              Retry loading institutions
-            </Button>
-          </div>
-        )}
-
-        {!selectedRole && (
-          <Card className="mt-8 border-dashed border-border/80 bg-card/50">
-            <CardContent className="flex flex-col items-center py-10 text-center">
-              <ShieldCheck
-                className="mb-3 size-8 text-primary"
-                aria-hidden="true"
+          <CardContent className="flex flex-col gap-6">
+            <div>
+              <p className="mb-2 text-sm font-medium text-foreground">Role</p>
+              <RoleCards
+                selectedRole={selectedRole}
+                onSelectRole={handleRoleChange}
               />
-              <p className="text-sm font-medium text-foreground">
-                Select a role card above to continue registration
-              </p>
-              <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                Student, Faculty, and Administrator onboarding routes enforce
-                separate verification and approval workflows on the backend.
-              </p>
-            </CardContent>
-          </Card>
-        )}
+            </div>
 
-        {selectedRole && submittedResult && (
-          <Card className="mt-8 border-success/45 bg-card/90 shadow-lg shadow-black/20">
-            <CardHeader className="border-b border-border/60">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle2
-                    className="size-6 text-success"
-                    aria-hidden="true"
-                  />
-                  <CardTitle className="text-xl">
-                    Check your email to verify your account
-                  </CardTitle>
-                </div>
-                <Badge
-                  variant="outline"
-                  className="border-warning/45 bg-warning/10 font-mono text-xs text-warning"
-                >
-                  Status: {submittedResult.status}
-                </Badge>
-              </div>
-              <CardDescription className="pt-1 text-foreground/90">
-                {submittedResult.message}
-              </CardDescription>
-            </CardHeader>
-
-            <CardContent className="flex flex-col gap-4 pt-5 text-sm">
-              <div className="rounded-lg border border-border/70 bg-muted/35 p-4 text-xs leading-relaxed text-muted-foreground">
-                <p className="mb-1.5 flex items-center gap-2 font-semibold text-foreground">
-                  <MailCheck className="size-4 text-primary" />
-                  Verification target: {submittedEmail}
-                </p>
-                {submittedResult.role === "student" && (
-                  <p>
-                    Next step: open your verification link. Once verified, your
-                    student account immediately becomes{" "}
-                    <span className="font-mono text-success">active</span> and
-                    you can sign in.
-                  </p>
-                )}
-                {submittedResult.role === "faculty" && (
-                  <p>
-                    Next step: open your verification link. Verified faculty
-                    accounts move to{" "}
-                    <span className="font-mono text-warning">
-                      pending_approval
-                    </span>{" "}
-                    until your institution&apos;s security administrator approves
-                    your access.
-                  </p>
-                )}
-                {submittedResult.role === "admin" && (
-                  <p>
-                    Next step: open your verification link. Your administrator
-                    invitation is marked as used, and your account moves to{" "}
-                    <span className="font-mono text-warning">
-                      pending_approval
-                    </span>{" "}
-                    for Super Admin review.
-                  </p>
-                )}
-                <p className="mt-2 text-[11px] text-primary">
-                  Local dev tip: with <code>EMAIL_BACKEND=console</code>, copy
-                  the verification URL printed in the backend server terminal.
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <Link
-                  href="/login"
-                  className={buttonVariants({ variant: "default" })}
-                >
-                  Continue to Sign In
-                </Link>
+            {institutionsError && (
+              <div
+                role="alert"
+                className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-sm sm:flex-row sm:items-center"
+              >
+                <span className="text-danger">{institutionsError}</span>
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={resetRegistration}
+                  size="sm"
+                  onClick={() => void handleRetryInstitutions()}
+                  className="shrink-0"
                 >
-                  Register Another Account
+                  Retry loading institutions
                 </Button>
               </div>
-            </CardContent>
-          </Card>
-        )}
+            )}
 
-        {selectedRole && !submittedResult && (
-          <Card className="mt-8 border-border/80 bg-card/90 shadow-lg shadow-black/20">
-            <CardHeader className="border-b border-border/60">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            {!selectedRole && (
+              <div className="rounded-md border border-border bg-background p-6 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  Select a role above to continue
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Student, Faculty, and Administrator accounts follow separate
+                  verification and approval workflows.
+                </p>
+              </div>
+            )}
+
+            {selectedRole && submittedResult && (
+              <div className="flex flex-col gap-4 rounded-md border border-border bg-background p-5 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-semibold text-foreground">
+                    Check your email to verify your account
+                  </h2>
+                  <Badge
+                    variant={
+                      submittedResult.status === "active"
+                        ? "success"
+                        : "warning"
+                    }
+                  >
+                    Status: {submittedResult.status}
+                  </Badge>
+                </div>
+
+                <p className="text-sm text-muted-foreground">
+                  {submittedResult.message}
+                </p>
+
+                <div className="rounded-md border border-border bg-surface p-3.5 text-xs leading-relaxed text-muted-foreground">
+                  <p className="mb-1.5 font-medium text-foreground">
+                    Verification target: {submittedEmail}
+                  </p>
+                  {submittedResult.role === "student" && (
+                    <p>
+                      Next step: open your verification link. Once verified,
+                      your student account becomes active and you can sign in.
+                    </p>
+                  )}
+                  {submittedResult.role === "faculty" && (
+                    <p>
+                      Next step: open your verification link. Verified faculty
+                      accounts move to pending approval until reviewed by an
+                      institution administrator.
+                    </p>
+                  )}
+                  {submittedResult.role === "admin" && (
+                    <p>
+                      Next step: open your verification link. Your administrator
+                      invitation is marked as used, and your account awaits
+                      platform review.
+                    </p>
+                  )}
+                  <p className="mt-2 text-primary">
+                    Local development tip: with <code>EMAIL_BACKEND=console</code>,
+                    copy the verification link printed in the backend terminal.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Link
+                    href="/login"
+                    className={buttonVariants({ variant: "default" })}
+                  >
+                    Continue to sign in
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={resetRegistration}
+                  >
+                    Register another account
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            {selectedRole && !submittedResult && (
+              <div className="flex flex-col gap-5 border-t border-border pt-5">
                 <div>
-                  <CardTitle className="text-xl capitalize">
-                    {selectedRole} Registration Form
-                  </CardTitle>
-                  <CardDescription className="mt-1">
+                  <h2 className="text-base font-semibold capitalize text-foreground">
+                    {selectedRole} registration details
+                  </h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {selectedRole === "student" &&
                       "Register with your college email, enrollment ID, and academic details."}
                     {selectedRole === "faculty" &&
-                      "Register with your official faculty email and employee ID for admin review."}
+                      "Register with your official faculty email and employee ID for administrator review."}
                     {selectedRole === "admin" &&
-                      "Register an institution administrator account with a valid one-time invitation code."}
-                  </CardDescription>
+                      "Register an institution administrator account using a one-time invitation code."}
+                  </p>
                 </div>
-                <Badge
-                  variant="outline"
-                  className="border-primary/35 bg-primary/10 font-mono text-[11px] capitalize text-primary"
-                >
-                  {selectedRole}
-                </Badge>
-              </div>
-            </CardHeader>
 
-            <CardContent className="pt-6">
-              {selectedRole === "admin" && (
-                <div
-                  role="note"
-                  className="mb-6 flex items-start gap-3 rounded-lg border border-warning/45 bg-warning/10 p-3.5 text-sm text-foreground"
-                >
-                  <AlertTriangle
-                    className="mt-0.5 size-4 shrink-0 text-warning"
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <p className="font-medium text-warning">
+                {selectedRole === "admin" && (
+                  <div
+                    role="note"
+                    className="rounded-md border border-border bg-background p-3.5 text-sm"
+                  >
+                    <p className="font-medium text-foreground">
                       Administrator access is by invitation only.
                     </p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      Obtain a one-time invitation code from a Super Admin for
-                      your institution before completing registration.
+                      Obtain a one-time invitation code for your institution
+                      before submitting this form.
                     </p>
                   </div>
-                </div>
-              )}
+                )}
 
-              {serverError && (
-                <div
-                  role="alert"
-                  className="mb-6 flex items-start gap-2.5 rounded-lg border border-danger/45 bg-danger/10 p-3.5 text-sm text-danger"
+                {serverError && (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
+                  >
+                    {serverError}
+                  </div>
+                )}
+
+                <form
+                  onSubmit={handleSubmit}
+                  noValidate
+                  className="flex flex-col gap-5"
                 >
-                  <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                  <span>{serverError}</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-5">
                 <div className="grid gap-4 sm:grid-cols-2">
                   <FieldWrapper
                     id="reg-fullname"
@@ -1030,7 +993,7 @@ export default function RegisterPage() {
                   </FieldWrapper>
                 </div>
 
-                <div className="flex flex-col gap-1.5 rounded-lg border border-border/80 bg-muted/30 p-3.5">
+                <div className="flex flex-col gap-1.5 rounded-md border border-border bg-background p-3.5">
                   <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
                     <input
                       id="reg-terms"
@@ -1040,14 +1003,14 @@ export default function RegisterPage() {
                       onChange={(e) =>
                         updateField("acceptedTerms", e.target.checked)
                       }
-                      className="mt-0.5 size-4 rounded border-border bg-background accent-primary"
+                      className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
                     />
                     <span>
                       I agree to the{" "}
                       <span className="font-medium text-foreground">
-                        CyberShield Campus Terms of Use and Privacy Policy
+                        {BRAND_NAME} Terms of Use and Privacy Policy
                       </span>{" "}
-                      for institutional cybersecurity monitoring and reporting.
+                      for institutional security monitoring and reporting.
                     </span>
                   </label>
                   {errors.acceptedTerms && (
@@ -1055,34 +1018,23 @@ export default function RegisterPage() {
                   )}
                 </div>
 
-                <div className="flex flex-col-reverse gap-3 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <ShieldCheck
-                      className="size-4 text-primary"
-                      aria-hidden="true"
-                    />
-                    <span>Passwords are hashed server-side and never logged.</span>
-                  </div>
+                <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+                  <span className="text-xs text-muted-foreground">
+                    Passwords are hashed server-side and never logged.
+                  </span>
                   <Button
                     type="submit"
-                    size="lg"
                     disabled={submitting}
-                    className="w-full px-6 font-semibold sm:w-auto"
+                    className="w-full sm:w-auto"
                   >
-                    {submitting ? (
-                      <>
-                        <Loader2 className="mr-2 size-4 animate-spin" />
-                        Creating Account...
-                      </>
-                    ) : (
-                      "Create Institutional Account"
-                    )}
+                    {submitting ? "Creating account..." : "Create account"}
                   </Button>
                 </div>
               </form>
-            </CardContent>
-          </Card>
-        )}
+            </div>
+            )}
+          </CardContent>
+        </Card>
       </section>
     </SiteShell>
   );

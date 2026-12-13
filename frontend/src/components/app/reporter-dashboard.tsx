@@ -2,18 +2,15 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ArrowRight,
-  Bell,
-  Building2,
-  CheckCircle2,
-  FileWarning,
-  PlusCircle,
-  ScanSearch,
-} from "lucide-react";
+import { PlusCircle } from "lucide-react";
 import { cn } from "cn";
 
-import { SeverityBadge, StatusBadge, TypeBadge } from "@/components/app/incident-badges";
+import {
+  SeverityBadge,
+  StatusBadge,
+  TypeBadge,
+} from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import {
   CardGridSkeleton,
   formatPortalDateTime,
@@ -139,109 +136,84 @@ export function ReporterDashboard() {
       <PortalErrorState
         error={error}
         backHref="/app/reports"
-        backLabel="Go to My Reports"
+        backLabel="Go to my reports"
         onRetry={() => void loadDashboard()}
       />
     );
   }
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <Badge
-            variant="outline"
-            className="border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
-          >
-            {isFaculty ? "Faculty Portal" : "Student Portal"}
-          </Badge>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Welcome back, {user?.full_name ?? "Reporter"}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Report suspicious messages or URLs, review analyst feedback, and
-            track campus security updates.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2.5">
-          <Link
-            href="/app/scan"
-            className={cn(
-              buttonVariants({ variant: "outline", size: "lg" }),
-              "gap-2",
-            )}
-          >
-            <ScanSearch className="size-4" aria-hidden="true" />
-            Scan Link / Message
-          </Link>
-          <Link
-            href="/app/report"
-            className={cn(
-              buttonVariants({ variant: "default", size: "lg" }),
-              "gap-2 font-semibold",
-            )}
-          >
-            <PlusCircle className="size-4" aria-hidden="true" />
-            Report an incident
-          </Link>
-        </div>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={`Welcome back, ${user?.full_name ?? "Reporter"}`}
+        description="Submit suspicious messages or links, monitor triage progress, and review institution notices."
+        actions={
+          <>
+            <Link
+              href="/app/scan"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Scan link or message
+            </Link>
+            <Link
+              href="/app/report"
+              className={buttonVariants({ variant: "default" })}
+            >
+              <PlusCircle className="size-4" strokeWidth={1.5} />
+              Report an incident
+            </Link>
+          </>
+        }
+      />
 
       {/* Summary Cards */}
       {loading ? (
         <CardGridSkeleton count={3} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-3">
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between text-xs uppercase tracking-wider">
-                <span>My open reports</span>
-                <FileWarning
-                  className="size-4 text-warning"
-                  aria-hidden="true"
-                />
+          <Card>
+            <CardHeader className="pb-1">
+              <CardDescription className="text-xs">
+                My open reports
               </CardDescription>
-              <CardTitle className="text-3xl font-semibold">
+              <p className="text-3xl font-normal tracking-tight text-foreground">
                 {openReportsCount}
-              </CardTitle>
+              </p>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground">
-              Out of {totalReports} submitted report(s)
+              Out of {totalReports} submitted report{totalReports === 1 ? "" : "s"}
             </CardContent>
           </Card>
 
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between text-xs uppercase tracking-wider">
-                <span>Resolved &amp; Closed</span>
-                <CheckCircle2
-                  className="size-4 text-success"
-                  aria-hidden="true"
-                />
+          <Card>
+            <CardHeader className="pb-1">
+              <CardDescription className="text-xs">
+                Resolved and closed
               </CardDescription>
-              <CardTitle className="text-3xl font-semibold">
+              <p className="text-3xl font-normal tracking-tight text-foreground">
                 {resolvedReportsCount}
-              </CardTitle>
+              </p>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground">
               Completed investigations
             </CardContent>
           </Card>
 
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center justify-between text-xs uppercase tracking-wider">
-                <span>Unread alerts</span>
-                <Bell className="size-4 text-primary" aria-hidden="true" />
+          <Card>
+            <CardHeader className="pb-1">
+              <CardDescription className="text-xs">
+                Unread alerts
               </CardDescription>
-              <CardTitle className="text-3xl font-semibold">
+              <p className="text-3xl font-normal tracking-tight text-foreground">
                 {unreadCount}
-              </CardTitle>
+              </p>
             </CardHeader>
-            <CardContent className="text-xs text-muted-foreground">
-              <Link href="/app/alerts" className="text-primary hover:underline">
-                View notification inbox
+            <CardContent className="text-xs">
+              <Link
+                href="/app/alerts"
+                className="text-primary transition-colors duration-150 hover:underline"
+              >
+                Open notification inbox
               </Link>
             </CardContent>
           </Card>
@@ -250,50 +222,39 @@ export function ReporterDashboard() {
 
       {/* Faculty-Only Department Aggregate Summary */}
       {isFaculty && facultySummary && (
-        <Card className="border-primary/35 bg-card/90">
-          <CardHeader className="border-b border-border/60 pb-4">
+        <Card>
+          <CardHeader className="border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Building2 className="size-4 text-primary" aria-hidden="true" />
-                Department Aggregate Summary
+              <CardTitle>
+                Department aggregate summary
                 {facultySummary.department_name
                   ? ` — ${facultySummary.department_name}`
                   : ""}
               </CardTitle>
-              <Badge
-                variant="outline"
-                className="border-border font-mono text-[10px] text-muted-foreground"
-              >
-                Aggregate Counts Only
-              </Badge>
+              <Badge variant="secondary">Aggregate counts only</Badge>
             </div>
             <CardDescription>
-              Anonymized departmental totals for your assigned academic
-              department (no incident details or reporter identities).
+              Anonymized departmental totals for your assigned academic department.
             </CardDescription>
           </CardHeader>
-          <CardContent className="grid gap-4 pt-4 sm:grid-cols-3">
-            <div className="rounded-lg border border-border/75 bg-muted/25 p-3">
-              <p className="font-mono text-[11px] uppercase text-muted-foreground">
-                Department Total
-              </p>
-              <p className="mt-1 text-2xl font-semibold">
+          <CardContent className="grid gap-4 sm:grid-cols-3">
+            <div className="rounded-md border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">Department total</p>
+              <p className="mt-1 text-2xl font-normal text-foreground">
                 {facultySummary.total_incidents}
               </p>
             </div>
-            <div className="rounded-lg border border-border/75 bg-muted/25 p-3">
-              <p className="font-mono text-[11px] uppercase text-muted-foreground">
-                Department Open
-              </p>
-              <p className="mt-1 text-2xl font-semibold text-warning">
+            <div className="rounded-md border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">Department open</p>
+              <p className="mt-1 text-2xl font-normal text-foreground">
                 {facultySummary.open_incidents}
               </p>
             </div>
-            <div className="rounded-lg border border-border/75 bg-muted/25 p-3">
-              <p className="font-mono text-[11px] uppercase text-muted-foreground">
-                Department Resolved
+            <div className="rounded-md border border-border bg-background p-3.5">
+              <p className="text-xs text-muted-foreground">
+                Department resolved
               </p>
-              <p className="mt-1 text-2xl font-semibold text-success">
+              <p className="mt-1 text-2xl font-normal text-foreground">
                 {facultySummary.resolved_incidents}
               </p>
             </div>
@@ -303,48 +264,58 @@ export function ReporterDashboard() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Recent Reports */}
-        <Card className="border-border/80 bg-card/90 lg:col-span-7">
-          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
+        <Card className="lg:col-span-7">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border">
             <div>
-              <CardTitle className="text-base">My Recent Reports</CardTitle>
+              <CardTitle>My recent reports</CardTitle>
               <CardDescription>
                 Latest incident submissions tied to your account
               </CardDescription>
             </div>
             <Link
               href="/app/reports"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              className="text-xs font-medium text-primary hover:underline"
             >
-              All reports
-              <ArrowRight className="size-3.5" />
+              View all
             </Link>
           </CardHeader>
-          <CardContent className="pt-4">
+          <CardContent>
             {loading ? (
               <TableRowsSkeleton rows={3} />
             ) : recentReports.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-                You have not submitted any incidents yet.
+              <div className="py-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  You have not submitted any incidents yet.
+                </p>
+                <Link
+                  href="/app/report"
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "mt-3",
+                  )}
+                >
+                  Submit your first report
+                </Link>
               </div>
             ) : (
-              <div className="flex flex-col gap-3">
+              <div className="divide-y divide-border">
                 {recentReports.map((item) => (
                   <Link
                     key={item.id}
                     href={`/app/reports/${item.id}`}
-                    className="flex flex-col justify-between gap-2 rounded-lg border border-border/75 bg-muted/25 p-3.5 transition-colors hover:border-primary/45 sm:flex-row sm:items-center"
+                    className="flex flex-col justify-between gap-2 py-3.5 transition-colors duration-150 hover:bg-background sm:flex-row sm:items-center sm:px-2"
                   >
                     <div className="min-w-0 space-y-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-semibold text-primary">
+                        <span className="font-mono text-xs font-medium text-primary">
                           {item.reference}
                         </span>
                         <TypeBadge type={item.type} />
                       </div>
-                      <p className="line-clamp-1 text-xs text-foreground">
+                      <p className="line-clamp-1 text-sm text-foreground">
                         {item.description}
                       </p>
-                      <p className="font-mono text-[10px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {formatPortalDateTime(item.created_at)}
                       </p>
                     </div>
@@ -360,28 +331,29 @@ export function ReporterDashboard() {
         </Card>
 
         {/* Recent Alerts */}
-        <Card className="border-border/80 bg-card/90 lg:col-span-5">
-          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
+        <Card className="lg:col-span-5">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border">
             <div>
-              <CardTitle className="text-base">Recent Alerts</CardTitle>
+              <CardTitle>Recent alerts</CardTitle>
               <CardDescription>
-                Notifications and campus security announcements
+                Notifications and campus announcements
               </CardDescription>
             </div>
             <Link
               href="/app/alerts"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              className="text-xs font-medium text-primary hover:underline"
             >
-              Inbox
-              <ArrowRight className="size-3.5" />
+              Open inbox
             </Link>
           </CardHeader>
-          <CardContent className="pt-4">
+          <CardContent>
             {loading ? (
               <TableRowsSkeleton rows={3} />
             ) : recentNotifications.length === 0 ? (
-              <div className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-6 text-center text-sm text-muted-foreground">
-                No notifications received yet.
+              <div className="py-8 text-center">
+                <p className="text-sm text-muted-foreground">
+                  No notifications received yet.
+                </p>
               </div>
             ) : (
               <div className="flex flex-col gap-2.5">
@@ -390,24 +362,22 @@ export function ReporterDashboard() {
                     key={notif.id}
                     href={notif.link || "/app/alerts"}
                     className={cn(
-                      "rounded-lg border p-3 transition-colors hover:border-primary/45",
+                      "rounded-md border p-3 transition-colors duration-150 hover:bg-background",
                       !notif.read_at
-                        ? "border-primary/35 bg-primary/5"
-                        : "border-border/70 bg-muted/20",
+                        ? "border-primary/40 bg-accent-subtle/45"
+                        : "border-border bg-surface",
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="truncate text-xs font-semibold text-foreground">
                         {notif.title}
                       </p>
-                      {!notif.read_at && (
-                        <span className="size-2 shrink-0 rounded-full bg-primary" />
-                      )}
+                      {!notif.read_at && <Badge variant="default">Unread</Badge>}
                     </div>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                       {notif.body}
                     </p>
-                    <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {formatPortalDateTime(notif.created_at)}
                     </p>
                   </Link>

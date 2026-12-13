@@ -3,19 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import {
-  AlertCircle,
-  ArrowLeft,
-  Bot,
-  CheckCircle2,
-  Clock,
-  Eye,
-  Lock,
-  MessageSquarePlus,
-  RefreshCw,
-  ShieldCheck,
-  UserCheck,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
@@ -24,6 +12,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
@@ -86,13 +75,11 @@ const OUTCOME_OPTIONS: SelectOption[] = [
   { value: "other", label: RESOLUTION_OUTCOME_LABELS.other },
 ];
 
-const TRANSITION_BUTTON_LABELS: Partial<
-  Record<IncidentStatus, string>
-> = {
-  under_review: "Move to Under Review",
-  investigating: "Move to Investigating",
-  resolved: "Resolve Incident",
-  closed: "Close Incident",
+const TRANSITION_BUTTON_LABELS: Partial<Record<IncidentStatus, string>> = {
+  under_review: "Move to under review",
+  investigating: "Move to investigating",
+  resolved: "Resolve incident",
+  closed: "Close incident",
 };
 
 function getEventDescription(ev: {
@@ -132,13 +119,11 @@ function AdminIncidentDetailContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  // Assignment form state
   const [selectedAssignee, setSelectedAssignee] = useState("unassigned");
   const [assigning, setAssigning] = useState(false);
   const [assignMessage, setAssignMessage] = useState<string | null>(null);
   const [assignError, setAssignError] = useState<string | null>(null);
 
-  // Severity override form state
   const [selectedSeverity, setSelectedSeverity] =
     useState<IncidentSeverity>("medium");
   const [severityReason, setSeverityReason] = useState("");
@@ -146,7 +131,6 @@ function AdminIncidentDetailContent() {
   const [severityMessage, setSeverityMessage] = useState<string | null>(null);
   const [severityError, setSeverityError] = useState<string | null>(null);
 
-  // Status transition & resolution state
   const [transitioning, setTransitioning] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -154,7 +138,6 @@ function AdminIncidentDetailContent() {
     useState<ResolutionOutcome>("resolved_with_action");
   const [resolutionSummary, setResolutionSummary] = useState("");
 
-  // Investigation note composer state
   const [noteBody, setNoteBody] = useState("");
   const [noteVisibility, setNoteVisibility] =
     useState<NoteVisibility>("internal");
@@ -238,9 +221,7 @@ function AdminIncidentDetailContent() {
       window.dispatchEvent(new Event("cybershield:notifications-updated"));
     } catch (err) {
       setAssignError(
-        err instanceof ApiError
-          ? err.message
-          : "Unable to update assignment.",
+        err instanceof ApiError ? err.message : "Unable to update assignment.",
       );
     } finally {
       setAssigning(false);
@@ -254,7 +235,9 @@ function AdminIncidentDetailContent() {
     setSeverityMessage(null);
 
     if (severityReason.trim().length < 3) {
-      setSeverityError("Provide a reason (at least 3 characters) to override severity.");
+      setSeverityError(
+        "Provide a reason (at least 3 characters) to override severity.",
+      );
       return;
     }
 
@@ -283,13 +266,11 @@ function AdminIncidentDetailContent() {
     setStatusError(null);
     setStatusMessage(null);
 
-    if (targetStatus === "resolved") {
-      if (resolutionSummary.trim().length < 5) {
-        setStatusError(
-          "Please enter a resolution summary (at least 5 characters) before resolving.",
-        );
-        return;
-      }
+    if (targetStatus === "resolved" && resolutionSummary.trim().length < 5) {
+      setStatusError(
+        "Enter a resolution summary (at least 5 characters) before resolving.",
+      );
+      return;
     }
 
     setTransitioning(true);
@@ -328,7 +309,7 @@ function AdminIncidentDetailContent() {
 
     const trimmed = noteBody.trim();
     if (!trimmed) {
-      setNoteError("Please enter note text before posting.");
+      setNoteError("Enter note text before posting.");
       return;
     }
 
@@ -338,7 +319,7 @@ function AdminIncidentDetailContent() {
       setNoteBody("");
       setNoteMessage(
         noteVisibility === "internal"
-          ? "Internal analyst note recorded."
+          ? "Internal note recorded."
           : "Reporter-visible note sent.",
       );
       await loadDetail();
@@ -365,7 +346,7 @@ function AdminIncidentDetailContent() {
       <PortalErrorState
         error={error ?? new ApiError(404, "Incident not found.")}
         backHref="/app/incidents"
-        backLabel="Back to Incident Queue"
+        backLabel="Back to incident queue"
         onRetry={() => void loadDetail()}
       />
     );
@@ -386,199 +367,160 @@ function AdminIncidentDetailContent() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Top Navigation & Refresh */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          href="/app/incidents"
-          className={buttonVariants({ variant: "outline", size: "sm" })}
-        >
-          <ArrowLeft className="size-3.5" />
-          Back to Incident Queue
-        </Link>
+      <PageHeader
+        title={`Incident ${incident.reference}`}
+        description={`Reported ${formatPortalDateTime(incident.created_at)} by ${incident.reporter_name} (${incident.department_name ?? "No department"})`}
+        actions={
+          <>
+            <Link
+              href="/app/incidents"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              Back to queue
+            </Link>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void loadDetail()}
+              disabled={refreshing}
+            >
+              <RefreshCw className="size-4" strokeWidth={1.5} />
+              Refresh
+            </Button>
+          </>
+        }
+      />
 
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void loadDetail()}
-          disabled={refreshing}
-        >
-          <RefreshCw
-            className={cn("size-3.5", refreshing && "animate-spin")}
-          />
-          Refresh Detail
-        </Button>
-      </div>
+      {/* Two-column Incident Workspace */}
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        {/* Main Column: Summary, Evidence, AI Analysis, Notes, Resolution */}
+        <div className="flex flex-col gap-6">
+          {/* Summary */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>Summary</CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  <TypeBadge type={incident.type} />
+                  <SeverityBadge severity={incident.severity} />
+                  <StatusBadge status={incident.status} />
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-5">
+              {/* Horizontal Status Stepper */}
+              <div>
+                <p className="mb-3 text-xs font-medium text-muted-foreground">
+                  Lifecycle progress
+                </p>
+                <ol className="flex flex-wrap items-center gap-y-3 sm:flex-nowrap">
+                  {INCIDENT_STATUS_ORDER.map((step, idx) => {
+                    const isDone = idx < currentStepIndex;
+                    const isCurrent = step === incident.status;
+                    return (
+                      <li
+                        key={step}
+                        className={cn(
+                          "flex items-center",
+                          idx < INCIDENT_STATUS_ORDER.length - 1 ? "flex-1" : "",
+                        )}
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={cn(
+                              "flex size-3.5 shrink-0 items-center justify-center rounded-full border",
+                              isDone
+                                ? "border-primary bg-primary"
+                                : isCurrent
+                                  ? "border-2 border-primary bg-surface ring-2 ring-primary/25"
+                                  : "border-border bg-surface",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span
+                            className={cn(
+                              "whitespace-nowrap text-xs",
+                              isCurrent
+                                ? "font-semibold text-primary"
+                                : isDone
+                                  ? "font-medium text-foreground"
+                                  : "text-muted-foreground",
+                            )}
+                          >
+                            {INCIDENT_STATUS_LABELS[step]}
+                          </span>
+                        </div>
+                        {idx < INCIDENT_STATUS_ORDER.length - 1 && (
+                          <div
+                            className="mx-3 hidden h-px flex-1 bg-border sm:block"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
 
-      {/* Incident Header Card */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/70 pb-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-mono text-lg font-semibold text-primary">
-                {incident.reference}
-              </span>
-              <TypeBadge type={incident.type} />
-              <SeverityBadge severity={incident.severity} />
-              <StatusBadge status={incident.status} />
-            </div>
-            <span className="font-mono text-xs text-muted-foreground">
-              Reported {formatPortalDateTime(incident.created_at)}
-            </span>
-          </div>
+              <dl className="grid gap-3 border-t border-border pt-4 text-xs sm:grid-cols-3">
+                <div>
+                  <dt className="text-muted-foreground">Reporter</dt>
+                  <dd className="mt-0.5 font-medium text-foreground">
+                    {incident.reporter_name}
+                  </dd>
+                  <dd className="font-mono text-muted-foreground">
+                    {incident.reporter_email}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Role and department</dt>
+                  <dd className="mt-0.5 capitalize text-foreground">
+                    {incident.reporter_role}
+                  </dd>
+                  <dd className="text-muted-foreground">
+                    {incident.department_name ?? "No department"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">Last updated</dt>
+                  <dd className="mt-0.5 text-foreground">
+                    {formatPortalDateTime(incident.updated_at)}
+                  </dd>
+                  <dd className="text-muted-foreground">
+                    Assignee: {incident.assignee_name ?? "Unassigned"}
+                  </dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
 
-          <div className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">
-            <div>
-              <span className="text-foreground/70">Reporter:</span>{" "}
-              <span className="font-medium text-foreground">
-                {incident.reporter_name}
-              </span>{" "}
-              <span className="font-mono">({incident.reporter_email})</span>
-            </div>
-            <div>
-              <span className="text-foreground/70">Role / Dept:</span>{" "}
-              <span className="capitalize text-foreground">
-                {incident.reporter_role}
-              </span>{" "}
-              ·{" "}
-              <span className="text-foreground">
-                {incident.department_name ?? "No department"}
-              </span>
-            </div>
-            <div>
-              <span className="text-foreground/70">Current Assignee:</span>{" "}
-              <span className="font-medium text-foreground">
-                {incident.assignee_name ?? "Unassigned"}
-              </span>
-            </div>
-          </div>
-        </CardHeader>
-
-        {/* Status Stepper + Transition Buttons */}
-        <CardContent className="flex flex-col gap-4 pt-5">
-          <div>
-            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Incident Lifecycle Workflow
-            </p>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {INCIDENT_STATUS_ORDER.map((step, idx) => {
-                const isCurrent = step === incident.status;
-                const isCompleted = idx < currentStepIndex;
-                return (
-                  <div
-                    key={step}
-                    className={cn(
-                      "rounded-lg border px-3 py-2 text-xs transition-colors",
-                      isCurrent
-                        ? "border-primary bg-primary/15 font-semibold text-primary"
-                        : isCompleted
-                          ? "border-success/40 bg-success/10 text-success"
-                          : "border-border/70 bg-muted/20 text-muted-foreground",
-                    )}
-                  >
-                    <span className="block font-mono text-[10px] opacity-75">
-                      Step {idx + 1}
-                    </span>
-                    {INCIDENT_STATUS_LABELS[step]}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/75 bg-muted/20 px-4 py-3">
-            <div className="text-xs text-muted-foreground">
-              {allowedNext.length === 0 ? (
-                <span>
-                  This incident is closed and locked against further status transitions.
-                </span>
-              ) : (
-                <span>
-                  Available workflow actions from{" "}
-                  <strong className="text-foreground">
-                    {INCIDENT_STATUS_LABELS[incident.status]}
-                  </strong>
-                  :
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {nonResolutionTransitions.map((nextStatus) => (
-                <Button
-                  key={nextStatus}
-                  type="button"
-                  size="sm"
-                  variant={nextStatus === "investigating" && incident.status === "resolved" ? "outline" : "default"}
-                  disabled={transitioning}
-                  onClick={() => void handleTransition(nextStatus)}
-                >
-                  {incident.status === "resolved" && nextStatus === "investigating"
-                    ? "Reopen Investigation"
-                    : TRANSITION_BUTTON_LABELS[nextStatus] ??
-                      `Move to ${INCIDENT_STATUS_LABELS[nextStatus]}`}
-                </Button>
-              ))}
-              {canResolveNow && (
-                <Badge
-                  variant="outline"
-                  className="border-success/40 bg-success/10 text-xs text-success"
-                >
-                  Use Resolution Panel below to resolve
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          {statusError && (
-            <div className="flex items-start gap-2 rounded-lg border border-danger/45 bg-danger/10 px-3.5 py-2.5 text-xs text-danger">
-              <AlertCircle className="mt-0.5 size-4 shrink-0" />
-              <span>{statusError}</span>
-            </div>
-          )}
-
-          {statusMessage && (
-            <div className="flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-3.5 py-2 text-xs text-success">
-              <CheckCircle2 className="size-4 shrink-0" />
-              <span>{statusMessage}</span>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Main Workspace Grid */}
-      <div className="grid gap-6 lg:grid-cols-12">
-        {/* Left Column: Evidence, Resolution, Notes, Timeline */}
-        <div className="flex flex-col gap-6 lg:col-span-8">
-          {/* Evidence & Attachments */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <CardTitle className="text-base">
-                Submitted Evidence &amp; Attachments
-              </CardTitle>
+          {/* Evidence */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Submitted evidence and attachments</CardTitle>
               <CardDescription>
                 Untrusted reporter input rendered strictly as plain text with safe URL copy and authenticated previews.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4 pt-4">
+            <CardContent className="flex flex-col gap-4">
               <div>
-                <p className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  Incident Description
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                  Incident description
                 </p>
-                <div className="whitespace-pre-wrap break-words rounded-lg border border-border/75 bg-muted/25 p-3.5 text-sm leading-relaxed text-foreground">
+                <div className="whitespace-pre-wrap break-words rounded-md border border-border bg-background p-3.5 text-sm leading-relaxed text-foreground">
                   {incident.description}
                 </div>
               </div>
 
               <div>
-                <p className="mb-1.5 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                   Suspicious URL
                 </p>
                 <SafeUrlDisplay url={incident.suspicious_url} />
               </div>
 
               <div>
-                <p className="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">
                   Screenshots ({incident.attachments.length})
                 </p>
                 <AttachmentGallery
@@ -589,35 +531,172 @@ function AdminIncidentDetailContent() {
             </CardContent>
           </Card>
 
-          {/* Resolution Panel */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
+          {/* AI Analysis Placeholder */}
+          <Card>
+            <CardHeader className="border-b border-border">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="size-4 text-success" />
-                  <CardTitle className="text-base">Resolution Panel</CardTitle>
+                <CardTitle>AI analysis</CardTitle>
+                <Badge variant="secondary">Phase P3</Badge>
+              </div>
+              <CardDescription>AI analysis arrives in P3</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <p className="rounded-md border border-border bg-background p-3.5 text-sm text-muted-foreground">
+                AI analysis arrives in P3. Automated risk classification, natural-language summaries, and related-incident links are deferred to P3 rather than showing mock scores on real incidents.
+              </p>
+            </CardContent>
+          </Card>
+
+          {/* Investigation Notes Thread */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>
+                Investigation notes ({incident.notes.length})
+              </CardTitle>
+              <CardDescription>
+                Toggle note visibility carefully. Internal notes are never shown to reporters.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              {incident.notes.length === 0 ? (
+                <p className="py-4 text-center text-sm text-muted-foreground">
+                  No investigation notes recorded yet.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3">
+                  {incident.notes.map((note) => {
+                    const isInternal = note.visibility === "internal";
+                    return (
+                      <div
+                        key={note.id}
+                        className={cn(
+                          "rounded-md border p-3.5 text-sm",
+                          isInternal
+                            ? "border-warning/35 bg-warning-subtle/50"
+                            : "border-border bg-background",
+                        )}
+                      >
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge
+                              variant={isInternal ? "warning" : "default"}
+                            >
+                              {isInternal
+                                ? "Internal only"
+                                : "Visible to reporter"}
+                            </Badge>
+                            <span className="text-xs font-medium text-foreground">
+                              {note.author_name}
+                            </span>
+                            <span className="font-mono text-xs text-muted-foreground">
+                              ({note.author_email})
+                            </span>
+                          </div>
+                          <span className="text-xs text-muted-foreground">
+                            {formatPortalDateTime(note.created_at)}
+                          </span>
+                        </div>
+                        <p className="whitespace-pre-wrap break-words text-sm text-foreground">
+                          {note.body}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
+              )}
+
+              {/* Add Note Form */}
+              <form
+                onSubmit={handleNoteSubmit}
+                className="flex flex-col gap-3 border-t border-border pt-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Label htmlFor="admin-note-body">Add investigation note</Label>
+                  <div className="flex items-center gap-1 rounded-md border border-border bg-background p-1">
+                    <button
+                      type="button"
+                      onClick={() => setNoteVisibility("internal")}
+                      className={cn(
+                        "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors duration-150",
+                        noteVisibility === "internal"
+                          ? "bg-warning-subtle text-warning"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Internal only
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoteVisibility("reporter_visible")}
+                      className={cn(
+                        "rounded-sm px-2.5 py-1 text-xs font-medium transition-colors duration-150",
+                        noteVisibility === "reporter_visible"
+                          ? "bg-accent-subtle text-primary"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      Visible to reporter
+                    </button>
+                  </div>
+                </div>
+
+                <textarea
+                  id="admin-note-body"
+                  rows={3}
+                  maxLength={5000}
+                  placeholder={
+                    noteVisibility === "internal"
+                      ? "Write an internal security note (hidden from reporter)..."
+                      : "Write an update that will be shown to the reporter..."
+                  }
+                  value={noteBody}
+                  onChange={(e) => setNoteBody(e.target.value)}
+                  className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/35"
+                />
+
+                {noteError && (
+                  <p className="text-xs text-danger">{noteError}</p>
+                )}
+                {noteMessage && (
+                  <p className="text-xs text-success">{noteMessage}</p>
+                )}
+
+                <div className="flex justify-end">
+                  <Button type="submit" disabled={submittingNote}>
+                    {submittingNote
+                      ? "Saving..."
+                      : noteVisibility === "internal"
+                        ? "Post internal note"
+                        : "Send reporter-visible note"}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+
+          {/* Resolution */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>Resolution</CardTitle>
                 {incident.resolved_at && (
-                  <span className="font-mono text-[11px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     Resolved {formatPortalDateTime(incident.resolved_at)}
                   </span>
                 )}
               </div>
               <CardDescription>
-                Resolving requires a classification outcome and investigation summary visible to the reporter.
+                Resolving requires an outcome classification and investigation summary visible to the reporter.
               </CardDescription>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent>
               {incident.status === "resolved" || incident.status === "closed" ? (
-                <div className="flex flex-col gap-3 rounded-lg border border-success/35 bg-success/5 p-4 text-sm">
+                <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-4 text-sm">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Outcome:
                     </span>
-                    <Badge
-                      variant="outline"
-                      className="border-success/40 bg-success/15 text-success"
-                    >
+                    <Badge variant="success">
                       {incident.resolution_outcome
                         ? RESOLUTION_OUTCOME_LABELS[incident.resolution_outcome]
                         : "Recorded"}
@@ -636,7 +715,7 @@ function AdminIncidentDetailContent() {
                   className="flex flex-col gap-4"
                 >
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="resolution-outcome">Resolution Outcome</Label>
+                    <Label htmlFor="resolution-outcome">Resolution outcome</Label>
                     <ControlledSelect
                       id="resolution-outcome"
                       placeholder="Select outcome"
@@ -652,7 +731,7 @@ function AdminIncidentDetailContent() {
 
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="resolution-summary">
-                      Resolution Summary (Reporter Visible)
+                      Resolution summary (visible to reporter)
                     </Label>
                     <textarea
                       id="resolution-summary"
@@ -661,223 +740,103 @@ function AdminIncidentDetailContent() {
                       placeholder="Summarize findings, remediation taken, and guidance for the reporter..."
                       value={resolutionSummary}
                       onChange={(e) => setResolutionSummary(e.target.value)}
-                      className="w-full rounded-lg border border-input bg-input/25 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
+                      className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/35"
                     />
                   </div>
 
-                  <Button type="submit" disabled={transitioning}>
-                    {transitioning ? "Resolving..." : "Resolve Incident"}
-                  </Button>
+                  <div className="flex justify-end">
+                    <Button type="submit" disabled={transitioning}>
+                      {transitioning ? "Resolving..." : "Resolve incident"}
+                    </Button>
+                  </div>
                 </form>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  Advance the incident status to{" "}
-                  <strong className="text-foreground">Investigating</strong> to
-                  record a resolution outcome and summary.
+                <p className="text-sm text-muted-foreground">
+                  Move the incident status to Investigating before recording a
+                  final resolution.
                 </p>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Investigation Notes Thread */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <div className="flex items-center gap-2">
-                <MessageSquarePlus className="size-4 text-primary" />
-                <CardTitle className="text-base">
-                  Investigation Notes ({incident.notes.length})
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Toggle note visibility carefully. Internal notes are amber-highlighted and never exposed to reporters.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="flex flex-col gap-4 pt-4">
-              {incident.notes.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border/75 py-6 text-center text-xs text-muted-foreground">
-                  No investigation notes recorded yet.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-3">
-                  {incident.notes.map((note) => {
-                    const isInternal = note.visibility === "internal";
-                    return (
-                      <div
-                        key={note.id}
-                        className={cn(
-                          "rounded-lg border p-3.5 text-sm",
-                          isInternal
-                            ? "border-warning/45 bg-warning/10"
-                            : "border-primary/35 bg-primary/5",
-                        )}
-                      >
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            {isInternal ? (
-                              <Badge
-                                variant="outline"
-                                className="border-warning/50 bg-warning/15 text-[11px] text-warning"
-                              >
-                                <Lock className="mr-1 size-3" />
-                                Internal Only
-                              </Badge>
-                            ) : (
-                              <Badge
-                                variant="outline"
-                                className="border-primary/45 bg-primary/15 text-[11px] text-primary"
-                              >
-                                <Eye className="mr-1 size-3" />
-                                Reporter Visible
-                              </Badge>
-                            )}
-                            <span className="text-xs font-medium text-foreground">
-                              {note.author_name}
-                            </span>
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              ({note.author_email})
-                            </span>
-                          </div>
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {formatPortalDateTime(note.created_at)}
-                          </span>
-                        </div>
-                        <p className="whitespace-pre-wrap break-words text-sm text-foreground">
-                          {note.body}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Add Note Form */}
-              <form
-                onSubmit={handleNoteSubmit}
-                className="flex flex-col gap-3 border-t border-border/70 pt-4"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Label htmlFor="admin-note-body">Add Investigation Note</Label>
-                  <div className="flex items-center gap-1.5 rounded-lg border border-border/80 bg-muted/30 p-1">
-                    <button
-                      type="button"
-                      onClick={() => setNoteVisibility("internal")}
-                      className={cn(
-                        "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                        noteVisibility === "internal"
-                          ? "bg-warning/20 text-warning"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Lock className="size-3" />
-                      Internal Only
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setNoteVisibility("reporter_visible")}
-                      className={cn(
-                        "flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
-                        noteVisibility === "reporter_visible"
-                          ? "bg-primary/20 text-primary"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Eye className="size-3" />
-                      Visible to Reporter
-                    </button>
-                  </div>
-                </div>
-
-                <textarea
-                  id="admin-note-body"
-                  rows={3}
-                  maxLength={5000}
-                  placeholder={
-                    noteVisibility === "internal"
-                      ? "Write an internal SOC note (hidden from student/faculty reporter)..."
-                      : "Write an update that will be shown to the reporter..."
-                  }
-                  value={noteBody}
-                  onChange={(e) => setNoteBody(e.target.value)}
-                  className="w-full rounded-lg border border-input bg-input/25 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/30"
-                />
-
-                {noteError && (
-                  <p className="text-xs text-danger">{noteError}</p>
-                )}
-                {noteMessage && (
-                  <p className="text-xs text-success">{noteMessage}</p>
-                )}
-
-                <div className="flex justify-end">
-                  <Button type="submit" disabled={submittingNote}>
-                    {submittingNote
-                      ? "Saving Note..."
-                      : noteVisibility === "internal"
-                        ? "Post Internal Note"
-                        : "Send Reporter-Visible Note"}
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
-          {/* Event Timeline */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <div className="flex items-center gap-2">
-                <Clock className="size-4 text-primary" />
-                <CardTitle className="text-base">
-                  Incident Event Timeline ({incident.events.length})
-                </CardTitle>
-              </div>
-              <CardDescription>
-                Chronological lifecycle changes recorded for this incident
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {incident.events.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No timeline events recorded.
-                </p>
-              ) : (
-                <ol className="flex flex-col gap-3 border-l border-border/80 pl-4">
-                  {incident.events.map((ev) => (
-                    <li key={ev.id} className="relative text-xs">
-                      <span className="absolute -left-[21px] top-1 size-2.5 rounded-full border border-primary bg-background" />
-                      <p className="font-medium text-foreground">
-                        {getEventDescription(ev)}
-                      </p>
-                      <p className="mt-0.5 text-muted-foreground">
-                        {ev.actor_name ? `by ${ev.actor_name} · ` : ""}
-                        <span className="font-mono">
-                          {formatPortalDateTime(ev.created_at)}
-                        </span>
-                      </p>
-                    </li>
-                  ))}
-                </ol>
               )}
             </CardContent>
           </Card>
         </div>
 
-        {/* Right Sidebar: Assignment, Severity Override, AI Placeholder */}
-        <div className="flex flex-col gap-6 lg:col-span-4">
-          {/* Assignee Selector */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <div className="flex items-center gap-2">
-                <UserCheck className="size-4 text-primary" />
-                <CardTitle className="text-base">Assignment</CardTitle>
+        {/* Right Column (320px): Status, Assignee, Severity, Timeline */}
+        <div className="flex flex-col gap-6">
+          {/* Status Actions */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>Status</CardTitle>
+                <StatusBadge status={incident.status} />
               </div>
               <CardDescription>
-                Assign to an active administrator in your institution.
+                Allowed lifecycle transitions from the current state.
               </CardDescription>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent className="flex flex-col gap-3">
+              {allowedNext.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  This incident is closed and locked against further status transitions.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {nonResolutionTransitions.map((nextStatus) => (
+                    <Button
+                      key={nextStatus}
+                      type="button"
+                      variant={
+                        incident.status === "resolved" &&
+                        nextStatus === "investigating"
+                          ? "outline"
+                          : "default"
+                      }
+                      disabled={transitioning}
+                      onClick={() => void handleTransition(nextStatus)}
+                      className="w-full justify-center"
+                    >
+                      {incident.status === "resolved" &&
+                      nextStatus === "investigating"
+                        ? "Reopen investigation"
+                        : TRANSITION_BUTTON_LABELS[nextStatus] ??
+                          `Move to ${INCIDENT_STATUS_LABELS[nextStatus]}`}
+                    </Button>
+                  ))}
+                  {canResolveNow && (
+                    <p className="text-xs text-muted-foreground">
+                      Complete the Resolution section in the main column to mark this incident resolved.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {statusError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-danger/30 bg-danger-subtle p-2.5 text-xs text-danger"
+                >
+                  {statusError}
+                </div>
+              )}
+              {statusMessage && (
+                <div className="rounded-md border border-success/30 bg-success-subtle p-2.5 text-xs text-success">
+                  {statusMessage}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Assignee */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Assignee</CardTitle>
+              <CardDescription>
+                Active administrators within your institution.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
               <form onSubmit={handleAssignSubmit} className="flex flex-col gap-3">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="incident-assignee">Assigned Admin</Label>
+                  <Label htmlFor="incident-assignee">Assigned admin</Label>
                   <ControlledSelect
                     id="incident-assignee"
                     placeholder="Select assignee"
@@ -896,33 +855,36 @@ function AdminIncidentDetailContent() {
 
                 <Button
                   type="submit"
-                  variant="secondary"
+                  variant="outline"
                   disabled={
                     assigning ||
                     selectedAssignee === (incident.assignee_id ?? "unassigned")
                   }
                 >
-                  {assigning ? "Saving..." : "Update Assignment"}
+                  {assigning ? "Saving..." : "Update assignment"}
                 </Button>
               </form>
             </CardContent>
           </Card>
 
-          {/* Severity Override */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <CardTitle className="text-base">Severity Override</CardTitle>
+          {/* Severity */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>Severity</CardTitle>
+                <SeverityBadge severity={incident.severity} />
+              </div>
               <CardDescription>
-                Adjust initial rule-based severity with an auditable justification.
+                Override severity with an auditable justification.
               </CardDescription>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent>
               <form
                 onSubmit={handleSeveritySubmit}
                 className="flex flex-col gap-3"
               >
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="override-severity">Severity Level</Label>
+                  <Label htmlFor="override-severity">Severity level</Label>
                   <ControlledSelect
                     id="override-severity"
                     placeholder="Select severity"
@@ -937,11 +899,11 @@ function AdminIncidentDetailContent() {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="severity-reason">Override Reason</Label>
+                  <Label htmlFor="severity-reason">Override reason</Label>
                   <Input
                     id="severity-reason"
                     maxLength={1000}
-                    placeholder="Explain why severity is being updated..."
+                    placeholder="Reason for severity adjustment..."
                     value={severityReason}
                     onChange={(e) => setSeverityReason(e.target.value)}
                   />
@@ -961,35 +923,41 @@ function AdminIncidentDetailContent() {
                     updatingSeverity || selectedSeverity === incident.severity
                   }
                 >
-                  {updatingSeverity ? "Updating..." : "Override Severity"}
+                  {updatingSeverity ? "Updating..." : "Override severity"}
                 </Button>
               </form>
             </CardContent>
           </Card>
 
-          {/* Labeled AI Analysis Placeholder */}
-          <Card className="border-primary/30 bg-card/90">
-            <CardHeader className="border-b border-border/70 pb-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Bot className="size-4 text-primary" />
-                  <CardTitle className="text-base">AI Analysis</CardTitle>
-                </div>
-                <Badge
-                  variant="outline"
-                  className="border-primary/40 bg-primary/10 font-mono text-[11px] text-primary"
-                >
-                  Phase P3
-                </Badge>
-              </div>
+          {/* Timeline */}
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Timeline ({incident.events.length})</CardTitle>
               <CardDescription>
-                AI analysis arrives in P3
+                Chronological events recorded for this incident
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-2.5 pt-4 text-xs text-muted-foreground">
-              <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-3 leading-relaxed">
-                AI analysis arrives in P3. Automated ML threat classification, LLM investigation summaries, and related-incident graph links are intentionally withheld in P2 rather than displaying synthetic scores on real records.
-              </p>
+            <CardContent>
+              {incident.events.length === 0 ? (
+                <p className="text-xs text-muted-foreground">
+                  No timeline events recorded.
+                </p>
+              ) : (
+                <ol className="flex flex-col gap-3 border-l border-border pl-4">
+                  {incident.events.map((ev) => (
+                    <li key={ev.id} className="relative text-xs">
+                      <span className="absolute -left-[21px] top-1 size-2 rounded-full border border-primary bg-surface" />
+                      <p className="font-medium text-foreground">
+                        {getEventDescription(ev)}
+                      </p>
+                      <p className="mt-0.5 text-muted-foreground">
+                        {ev.actor_name ? `${ev.actor_name} · ` : ""}
+                        {formatPortalDateTime(ev.created_at)}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </CardContent>
           </Card>
         </div>

@@ -2,10 +2,10 @@
 
 import { Suspense, useEffect, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, ShieldCheck } from "lucide-react";
 
 import { AppShell } from "@/components/app/app-shell";
 import { useAuth } from "@/lib/auth";
+import { BRAND_NAME } from "@/lib/brand";
 
 /**
  * Route protection guard for /app/*.
@@ -24,28 +24,30 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-center">
-        <span className="flex size-11 items-center justify-center rounded-xl border border-primary/35 bg-primary/10 text-primary">
-          <ShieldCheck className="size-6" aria-hidden="true" />
-        </span>
-        <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-          <Loader2 className="size-4 animate-spin text-primary" />
-          Restoring verified institutional session...
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center">
+        <div className="w-full max-w-sm rounded-lg border border-border bg-surface p-6">
+          <p className="font-serif text-lg font-semibold text-foreground">
+            {BRAND_NAME}
+          </p>
+          <p className="mt-2 text-sm text-foreground">
+            Restoring institutional session...
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Validating session cookie and loading profile permissions.
+          </p>
         </div>
-        <p className="text-xs text-muted-foreground">
-          Validating session cookie and loading RBAC profile.
-        </p>
       </div>
     );
   }
 
   if (!user) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-2 bg-background px-4 text-center">
-        <Loader2 className="size-5 animate-spin text-primary" />
-        <p className="text-sm text-muted-foreground">
-          Session required. Redirecting to login...
-        </p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center">
+        <div className="w-full max-w-sm rounded-lg border border-border bg-surface p-6">
+          <p className="text-sm text-muted-foreground">
+            Session required. Redirecting to sign in...
+          </p>
+        </div>
       </div>
     );
   }

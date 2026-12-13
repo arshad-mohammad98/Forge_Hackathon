@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShieldCheck } from "lucide-react";
 import { cn } from "cn";
 
 import { buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
+import { BRAND_NAME } from "@/lib/brand";
 
 export function SiteNavbar() {
   const pathname = usePathname();
@@ -14,57 +14,50 @@ export function SiteNavbar() {
   const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border/80 bg-background/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-2 px-4 sm:gap-4 sm:px-6">
-        <Link
-          href="/"
-          className="flex min-w-0 items-center gap-2 font-semibold tracking-tight text-foreground transition-opacity hover:opacity-90 sm:gap-2.5"
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary shadow-sm sm:size-9">
-            <ShieldCheck className="size-4 sm:size-5" aria-hidden="true" />
-          </span>
-          <span className="truncate text-sm sm:text-lg">CyberShield Campus</span>
-        </Link>
-
-        <nav
-          aria-label="Primary"
-          className="hidden items-center gap-6 text-sm text-muted-foreground md:flex"
-        >
+    <header className="w-full border-b border-border bg-surface">
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex items-center gap-8">
           <Link
-            href="/#how-it-works"
-            className="transition-colors hover:text-foreground"
+            href="/"
+            className="font-serif text-xl font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary"
           >
-            How It Works
+            {BRAND_NAME}
           </Link>
-          <Link
-            href="/#features"
-            className="transition-colors hover:text-foreground"
-          >
-            Capabilities
-          </Link>
-        </nav>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+          <nav
+            aria-label="Primary"
+            className="hidden items-center gap-6 text-sm text-muted-foreground md:flex"
+          >
+            <Link
+              href="/#how-it-works"
+              className="transition-colors duration-150 hover:text-foreground"
+            >
+              How it works
+            </Link>
+            <Link
+              href="/#whats-included"
+              className="transition-colors duration-150 hover:text-foreground"
+            >
+              What&apos;s included
+            </Link>
+          </nav>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2.5">
           {user ? (
             <>
               <Link
                 href={portalHref}
-                className={cn(
-                  buttonVariants({ variant: "default", size: "default" }),
-                  "px-2.5 font-semibold sm:px-3.5",
-                )}
+                className={buttonVariants({ variant: "default" })}
               >
-                Open Portal
+                Open portal
               </Link>
               <button
                 type="button"
                 onClick={() => void logout()}
-                className={cn(
-                  buttonVariants({ variant: "outline", size: "default" }),
-                  "px-2.5 sm:px-3.5",
-                )}
+                className={buttonVariants({ variant: "outline" })}
               >
-                Sign Out
+                Sign out
               </button>
             </>
           ) : (
@@ -72,24 +65,20 @@ export function SiteNavbar() {
               <Link
                 href="/login"
                 className={cn(
-                  buttonVariants({
-                    variant: pathname === "/login" ? "secondary" : "outline",
-                    size: "default",
-                  }),
-                  "px-2.5 sm:px-3.5",
+                  buttonVariants({ variant: "ghost" }),
+                  pathname === "/login" && "bg-neutral-subtle text-foreground",
                 )}
               >
-                Login
+                Sign in
               </Link>
               <Link
                 href="/register"
                 className={cn(
-                  buttonVariants({ variant: "default", size: "default" }),
-                  "px-2.5 font-semibold sm:px-3.5",
-                  pathname === "/register" && "ring-2 ring-ring/60",
+                  buttonVariants({ variant: "default" }),
+                  pathname === "/register" && "ring-2 ring-ring ring-offset-1",
                 )}
               >
-                Register
+                Create account
               </Link>
             </>
           )}

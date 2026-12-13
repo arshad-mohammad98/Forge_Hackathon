@@ -3,17 +3,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
-  Lock,
-  Mail,
-  ShieldCheck,
-} from "lucide-react";
 
 import { SiteShell } from "@/components/layout/site-shell";
-import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -27,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiFetch } from "@/lib/api";
 import { type UserRole, useAuth } from "@/lib/auth";
+import { BRAND_NAME } from "@/lib/brand";
 import { isValidEmail } from "@/lib/validation";
 
 interface LoginErrors {
@@ -102,7 +94,7 @@ function classifyLoginError(err: unknown): LoginBanner {
       tone: "danger",
       title: "Account suspended or inactive",
       message:
-        "This account cannot sign in at this time. Contact your institution's cybersecurity administrator for assistance.",
+        "This account cannot sign in at this time. Contact your institution administrator for assistance.",
     };
   }
 
@@ -210,100 +202,78 @@ export default function LoginPage() {
   };
 
   const bannerClasses: Record<BannerTone, string> = {
-    danger: "border-danger/45 bg-danger/10 text-danger",
-    warning: "border-warning/45 bg-warning/10 text-warning",
-    info: "border-primary/40 bg-primary/10 text-primary",
-    success: "border-success/45 bg-success/10 text-success",
+    danger: "border-danger/30 bg-danger-subtle text-danger",
+    warning: "border-warning/30 bg-warning-subtle text-warning",
+    info: "border-border bg-neutral-subtle text-foreground",
+    success: "border-success/30 bg-success-subtle text-success",
   };
 
   return (
     <SiteShell>
-      <section className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12 sm:px-6 sm:py-16">
-        <div className="mb-6 flex flex-col items-center text-center">
-          <Badge
-            variant="outline"
-            className="mb-3 gap-1.5 border-primary/35 bg-primary/10 font-mono text-[11px] text-primary"
+      <section className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center px-4 py-12 sm:py-16">
+        <div className="mb-6 text-center">
+          <Link
+            href="/"
+            className="font-serif text-xl font-semibold tracking-tight text-foreground"
           >
-            <ShieldCheck className="size-3.5" aria-hidden="true" />
-            Verified Institutional Access
-          </Badge>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
-            Sign in to CyberShield Campus
-          </h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">
-            Access your institution&apos;s security reporting and operations portal.
-          </p>
+            {BRAND_NAME}
+          </Link>
         </div>
 
         {!authLoading && user && (
-          <Card className="mb-5 border-primary/35 bg-primary/5">
-            <CardContent className="flex flex-col gap-3 pt-5 text-sm">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium text-foreground">
-                    Signed in as {user.full_name}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    {user.email} · role:{" "}
-                    <span className="font-mono text-primary">{user.role}</span>
-                  </p>
-                </div>
-                <Link
-                  href={getPostLoginPath(user.role)}
-                  className={buttonVariants({ size: "sm" })}
-                >
-                  Open Portal
-                </Link>
+          <Card className="mb-5">
+            <CardContent className="flex flex-col gap-3 text-sm">
+              <div>
+                <p className="font-medium text-foreground">
+                  Signed in as {user.full_name}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {user.email} · {user.role}
+                </p>
               </div>
+              <Link
+                href={getPostLoginPath(user.role)}
+                className={buttonVariants({ variant: "default" })}
+              >
+                Continue to portal
+              </Link>
             </CardContent>
           </Card>
         )}
 
-        <Card className="border-border/80 bg-card/90 shadow-lg shadow-black/20">
-          <CardHeader className="border-b border-border/60">
-            <CardTitle className="flex items-center gap-2 text-lg">
-              <Lock className="size-4 text-primary" aria-hidden="true" />
-              Account Login
-            </CardTitle>
+        <Card>
+          <CardHeader className="border-b border-border">
+            <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
+              Sign in
+            </h1>
+            <CardTitle className="sr-only">Sign in</CardTitle>
             <CardDescription>
-              Use your verified institutional email and password.
+              Use your institutional email and password to open the portal.
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="pt-5">
+          <CardContent className="flex flex-col gap-4">
             {banner && (
               <div
                 role="alert"
-                className={`mb-5 flex flex-col gap-2 rounded-lg border p-3.5 text-sm ${bannerClasses[banner.tone]}`}
+                className={`flex flex-col gap-2.5 rounded-md border p-3 text-sm ${bannerClasses[banner.tone]}`}
               >
-                <div className="flex items-start gap-2.5">
-                  <AlertCircle
-                    className="mt-0.5 size-4 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <p className="font-semibold">{banner.title}</p>
-                    <p className="mt-0.5 text-xs text-foreground/90">
-                      {banner.message}
-                    </p>
-                  </div>
+                <div>
+                  <p className="font-medium">{banner.title}</p>
+                  <p className="mt-0.5 text-xs text-foreground">
+                    {banner.message}
+                  </p>
                 </div>
 
                 {banner.canResendVerification && (
-                  <div className="pl-6">
+                  <div>
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       disabled={resending}
                       onClick={handleResendVerification}
-                      className="h-8 gap-1.5 border-warning/50 bg-background/60 text-xs text-foreground hover:bg-background"
                     >
-                      {resending ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Mail className="size-3.5 text-warning" />
-                      )}
                       {resending
                         ? "Sending verification email..."
                         : "Resend verification email"}
@@ -312,17 +282,18 @@ export default function LoginPage() {
                 )}
 
                 {resendMessage && (
-                  <p className="flex items-start gap-1.5 pl-6 text-xs text-foreground">
-                    <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-                    <span>{resendMessage}</span>
-                  </p>
+                  <p className="text-xs text-foreground">{resendMessage}</p>
                 )}
               </div>
             )}
 
-            <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+            <form
+              onSubmit={handleSubmit}
+              noValidate
+              className="flex flex-col gap-4"
+            >
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="login-email">Institutional Email</Label>
+                <Label htmlFor="login-email">Institutional email</Label>
                 <Input
                   id="login-email"
                   type="email"
@@ -348,7 +319,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setForgotNotice((prev) => !prev)}
-                    className="text-xs text-primary transition-colors hover:underline"
+                    className="text-xs text-primary transition-colors duration-150 hover:underline"
                   >
                     Forgot password?
                   </button>
@@ -375,40 +346,27 @@ export default function LoginPage() {
               {forgotNotice && (
                 <div
                   role="note"
-                  className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+                  className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground"
                 >
-                  Self-service password reset links are not yet enabled in P1.
-                  Contact your campus security administrator if you are locked
-                  out, or change your password from your Profile page once
-                  signed in.
+                  Self-service password reset links are not enabled yet. Contact
+                  your institution administrator if you are locked out, or update
+                  your password from Profile once signed in.
                 </div>
               )}
 
-              <Button
-                type="submit"
-                size="lg"
-                disabled={submitting}
-                className="mt-1 w-full font-semibold"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 className="mr-2 size-4 animate-spin" />
-                    Signing in...
-                  </>
-                ) : (
-                  "Sign In"
-                )}
+              <Button type="submit" disabled={submitting} className="w-full">
+                {submitting ? "Signing in..." : "Sign In"}
               </Button>
             </form>
           </CardContent>
 
-          <CardFooter className="justify-center border-t border-border/60 text-xs text-muted-foreground">
-            Need an institutional account?{" "}
+          <CardFooter className="justify-center text-xs text-muted-foreground">
+            Need an account?
             <Link
               href="/register"
               className="ml-1 font-medium text-primary hover:underline"
             >
-              Register by role
+              Create account
             </Link>
           </CardFooter>
         </Card>

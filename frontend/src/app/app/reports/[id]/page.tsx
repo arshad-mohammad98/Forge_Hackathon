@@ -3,14 +3,6 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import {
-  AlertCircle,
-  ArrowLeft,
-  Clock,
-  Lock,
-  MessageSquarePlus,
-  ShieldCheck,
-} from "lucide-react";
 import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
@@ -19,6 +11,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
   PortalErrorState,
@@ -138,103 +131,110 @@ function ReporterIncidentDetailContent() {
   const isClosed = incident.status === "closed";
 
   return (
-    <div className="mx-auto flex max-w-5xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          href="/app/reports"
-          className={cn(
-            buttonVariants({ variant: "outline", size: "sm" }),
-            "gap-1.5",
-          )}
-        >
-          <ArrowLeft className="size-3.5" aria-hidden="true" />
-          Back to My Reports
-        </Link>
-        <Badge
-          variant="outline"
-          className="border-primary/35 bg-primary/10 font-mono text-xs text-primary"
-        >
-          {incident.reference}
-        </Badge>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title={`Incident ${incident.reference}`}
+        description={`Submitted ${formatPortalDateTime(incident.created_at)}${incident.assignee_name ? ` · Assigned analyst: ${incident.assignee_name}` : " · Awaiting analyst assignment"}`}
+        actions={
+          <Link
+            href="/app/reports"
+            className={buttonVariants({ variant: "outline" })}
+          >
+            Back to my reports
+          </Link>
+        }
+      />
 
-      {/* Header + Status Stepper */}
-      <Card className="border-border/80 bg-card/90">
-        <CardHeader className="border-b border-border/60">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <TypeBadge type={incident.type} />
-                <SeverityBadge severity={incident.severity} />
-                <StatusBadge status={incident.status} />
-              </div>
-              <CardTitle className="mt-2 text-xl">
-                Incident {incident.reference}
-              </CardTitle>
-              <CardDescription className="mt-1">
-                Submitted {formatPortalDateTime(incident.created_at)}
-                {incident.assignee_name
-                  ? ` · Assigned analyst: ${incident.assignee_name}`
-                  : " · Awaiting analyst assignment"}
-              </CardDescription>
-            </div>
+      {/* Summary & Horizontal Status Stepper */}
+      <Card>
+        <CardHeader className="border-b border-border">
+          <div className="flex flex-wrap items-center gap-2">
+            <TypeBadge type={incident.type} />
+            <SeverityBadge severity={incident.severity} />
+            <StatusBadge status={incident.status} />
           </div>
         </CardHeader>
 
-        <CardContent className="pt-5">
-          <p className="mb-3 font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
-            Investigation Progress
+        <CardContent>
+          <p className="mb-3 text-xs font-medium text-muted-foreground">
+            Investigation progress
           </p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <ol className="flex flex-wrap items-center gap-y-3 sm:flex-nowrap">
             {INCIDENT_STATUS_ORDER.map((step, idx) => {
-              const reached = idx <= currentStepIdx;
+              const isDone = idx < currentStepIdx;
               const isCurrent = step === incident.status;
               return (
-                <div
+                <li
                   key={step}
                   className={cn(
-                    "rounded-lg border px-3 py-2 text-center font-mono text-xs transition-colors",
-                    isCurrent
-                      ? "border-primary bg-primary/15 font-semibold text-primary"
-                      : reached
-                        ? "border-success/40 bg-success/10 text-success"
-                        : "border-border/70 bg-muted/20 text-muted-foreground",
+                    "flex items-center",
+                    idx < INCIDENT_STATUS_ORDER.length - 1 ? "flex-1" : "",
                   )}
                 >
-                  {INCIDENT_STATUS_LABELS[step]}
-                </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "flex size-3.5 shrink-0 items-center justify-center rounded-full border",
+                        isDone
+                          ? "border-primary bg-primary"
+                          : isCurrent
+                            ? "border-2 border-primary bg-surface ring-2 ring-primary/25"
+                            : "border-border bg-surface",
+                      )}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={cn(
+                        "whitespace-nowrap text-xs",
+                        isCurrent
+                          ? "font-semibold text-primary"
+                          : isDone
+                            ? "font-medium text-foreground"
+                            : "text-muted-foreground",
+                      )}
+                    >
+                      {INCIDENT_STATUS_LABELS[step]}
+                    </span>
+                  </div>
+                  {idx < INCIDENT_STATUS_ORDER.length - 1 && (
+                    <div
+                      className="mx-3 hidden h-px flex-1 bg-border sm:block"
+                      aria-hidden="true"
+                    />
+                  )}
+                </li>
               );
             })}
-          </div>
+          </ol>
         </CardContent>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         {/* Left: Evidence + Notes */}
-        <div className="flex flex-col gap-6 lg:col-span-7">
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/60">
-              <CardTitle className="text-base">Submitted Evidence</CardTitle>
+        <div className="flex flex-col gap-6">
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Submitted evidence</CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4 pt-5">
+            <CardContent className="flex flex-col gap-4">
               <div>
-                <p className="mb-1.5 font-mono text-[11px] uppercase text-muted-foreground">
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                   Description
                 </p>
-                <p className="whitespace-pre-wrap rounded-lg border border-border/75 bg-muted/25 p-3.5 text-sm leading-relaxed text-foreground">
+                <p className="whitespace-pre-wrap rounded-md border border-border bg-background p-3.5 text-sm leading-relaxed text-foreground">
                   {incident.description}
                 </p>
               </div>
 
               <div>
-                <p className="mb-1.5 font-mono text-[11px] uppercase text-muted-foreground">
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">
                   Suspicious URL
                 </p>
                 <SafeUrlDisplay url={incident.suspicious_url} />
               </div>
 
               <div>
-                <p className="mb-2 font-mono text-[11px] uppercase text-muted-foreground">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">
                   Attachments ({incident.attachments.length})
                 </p>
                 <AttachmentGallery
@@ -246,19 +246,16 @@ function ReporterIncidentDetailContent() {
           </Card>
 
           {/* Reporter-Visible Notes & Follow-Up */}
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/60">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <MessageSquarePlus className="size-4 text-primary" />
-                Updates &amp; Follow-up Notes
-              </CardTitle>
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Updates and follow-up notes</CardTitle>
               <CardDescription>
                 Messages shared between you and the campus security team.
               </CardDescription>
             </CardHeader>
-            <CardContent className="flex flex-col gap-4 pt-5">
+            <CardContent className="flex flex-col gap-4">
               {incident.notes.length === 0 ? (
-                <p className="rounded-lg border border-dashed border-border/80 bg-muted/20 p-4 text-center text-xs text-muted-foreground">
+                <p className="py-4 text-center text-sm text-muted-foreground">
                   No updates or follow-up notes yet.
                 </p>
               ) : (
@@ -266,17 +263,17 @@ function ReporterIncidentDetailContent() {
                   {incident.notes.map((note) => (
                     <div
                       key={note.id}
-                      className="rounded-lg border border-border/80 bg-muted/25 p-3.5"
+                      className="rounded-md border border-border bg-background p-3.5"
                     >
                       <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-foreground">
                           {note.author_name}
                         </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="text-muted-foreground">
                           {formatPortalDateTime(note.created_at)}
                         </span>
                       </div>
-                      <p className="whitespace-pre-wrap text-sm text-foreground/95">
+                      <p className="whitespace-pre-wrap text-sm text-foreground">
                         {note.body}
                       </p>
                     </div>
@@ -285,25 +282,21 @@ function ReporterIncidentDetailContent() {
               )}
 
               {isClosed ? (
-                <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/35 p-3 text-xs text-muted-foreground">
-                  <Lock className="size-4 shrink-0" />
-                  <span>
-                    This incident is closed; follow-up notes are disabled.
-                    Submit a new incident if the issue recurs.
-                  </span>
+                <div className="rounded-md border border-border bg-background p-3 text-xs text-muted-foreground">
+                  This incident is closed; follow-up notes are disabled. Submit a
+                  new incident if the issue recurs.
                 </div>
               ) : (
                 <form
                   onSubmit={handleAddNote}
-                  className="flex flex-col gap-2.5 border-t border-border/60 pt-4"
+                  className="flex flex-col gap-2.5 border-t border-border pt-4"
                 >
                   {noteError && (
                     <div
                       role="alert"
-                      className="flex items-center gap-2 rounded border border-danger/45 bg-danger/10 p-2.5 text-xs text-danger"
+                      className="rounded-md border border-danger/30 bg-danger-subtle p-2.5 text-xs text-danger"
                     >
-                      <AlertCircle className="size-3.5 shrink-0" />
-                      <span>{noteError}</span>
+                      {noteError}
                     </div>
                   )}
                   <textarea
@@ -311,16 +304,14 @@ function ReporterIncidentDetailContent() {
                     placeholder="Add extra context or reply to the security analyst (plain text, max 5000 chars)..."
                     value={noteBody}
                     onChange={(e) => setNoteBody(e.target.value)}
-                    className="w-full rounded-lg border border-input bg-input/25 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    className="w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground transition-colors duration-150 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35 focus-visible:outline-none"
                   />
                   <div className="flex justify-end">
                     <Button
                       type="submit"
-                      size="sm"
                       disabled={submittingNote || !noteBody.trim()}
-                      className="font-semibold"
                     >
-                      {submittingNote ? "Sending..." : "Send Follow-up Note"}
+                      {submittingNote ? "Sending..." : "Send follow-up note"}
                     </Button>
                   </div>
                 </form>
@@ -330,21 +321,15 @@ function ReporterIncidentDetailContent() {
         </div>
 
         {/* Right: Resolution + Public Status Timeline */}
-        <div className="flex flex-col gap-6 lg:col-span-5">
+        <div className="flex flex-col gap-6">
           {incident.resolution_summary && (
-            <Card className="border-success/40 bg-card/90">
-              <CardHeader className="border-b border-border/60">
-                <CardTitle className="flex items-center gap-2 text-base text-success">
-                  <ShieldCheck className="size-4" />
-                  Resolution Outcome
-                </CardTitle>
+            <Card>
+              <CardHeader className="border-b border-border">
+                <CardTitle>Resolution outcome</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 pt-4 text-sm">
+              <CardContent className="space-y-3 text-sm">
                 {incident.resolution_outcome && (
-                  <Badge
-                    variant="outline"
-                    className="border-success/45 bg-success/10 font-mono text-xs text-success"
-                  >
+                  <Badge variant="success">
                     {RESOLUTION_OUTCOME_LABELS[incident.resolution_outcome]}
                   </Badge>
                 )}
@@ -352,7 +337,7 @@ function ReporterIncidentDetailContent() {
                   {incident.resolution_summary}
                 </p>
                 {incident.resolved_at && (
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Resolved: {formatPortalDateTime(incident.resolved_at)}
                   </p>
                 )}
@@ -360,39 +345,36 @@ function ReporterIncidentDetailContent() {
             </Card>
           )}
 
-          <Card className="border-border/80 bg-card/90">
-            <CardHeader className="border-b border-border/60">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Clock className="size-4 text-primary" />
-                Status Timeline
-              </CardTitle>
+          <Card>
+            <CardHeader className="border-b border-border">
+              <CardTitle>Status timeline</CardTitle>
               <CardDescription>
                 Status transitions and resolution updates
               </CardDescription>
             </CardHeader>
-            <CardContent className="pt-4">
+            <CardContent>
               {incident.timeline.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
                   Awaiting initial triage review.
                 </p>
               ) : (
-                <ol className="flex flex-col gap-3">
+                <ol className="flex flex-col gap-2.5">
                   {incident.timeline.map((evt) => (
                     <li
                       key={evt.id}
-                      className="rounded-lg border border-border/75 bg-muted/25 p-3 text-xs"
+                      className="rounded-md border border-border bg-background p-3 text-xs"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono font-semibold uppercase text-primary">
+                        <span className="font-medium capitalize text-foreground">
                           {evt.event_type.replace("_", " ")}
                         </span>
-                        <span className="font-mono text-[10px] text-muted-foreground">
+                        <span className="text-muted-foreground">
                           {formatPortalDateTime(evt.created_at)}
                         </span>
                       </div>
-                      <p className="mt-1 text-foreground">
+                      <p className="mt-1 text-muted-foreground">
                         {evt.from_value
-                          ? `${evt.from_value} → ${evt.to_value}`
+                          ? `${evt.from_value} -> ${evt.to_value}`
                           : evt.to_value}
                       </p>
                     </li>
