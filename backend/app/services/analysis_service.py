@@ -98,6 +98,7 @@ _SIGNAL_RECOMMENDATIONS: dict[str, str] = {
     "URL_PUNYCODE": "Internationalized punycode ('xn--') domains can imitate trusted campus domain spelling.",
     "URL_SHORTENER": "Shortened links obscure the final host; treat unverified short links cautiously.",
     "URL_SUSPICIOUS_KEYWORDS": "Sign in to campus portals only through bookmarks or official university directories.",
+    "URL_BRAND_MISMATCH": "Service or brand keywords appear outside the registered domain name.",
     "MSG_CREDENTIALS_OTP": "Campus IT staff and administrators will never ask for your password or OTP code by message.",
     "MSG_URGENCY": "Scams create artificial deadlines to rush decisions; verify urgency independently.",
     "MSG_AUTHORITY_IMPERSONATION": "Confirm messages claiming to come from campus leadership, IT, or banks via official channels.",
@@ -312,6 +313,18 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 evidence=f"URL contains {pct_n} percent-encoded bytes",
             )
         )
+    if f.get("brand_keyword_mismatch", 0.0) >= 1.0 and inspection.matched_brand_mismatch:
+        signals.append(
+            AnalysisSignal(
+                code="URL_BRAND_MISMATCH",
+                label="Brand or service keyword in non-matching host",
+                weight=20,
+                evidence=(
+                    f"Keyword '{inspection.matched_brand_mismatch}' appears outside "
+                    f"registered apex of '{inspection.host}'"
+                ),
+            )
+        )
     if f["has_long_path"] >= 1.0 or f["url_length"] > 90.0:
         signals.append(
             AnalysisSignal(
@@ -321,7 +334,8 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 evidence=f"Total URL length is {int(f['url_length'])} characters",
             )
         )
-    if f["is_https"] == 0.0 and inspection.scheme == "http":
+    # Rule-only mild warning for plain HTTP; HTTPS must never subtract from risk_score.
+    if inspection.scheme == "http":
         signals.append(
             AnalysisSignal(
                 code="URL_PLAIN_HTTP",

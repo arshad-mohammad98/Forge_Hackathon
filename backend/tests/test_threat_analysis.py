@@ -23,7 +23,13 @@ from app.ai.explainer import (
     PLACEHOLDER_GEMINI_KEY,
     explain,
 )
-from app.ml.features import FEATURE_NAMES, extract_url_features, inspect_url_lexically
+from app.ml.features import (
+    ALL_FEATURE_NAMES,
+    FEATURE_SET_E,
+    extract_url_features,
+    inspect_url_lexically,
+)
+from app.ml.train import run_training
 from app.services.analysis_service import (
     AnalysisResult,
     AnalysisSignal,
@@ -36,9 +42,10 @@ from app.services.analysis_service import (
 
 
 def test_url_feature_extraction_handcrafted() -> None:
-    """Verify lexical URL features on benign and malicious handcrafted examples."""
+    """Verify lexical URL features (including Set E additions) on handcrafted examples."""
     safe = extract_url_features("https://portal.university.example.test/courses")
-    assert set(safe.keys()) == set(FEATURE_NAMES)
+    assert set(safe.keys()) == set(ALL_FEATURE_NAMES)
+    assert "is_https" not in FEATURE_SET_E
     assert safe["is_https"] == 1.0
     assert safe["is_ip_host"] == 0.0
     assert safe["has_at_symbol"] == 0.0
@@ -47,6 +54,11 @@ def test_url_feature_extraction_handcrafted() -> None:
     assert safe["suspicious_keyword_count"] == 0.0
     assert safe["is_shortener_domain"] == 0.0
     assert safe["has_risky_tld"] == 0.0
+    assert safe["host_digit_ratio"] == 0.0
+    assert safe["path_segment_count"] == 1.0
+    assert safe["query_param_count"] == 0.0
+    assert safe["brand_keyword_mismatch"] == 0.0
+    assert safe["longest_host_word_length"] == 10.0  # "university"
 
     # Common multi-part suffix should not overcount apex subdomains.
     uk = extract_url_features("https://www.voicefmradio.co.uk")
@@ -54,7 +66,7 @@ def test_url_feature_extraction_handcrafted() -> None:
 
     risky_url = (
         "http://user@192.0.2.10:8443/login/verify/account/password/update"
-        "/extremely/long/path/section/step?token=abc%20123%2F456"
+        "/extremely/long/path/section/step?token=abc%20123%2F456&step=2"
     )
     risky = extract_url_features(risky_url)
     assert risky["is_https"] == 0.0
@@ -64,6 +76,13 @@ def test_url_feature_extraction_handcrafted() -> None:
     assert risky["suspicious_keyword_count"] >= 5.0
     assert risky["has_long_path"] == 1.0
     assert risky["percent_encoded_count"] == 2.0
+    assert risky["host_digit_ratio"] > 0.6
+    assert risky["path_segment_count"] == 10.0
+    assert risky["query_param_count"] == 2.0
+    assert risky["path_entropy"] > 2.5
+
+    brand_spoof = extract_url_features("https://sso.account-check.example.test/login")
+    assert brand_spoof["brand_keyword_mismatch"] == 1.0
 
     shortener = extract_url_features("https://bit.ly/3xDemoLink")
     assert shortener["is_shortener_domain"] == 1.0
@@ -72,6 +91,28 @@ def test_url_feature_extraction_handcrafted() -> None:
     assert puny_risky_tld["has_punycode"] == 1.0
     assert puny_risky_tld["has_risky_tld"] == 1.0
     assert puny_risky_tld["has_high_entropy_host"] == 1.0
+
+
+def test_http_rule_warning_without_https_discount_and_no_https_in_ml_model(tmp_path: Path) -> None:
+    """Trained URL model omits `is_https`, while HTTP triggers only a mild rule warning."""
+    clear_model_cache()
+    payload = run_training(
+        urls_csv=tmp_path / "missing_urls.csv",
+        messages_csv=tmp_path / "missing_msgs.csv",
+        models_dir=tmp_path,
+        seed=42,
+    )
+    trained_features = payload["urls"]["feature_names"]
+    assert "is_https" not in trained_features
+    assert trained_features == list(FEATURE_SET_E)
+
+    # Identical synthetic URL under http vs https: ML probability is identical; HTTP adds mild +6 rule.
+    res_http = analyze_url("http://library.campus.example.test/hours", models_dir=tmp_path)
+    res_https = analyze_url("https://library.campus.example.test/hours", models_dir=tmp_path)
+    assert res_http.ml_probability == res_https.ml_probability
+    assert "URL_PLAIN_HTTP" in {s.code for s in res_http.signals}
+    assert "URL_PLAIN_HTTP" not in {s.code for s in res_https.signals}
+    assert res_https.risk_score <= res_http.risk_score
 
 
 def test_ip_host_with_keywords_scores_higher_than_plain_url(tmp_path: Path) -> None:

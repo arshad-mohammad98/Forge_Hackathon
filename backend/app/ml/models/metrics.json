@@ -1,28 +1,25 @@
 {
-  "trained_at": "2026-12-14T09:34:02.437573+00:00",
+  "trained_at": "2026-12-14T10:10:44.661200+00:00",
   "random_seed": 42,
   "data_source": "real",
   "dataset_names": {
     "urls": "PhiUSIIL Phishing URL Dataset (UCI #967)",
     "messages": "SMS Spam Collection (UCI #228)"
   },
-  "warnings": [
-    "SHORTCUT WARNING: Feature 'is_https' dominates the URL model (importance=0.4173). Verify whether this reflects a dataset collection artifact (e.g., https vs http skew in PhiUSIIL) rather than genuine phishing signal, and consider evaluating/retraining without it.",
-    "HIGH METRIC WARNING: URL precision=0.9943 (> 0.99). Metrics above 99% on a split often indicate strong distribution shortcuts (such as scheme or host-collection skew) rather than guaranteed real-world generalization."
-  ],
+  "warnings": [],
   "urls": {
-    "accuracy": 0.9865,
-    "precision": 0.9943,
-    "recall": 0.9739,
-    "f1": 0.984,
+    "accuracy": 0.8751,
+    "precision": 0.9493,
+    "recall": 0.7476,
+    "f1": 0.8364,
     "confusion_matrix": [
       [
-        11411,
-        48
+        11118,
+        341
       ],
       [
-        223,
-        8318
+        2156,
+        6385
       ]
     ],
     "labels_order": [
@@ -38,58 +35,55 @@
     },
     "top_feature_importances": [
       {
-        "feature": "is_https",
-        "importance": 0.4173
+        "feature": "host_digit_ratio",
+        "importance": 0.2624
       },
       {
-        "feature": "digit_count",
-        "importance": 0.1833
+        "feature": "path_entropy",
+        "importance": 0.1211
       },
       {
-        "feature": "url_length",
-        "importance": 0.1613
-      },
-      {
-        "feature": "host_length",
-        "importance": 0.0816
+        "feature": "path_segment_count",
+        "importance": 0.1159
       },
       {
         "feature": "subdomain_count",
-        "importance": 0.0487
+        "importance": 0.0888
       },
       {
         "feature": "hyphen_count",
-        "importance": 0.0405
-      },
-      {
-        "feature": "dot_count",
-        "importance": 0.0261
+        "importance": 0.0849
       },
       {
         "feature": "has_risky_tld",
-        "importance": 0.0151
+        "importance": 0.0748
+      },
+      {
+        "feature": "special_char_ratio",
+        "importance": 0.071
+      },
+      {
+        "feature": "dot_count",
+        "importance": 0.0488
+      },
+      {
+        "feature": "longest_host_word_length",
+        "importance": 0.0486
       },
       {
         "feature": "has_high_entropy_host",
-        "importance": 0.0115
-      },
-      {
-        "feature": "has_long_path",
-        "importance": 0.009
+        "importance": 0.0461
       }
     ],
     "data_source": "real",
     "dataset_name": "PhiUSIIL Phishing URL Dataset (UCI #967)",
+    "feature_set": "E",
     "feature_names": [
-      "url_length",
-      "host_length",
       "dot_count",
       "hyphen_count",
-      "digit_count",
       "subdomain_count",
       "has_at_symbol",
       "is_ip_host",
-      "is_https",
       "has_non_standard_port",
       "has_punycode",
       "suspicious_keyword_count",
@@ -97,36 +91,22 @@
       "has_long_path",
       "has_high_entropy_host",
       "percent_encoded_count",
-      "has_risky_tld"
+      "has_risky_tld",
+      "host_digit_ratio",
+      "special_char_ratio",
+      "path_segment_count",
+      "query_param_count",
+      "brand_keyword_mismatch",
+      "longest_host_word_length",
+      "path_entropy"
     ],
-    "ablation_without_is_https": {
-      "accuracy": 0.9037,
-      "precision": 0.9819,
-      "recall": 0.789,
-      "f1": 0.875,
-      "top_feature_importances": [
-        {
-          "feature": "url_length",
-          "importance": 0.2741
-        },
-        {
-          "feature": "digit_count",
-          "importance": 0.251
-        },
-        {
-          "feature": "host_length",
-          "importance": 0.171
-        },
-        {
-          "feature": "subdomain_count",
-          "importance": 0.0786
-        },
-        {
-          "feature": "hyphen_count",
-          "importance": 0.0741
-        }
-      ]
-    }
+    "removed_features": [
+      "url_length",
+      "host_length",
+      "digit_count",
+      "is_https"
+    ],
+    "removal_reason": "Removed is_https, url_length, digit_count, and host_length from the ML model to eliminate PhiUSIIL scheme (https vs http) and homepage length shortcuts; replaced with scale-invariant Set E lexical ratios and path/brand structure features. is_https remains an explicit low-weight rule only in analysis_service."
   },
   "messages": {
     "accuracy": 0.9585,

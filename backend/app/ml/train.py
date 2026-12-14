@@ -30,7 +30,7 @@ from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
 from sklearn.ensemble import RandomForestClassifier
 
-from app.ml.features import FEATURE_NAMES, extract_feature_vector
+from app.ml.features import FEATURE_NAMES, FEATURE_SET_A, extract_feature_vector
 
 DEFAULT_SEED = 42
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -283,22 +283,19 @@ def run_training(
         msg_dataset_name = "Synthetic campus message fallback"
 
     active_url_features = tuple(f for f in FEATURE_NAMES if f not in set(exclude_url_features))
+    removed_from_baseline = [f for f in FEATURE_SET_A if f not in set(active_url_features)]
     url_clf, url_metrics = train_url_model(url_rows, feature_names=active_url_features, seed=seed)
     url_metrics["data_source"] = url_source
     url_metrics["dataset_name"] = url_dataset_name
+    url_metrics["feature_set"] = "E" if not exclude_url_features else "custom"
     url_metrics["feature_names"] = list(active_url_features)
-
-    # Diagnostic ablation when `is_https` is present so shortcut artifacts are transparent.
-    if "is_https" in active_url_features and len(url_rows) >= 20:
-        no_https_features = tuple(f for f in active_url_features if f != "is_https")
-        _, ablation_metrics = train_url_model(url_rows, feature_names=no_https_features, seed=seed)
-        url_metrics["ablation_without_is_https"] = {
-            "accuracy": ablation_metrics["accuracy"],
-            "precision": ablation_metrics["precision"],
-            "recall": ablation_metrics["recall"],
-            "f1": ablation_metrics["f1"],
-            "top_feature_importances": ablation_metrics["top_feature_importances"][:5],
-        }
+    url_metrics["removed_features"] = removed_from_baseline
+    url_metrics["removal_reason"] = (
+        "Removed is_https, url_length, digit_count, and host_length from the ML model to "
+        "eliminate PhiUSIIL scheme (https vs http) and homepage length shortcuts; replaced with "
+        "scale-invariant Set E lexical ratios and path/brand structure features. is_https remains "
+        "an explicit low-weight rule only in analysis_service."
+    )
 
     msg_pipe, msg_metrics = train_message_model(msg_rows, seed=seed)
     msg_metrics["data_source"] = msg_source
@@ -308,9 +305,7 @@ def run_training(
     overall_source = "real" if (url_source == "real" and msg_source == "real") else "synthetic"
     trained_at = datetime.now(timezone.utc).isoformat()
 
-    url_version = (
-        f"url-rf-v1-{'nohttps-' if 'is_https' not in active_url_features else ''}{url_source}"
-    )
+    url_version = f"url-rf-v2-setE-{url_source}" if not exclude_url_features else f"url-rf-v2-custom-{url_source}"
     msg_version = f"msg-tfidf-logreg-v1-{msg_source}"
 
     joblib.dump(
