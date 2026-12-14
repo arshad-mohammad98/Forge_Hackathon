@@ -155,6 +155,11 @@ function ReporterIncidentDetailContent() {
             status={incident.status}
             label="Investigation progress"
           />
+          {incident.priority_notice && (
+            <p className="mt-4 rounded-md border border-primary/25 bg-primary-tint px-3.5 py-2.5 text-xs text-primary-dark">
+              {incident.priority_notice}
+            </p>
+          )}
         </CardContent>
       </Card>
 

@@ -1,7 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { Trash2 } from "lucide-react";
 
 import {
@@ -10,6 +17,7 @@ import {
   TypeBadge,
 } from "@/components/app/incident-badges";
 import { PageHeader } from "@/components/app/page-header";
+import { TableRowsSkeleton } from "@/components/app/portal-states";
 import { RoleGuard } from "@/components/app/role-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -29,12 +37,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ApiError } from "@/lib/api";
 import {
+  getReporterIncidentDetail,
   submitIncident,
   type IncidentCreateResponse,
 } from "@/lib/api/incidents";
 import { INCIDENT_TYPE_LABELS, type IncidentType } from "@/lib/api/types";
+import { formatApiError } from "@/lib/api/error-messages";
 
 const MAX_ATTACHMENTS = 3;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -61,16 +70,35 @@ interface ReportErrors {
   files?: string;
 }
 
+const ALLOWED_PREFILL_TYPES = new Set<IncidentType>([
+  "phishing",
+  "suspicious_login",
+  "malware",
+  "data_exposure",
+  "other",
+]);
+
 function ReportIncidentContent() {
-  const [type, setType] = useState<IncidentType | "">("");
-  const [description, setDescription] = useState("");
-  const [suspiciousUrl, setSuspiciousUrl] = useState("");
+  const searchParams = useSearchParams();
+  const initialTypeParam = searchParams.get("type");
+  const initialType: IncidentType | "" =
+    initialTypeParam &&
+    ALLOWED_PREFILL_TYPES.has(initialTypeParam as IncidentType)
+      ? (initialTypeParam as IncidentType)
+      : "";
+  const initialDescription = searchParams.get("description") ?? "";
+  const initialUrl = searchParams.get("url") ?? "";
+
+  const [type, setType] = useState<IncidentType | "">(initialType);
+  const [description, setDescription] = useState(initialDescription);
+  const [suspiciousUrl, setSuspiciousUrl] = useState(initialUrl);
   const [selectedFiles, setSelectedFiles] = useState<SelectedImageFile[]>([]);
   const [errors, setErrors] = useState<ReportErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [createdIncident, setCreatedIncident] =
     useState<IncidentCreateResponse | null>(null);
+  const [priorityNotice, setPriorityNotice] = useState<string | null>(null);
 
   const previewsRef = useRef<SelectedImageFile[]>([]);
 
@@ -177,17 +205,23 @@ function ReportIncidentContent() {
       }
       setSelectedFiles([]);
       setCreatedIncident(created);
+      setPriorityNotice(null);
+
+      try {
+        const detail = await getReporterIncidentDetail(created.id);
+        if (detail.priority_notice) {
+          setPriorityNotice(detail.priority_notice);
+        }
+      } catch {
+        // Priority notice enrichment is advisory; never block confirmation.
+      }
       window.dispatchEvent(new CustomEvent("cybershield:notifications-updated"));
     } catch (err) {
-      if (err instanceof ApiError) {
-        setServerError(err.detail);
-      } else {
-        setServerError(
-          err instanceof Error
-            ? err.message
-            : "Failed to submit incident report.",
-        );
-      }
+      setServerError(
+        formatApiError(err, "Failed to submit incident report.", {
+          rateLimit: "You have reached the hourly incident submission limit. Try again later.",
+        }),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -195,6 +229,7 @@ function ReportIncidentContent() {
 
   const handleReset = () => {
     setCreatedIncident(null);
+    setPriorityNotice(null);
     setType("");
     setDescription("");
     setSuspiciousUrl("");
@@ -251,6 +286,12 @@ function ReportIncidentContent() {
                 </div>
               </div>
             </div>
+
+            {priorityNotice && (
+              <div className="rounded-md border border-primary/25 bg-primary-tint px-3.5 py-2.5 text-sm text-primary-dark">
+                {priorityNotice}
+              </div>
+            )}
 
             <div className="flex flex-wrap gap-3">
               <Link
@@ -473,7 +514,9 @@ function ReportIncidentContent() {
 export default function ReportIncidentPage() {
   return (
     <RoleGuard allowedRoles={["student", "faculty"]}>
-      <ReportIncidentContent />
+      <Suspense fallback={<TableRowsSkeleton rows={4} />}>
+        <ReportIncidentContent />
+      </Suspense>
     </RoleGuard>
   );
 }

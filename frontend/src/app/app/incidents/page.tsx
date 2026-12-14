@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Search } from "lucide-react";
 
 import {
   SeverityBadge,
   StatusBadge,
+  ThreatClassificationBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
 import { MotionTableRow } from "@/components/motion/primitives";
@@ -34,10 +35,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   type AdminIncidentListItem,
+  getAdminIncidentDetail,
   listActiveInstitutionAdmins,
   listAdminIncidents,
   listInstitutionDepartments,
 } from "@/lib/api/admin-incidents";
+import type { ThreatClassification } from "@/lib/api/types";
 import {
   INCIDENT_STATUS_LABELS,
   INCIDENT_TYPE_LABELS,
@@ -76,7 +79,15 @@ const TYPE_OPTIONS: SelectOption[] = [
 const SORT_OPTIONS: SelectOption[] = [
   { value: "newest", label: "Newest First" },
   { value: "severity", label: "Highest Severity First" },
+  { value: "score", label: "Highest AI Score First" },
 ];
+
+type QueueSortOption = "newest" | "severity" | "score";
+
+interface IncidentAiMeta {
+  score: number | null;
+  classification: ThreatClassification | string | null;
+}
 
 function AdminIncidentsContent() {
   const { user } = useAuth();
@@ -87,7 +98,7 @@ function AdminIncidentsContent() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [assigneeFilter, setAssigneeFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
-  const [sortBy, setSortBy] = useState<"newest" | "severity">("newest");
+  const [sortBy, setSortBy] = useState<QueueSortOption>("newest");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
   const [offset, setOffset] = useState(0);
@@ -101,11 +112,51 @@ function AdminIncidentsContent() {
   ]);
 
   const [items, setItems] = useState<AdminIncidentListItem[]>([]);
+  const [aiMetaById, setAiMetaById] = useState<Record<string, IncidentAiMeta>>({});
+  const aiMetaCacheRef = useRef<Record<string, IncidentAiMeta>>({});
+  const [aiLoading, setAiLoading] = useState(false);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [shouldStaggerRows, setShouldStaggerRows] = useState(true);
+
+  const hydrateAiFields = useCallback(async (rows: AdminIncidentListItem[]) => {
+    const missing = rows.filter(
+      (row) =>
+        row.ai_risk_score === undefined && !(row.id in aiMetaCacheRef.current),
+    );
+    if (missing.length === 0) {
+      return;
+    }
+
+    setAiLoading(true);
+    try {
+      const results = await Promise.allSettled(
+        missing.map((row) => getAdminIncidentDetail(row.id)),
+      );
+      const nextEntries: Record<string, IncidentAiMeta> = {};
+      results.forEach((result, index) => {
+        const incidentId = missing[index].id;
+        if (result.status === "fulfilled") {
+          const detail = result.value;
+          nextEntries[incidentId] = {
+            score: detail.ai_analysis?.score ?? detail.ai_risk_score ?? null,
+            classification:
+              detail.ai_analysis?.classification ??
+              detail.ai_classification ??
+              null,
+          };
+        } else {
+          nextEntries[incidentId] = { score: null, classification: null };
+        }
+      });
+      aiMetaCacheRef.current = { ...aiMetaCacheRef.current, ...nextEntries };
+      setAiMetaById(aiMetaCacheRef.current);
+    } finally {
+      setAiLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (!loading && items.length > 0 && shouldStaggerRows) {
@@ -173,7 +224,7 @@ function AdminIncidentsContent() {
       department_id:
         departmentFilter !== "all" ? departmentFilter : undefined,
       search: appliedSearch.trim() || undefined,
-      sort: sortBy,
+      sort: sortBy === "severity" ? "severity" : "newest",
       limit,
       offset,
     });
@@ -196,6 +247,7 @@ function AdminIncidentsContent() {
         setItems(res.items);
         setTotal(res.total);
         setError(null);
+        void hydrateAiFields(res.items);
       })
       .catch((err) => {
         if (!active) return;
@@ -211,15 +263,17 @@ function AdminIncidentsContent() {
     return () => {
       active = false;
     };
-  }, [fetchQueue]);
+  }, [fetchQueue, hydrateAiFields]);
 
   const handleManualRefresh = () => {
     setRefreshing(true);
+    aiMetaCacheRef.current = {};
     fetchQueue()
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
         setError(null);
+        void hydrateAiFields(res.items);
       })
       .catch((err) => {
         setError(err);
@@ -251,8 +305,27 @@ function AdminIncidentsContent() {
     return <PortalErrorState error={error} onRetry={handleManualRefresh} />;
   }
 
+  const getRowAi = (item: AdminIncidentListItem): IncidentAiMeta => {
+    if (item.ai_risk_score !== undefined) {
+      return {
+        score: item.ai_risk_score ?? null,
+        classification: item.ai_classification ?? null,
+      };
+    }
+    return aiMetaById[item.id] ?? { score: null, classification: null };
+  };
+
+  const displayedItems =
+    sortBy === "score"
+      ? [...items].sort((a, b) => {
+          const scoreA = getRowAi(a).score;
+          const scoreB = getRowAi(b).score;
+          return (scoreB ?? -1) - (scoreA ?? -1);
+        })
+      : items;
+
   const startIndex = total === 0 ? 0 : offset + 1;
-  const endIndex = Math.min(offset + items.length, total);
+  const endIndex = Math.min(offset + displayedItems.length, total);
 
   return (
     <div className="flex flex-col gap-6">
@@ -396,7 +469,7 @@ function AdminIncidentsContent() {
                 value={sortBy}
                 options={SORT_OPTIONS}
                 onChange={(val) => {
-                  setSortBy((val as "newest" | "severity") || "newest");
+                  setSortBy((val as QueueSortOption) || "newest");
                   setOffset(0);
                 }}
               />
@@ -416,13 +489,15 @@ function AdminIncidentsContent() {
                 {total === 1 ? "" : "s"}
               </CardDescription>
             </div>
-            <Badge variant="secondary">AI risk: phase P3</Badge>
+            <Badge variant="outline">
+              {aiLoading ? "Loading AI scores..." : "AI triage enabled"}
+            </Badge>
           </div>
         </CardHeader>
         <CardContent>
           {loading ? (
             <TableRowsSkeleton rows={6} />
-          ) : items.length === 0 ? (
+          ) : displayedItems.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-sm text-muted-foreground">
                 No incidents match the selected filters.
@@ -438,12 +513,14 @@ function AdminIncidentsContent() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[780px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[920px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-border text-xs font-medium text-muted-foreground">
                     <th className="py-2.5 pr-4 font-medium">Reference</th>
                     <th className="py-2.5 pr-4 font-medium">Type and summary</th>
                     <th className="py-2.5 pr-4 font-medium">Severity</th>
+                    <th className="py-2.5 pr-4 font-medium">AI score</th>
+                    <th className="py-2.5 pr-4 font-medium">AI classification</th>
                     <th className="py-2.5 pr-4 font-medium">Status</th>
                     <th className="py-2.5 pr-4 font-medium">Reporter and dept</th>
                     <th className="py-2.5 pr-4 font-medium">Assignee</th>
@@ -452,7 +529,9 @@ function AdminIncidentsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {items.map((item, idx) => (
+                  {displayedItems.map((item, idx) => {
+                    const ai = getRowAi(item);
+                    return (
                     <MotionTableRow
                       key={item.id}
                       index={idx}
@@ -477,6 +556,22 @@ function AdminIncidentsContent() {
                       </td>
                       <td className="py-3 pr-4 align-top">
                         <SeverityBadge severity={item.severity} />
+                      </td>
+                      <td className="py-3 pr-4 align-top text-xs font-medium text-foreground">
+                        {ai.score !== null ? (
+                          `${ai.score} / 100`
+                        ) : (
+                          <span className="text-muted-foreground">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 align-top">
+                        {ai.score !== null && ai.classification ? (
+                          <ThreatClassificationBadge
+                            classification={ai.classification}
+                          />
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="py-3 pr-4 align-top">
                         <StatusBadge status={item.status} />
@@ -515,7 +610,8 @@ function AdminIncidentsContent() {
                         </Link>
                       </td>
                     </MotionTableRow>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

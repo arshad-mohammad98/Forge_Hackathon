@@ -28,6 +28,7 @@ import {
   ScanSearch,
   ScrollText,
   ShieldAlert,
+  ShieldCheck,
   TrendingUp,
   UserCircle,
   Users,
@@ -73,6 +74,7 @@ const REPORTER_NAV: readonly NavItem[] = [
 const ADMIN_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
+  { label: "Security signals", href: "/app/security", icon: ShieldCheck },
   { label: "Users", href: "/app/users", icon: Users },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
   { label: "Threat graph", href: "/app/threat-graph", icon: Network },

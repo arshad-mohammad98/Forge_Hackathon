@@ -1,16 +1,27 @@
 "use client";
 
-import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { RefreshCw, ScanSearch, ShieldAlert } from "lucide-react";
 import { cn } from "cn";
 
+import {
+  getClassificationVisuals,
+  ThreatClassificationBadge,
+} from "@/components/app/incident-badges";
 import { PageHeader } from "@/components/app/page-header";
 import {
+  formatPortalDateTime,
+  TableRowsSkeleton,
+} from "@/components/app/portal-states";
+import { SafeUrlDisplay } from "@/components/app/safe-url-display";
+import {
   MotionCountUp,
+  MotionFeedbackBanner,
   MotionProgressBar,
 } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -18,252 +29,406 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { formatApiError } from "@/lib/api/error-messages";
+import {
+  listScanHistory,
+  runThreatScan,
+  type ScanHistoryItem,
+  type ScanResultResponse,
+} from "@/lib/api/scan";
 
-type ScanVerdict = "Phishing" | "Suspicious" | "Safe";
+const MAX_CONTENT_LENGTH = 10_000;
+const MAX_URL_LENGTH = 2_048;
+const HISTORY_LIMIT = 10;
 
-interface MockScanResult {
-  score: number;
-  verdict: ScanVerdict;
-  reasons: string[];
-  recommendations: string[];
-}
+const EXAMPLE_INPUTS = [
+  {
+    id: "phishing-example",
+    label: "Load phishing example",
+    content:
+      "URGENT security notice: Your campus SSO password expires today. Verify your login credentials immediately to avoid suspension.",
+    url: "http://sso-verify-account.example.test/auth/confirm",
+  },
+  {
+    id: "safe-example",
+    label: "Load campus notice example",
+    content:
+      "Reminder: Department seminar starts at 2:00 PM in Lecture Hall B. Reading slides are posted on the course portal.",
+    url: "https://courses.campus.example.test",
+  },
+] as const;
 
-function runMockAnalysis(rawInput: string): MockScanResult {
-  const lower = rawInput.toLowerCase();
-  const hasUrgency =
-    /urgent|immediately|verify now|suspended|expires|tuition|refund|password|otp|2fa/.test(
-      lower,
-    );
-  const hasUrl = /https?:\/\/|bit\.ly|tinyurl|login|sso-/.test(lower);
-  const hasEduOfficial = /\.edu(\/|\s|$)/.test(lower) && !hasUrgency;
-
-  if (hasUrgency && hasUrl) {
-    return {
-      score: 91,
-      verdict: "Phishing",
-      reasons: [
-        "Urgent credential or financial action combined with an external link.",
-        "Detected lookalike campus authentication or account-suspension wording.",
-        "Matches high-risk patterns seen in student phishing campaigns.",
-        "External destination is not verified against official institution domains.",
-      ],
-      recommendations: [
-        "Do not click the link or enter your campus password or MFA code.",
-        "Submit this message to your campus security team using Report incident.",
-        "If you already signed in, change your password and revoke active sessions.",
-      ],
-    };
+function validateHttpUrlInput(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > MAX_URL_LENGTH) {
+    return `URL cannot exceed ${MAX_URL_LENGTH.toLocaleString()} characters.`;
   }
-
-  if (hasUrgency || (hasUrl && !hasEduOfficial)) {
-    return {
-      score: 58,
-      verdict: "Suspicious",
-      reasons: [
-        "Contains an unverified external URL or urgency wording requiring review.",
-        "Sender authenticity and link destination cannot be confirmed locally.",
-        "Exhibits common social-engineering phrasing patterns.",
-      ],
-      recommendations: [
-        "Open your campus portal directly via bookmarks instead of clicking.",
-        "Verify with the supposed sender through an official campus channel.",
-        "Submit a report if the message arrived unexpectedly.",
-      ],
-    };
+  if (/\s/.test(trimmed)) {
+    return "URL must not contain spaces.";
   }
-
-  return {
-    score: 14,
-    verdict: "Safe",
-    reasons: [
-      "No credential-harvesting language or urgent extortion wording detected.",
-      "No known suspicious redirect or short-link indicators found.",
-      "Content aligns with benign informational or verified .edu messaging.",
-    ],
-    recommendations: [
-      "Continue practicing standard caution before downloading unexpected attachments.",
-      "Keep multi-factor authentication enabled on your campus account.",
-    ],
-  };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "URL must start with http:// or https://.";
+    }
+    if (!parsed.hostname) {
+      return "Enter a valid http:// or https:// URL.";
+    }
+  } catch {
+    return "Enter a valid http:// or https:// URL.";
+  }
+  return null;
 }
 
 export default function ScanLinkMessagePage() {
-  const [input, setInput] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<MockScanResult | null>(null);
+  const router = useRouter();
 
-  function handleAnalyze(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!input.trim()) {
-      setError("Paste a URL, email text, or message to analyze.");
-      setResult(null);
-      return;
+  const [content, setContent] = useState("");
+  const [urlInput, setUrlInput] = useState("");
+  const [lastScannedUrl, setLastScannedUrl] = useState<string | null>(null);
+  const [lastScannedContent, setLastScannedContent] = useState<string>("");
+
+  const [contentError, setContentError] = useState<string | null>(null);
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const [analyzing, setAnalyzing] = useState(false);
+  const [result, setResult] = useState<ScanResultResponse | null>(null);
+
+  const [historyItems, setHistoryItems] = useState<ScanHistoryItem[]>([]);
+  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+
+  const fetchHistoryPage = useCallback(async (offsetValue: number) => {
+    return listScanHistory({
+      limit: HISTORY_LIMIT,
+      offset: offsetValue,
+    });
+  }, []);
+
+  const refreshHistory = useCallback(
+    async (offsetValue: number) => {
+      setHistoryLoading(true);
+      try {
+        const res = await fetchHistoryPage(offsetValue);
+        setHistoryItems(res.items);
+        setHistoryTotal(res.total);
+        setHistoryError(null);
+      } catch (err) {
+        setHistoryError(
+          formatApiError(err, "Unable to load your recent scans."),
+        );
+      } finally {
+        setHistoryLoading(false);
+      }
+    },
+    [fetchHistoryPage],
+  );
+
+  useEffect(() => {
+    let active = true;
+    fetchHistoryPage(historyOffset)
+      .then((res) => {
+        if (!active) return;
+        setHistoryItems(res.items);
+        setHistoryTotal(res.total);
+        setHistoryError(null);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setHistoryError(
+          formatApiError(err, "Unable to load your recent scans."),
+        );
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [historyOffset, fetchHistoryPage]);
+
+  const validateForm = (): boolean => {
+    const cleanedContent = content.trim();
+    const cleanedUrl = urlInput.trim();
+    let valid = true;
+
+    setContentError(null);
+    setUrlError(null);
+
+    if (!cleanedContent && !cleanedUrl) {
+      setContentError("Provide a message, a URL, or both to run a scan.");
+      valid = false;
+    } else if (cleanedContent.length > MAX_CONTENT_LENGTH) {
+      setContentError(
+        `Message cannot exceed ${MAX_CONTENT_LENGTH.toLocaleString()} characters.`,
+      );
+      valid = false;
     }
-    setError(null);
-    setResult(runMockAnalysis(input));
-  }
+
+    const nextUrlError = validateHttpUrlInput(cleanedUrl);
+    if (nextUrlError) {
+      setUrlError(nextUrlError);
+      valid = false;
+    }
+
+    return valid;
+  };
+
+  const handleAnalyze = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitError(null);
+    if (!validateForm()) return;
+
+    const cleanedContent = content.trim();
+    const cleanedUrl = urlInput.trim();
+
+    setAnalyzing(true);
+    try {
+      const scanRes = await runThreatScan({
+        content: cleanedContent || null,
+        url: cleanedUrl || null,
+      });
+      setResult(scanRes);
+      setLastScannedContent(cleanedContent);
+      setLastScannedUrl(cleanedUrl || null);
+      if (historyOffset === 0) {
+        void refreshHistory(0);
+      } else {
+        setHistoryLoading(true);
+        setHistoryOffset(0);
+      }
+    } catch (err) {
+      setSubmitError(
+        formatApiError(err, "Unable to complete threat scan.", {
+          rateLimit: "You have reached the hourly limit. Try again later.",
+        }),
+      );
+    } finally {
+      setAnalyzing(false);
+    }
+  };
+
+  const handleReportFromScan = () => {
+    const params = new URLSearchParams();
+    const sourceDescription = lastScannedContent || content.trim();
+    const sourceUrl = lastScannedUrl || urlInput.trim();
+
+    if (
+      result &&
+      (result.classification === "phishing" ||
+        result.classification === "suspicious")
+    ) {
+      params.set("type", "phishing");
+    }
+    if (sourceDescription) {
+      params.set("description", sourceDescription.slice(0, 3500));
+    }
+    if (sourceUrl) {
+      params.set("url", sourceUrl.slice(0, MAX_URL_LENGTH));
+    }
+
+    const qs = params.toString();
+    router.push(qs ? `/app/report?${qs}` : "/app/report");
+  };
+
+  const visuals = result ? getClassificationVisuals(result.classification) : null;
+  const pageNumber = Math.floor(historyOffset / HISTORY_LIMIT) + 1;
+  const totalPages = Math.max(1, Math.ceil(historyTotal / HISTORY_LIMIT));
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader
         title="Scan link or suspicious message"
-        description="Preview how risk checks and explanations evaluate messages before you act. Results below are local prototype estimates."
+        description="Check an unfamiliar email, message, or URL for phishing indicators before clicking or replying."
       />
 
-      <Card>
+      <Card accent="blue">
         <CardHeader className="border-b border-border">
-          <CardTitle>Message or URL input</CardTitle>
-          <CardDescription>
-            Load a sample or paste text below to inspect mock risk findings.
-          </CardDescription>
+          <div className="flex items-center gap-2">
+            <div className="flex size-9 items-center justify-center rounded-md bg-primary-tint text-primary">
+              <ScanSearch className="size-4" strokeWidth={1.5} />
+            </div>
+            <div>
+              <CardTitle>Message and URL check</CardTitle>
+              <CardDescription>
+                Enter message text, a web link, or both. Submitted URLs are inspected lexically and never opened.
+              </CardDescription>
+            </div>
+          </div>
         </CardHeader>
+
         <CardContent>
-          <form onSubmit={handleAnalyze} className="flex flex-col gap-4">
-            <div className="flex flex-wrap gap-2">
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setInput(
-                    "URGENT: Your tuition refund expires tonight. Verify your campus password at https://sso-demo-it-refund.example.net/login",
-                  );
-                  setError(null);
-                }}
-              >
-                Load phishing sample
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setInput(
-                    "Please review the shared course timetable at https://portal.example.org/schedule",
-                  );
-                  setError(null);
-                }}
-              >
-                Load suspicious sample
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                onClick={() => {
-                  setInput(
-                    "Reminder: Department seminar starts at 2:00 PM in Room 302. Slides posted on https://cs.demo-it.edu/seminars",
-                  );
-                  setError(null);
-                }}
-              >
-                Load safe sample
-              </Button>
+          <form onSubmit={(e) => void handleAnalyze(e)} className="flex flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-2">
+              {EXAMPLE_INPUTS.map((sample) => (
+                <Button
+                  key={sample.id}
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  disabled={analyzing}
+                  onClick={() => {
+                    setContent(sample.content);
+                    setUrlInput(sample.url);
+                    setContentError(null);
+                    setUrlError(null);
+                    setSubmitError(null);
+                  }}
+                >
+                  {sample.label}
+                </Button>
+              ))}
             </div>
 
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="scan-input">URL or message text</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="scan-content">Message text (optional if URL provided)</Label>
+                <span className="text-xs text-muted-foreground">
+                  {content.length.toLocaleString()} / {MAX_CONTENT_LENGTH.toLocaleString()}
+                </span>
+              </div>
               <textarea
-                id="scan-input"
+                id="scan-content"
                 rows={4}
-                placeholder="Paste a suspicious link, email body, or SMS message..."
-                value={input}
-                aria-invalid={Boolean(error)}
+                maxLength={MAX_CONTENT_LENGTH}
+                placeholder="Paste email body, SMS text, or chat message..."
+                value={content}
+                aria-invalid={Boolean(contentError)}
                 onChange={(e) => {
-                  setInput(e.target.value);
-                  if (error) setError(null);
+                  setContent(e.target.value);
+                  if (contentError) setContentError(null);
+                  if (submitError) setSubmitError(null);
                 }}
                 className={cn(
                   "w-full rounded-md border border-input bg-surface px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none transition-colors duration-150 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/35",
-                  error && "border-danger ring-2 ring-danger/25",
+                  contentError && "border-danger ring-2 ring-danger/25",
                 )}
               />
-              {error && <p className="text-xs text-danger">{error}</p>}
+              {contentError && <p className="text-xs text-danger">{contentError}</p>}
             </div>
 
-            <div className="flex justify-end">
-              <Button type="submit">Analyze</Button>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="scan-url">Suspicious URL (optional, http or https)</Label>
+              <Input
+                id="scan-url"
+                type="text"
+                inputMode="url"
+                maxLength={MAX_URL_LENGTH}
+                placeholder="https://portal.example.test/login"
+                value={urlInput}
+                aria-invalid={Boolean(urlError)}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (urlError) setUrlError(null);
+                  if (submitError) setSubmitError(null);
+                }}
+              />
+              {urlError && <p className="text-xs text-danger">{urlError}</p>}
+            </div>
+
+            <MotionFeedbackBanner show={Boolean(submitError)} tone="danger">
+              {submitError}
+            </MotionFeedbackBanner>
+
+            <div className="flex items-center justify-between gap-3 pt-1">
+              <span className="text-xs text-muted-foreground">
+                Only a short 200-character preview and hash are kept in your scan history.
+              </span>
+              <Button type="submit" disabled={analyzing}>
+                {analyzing ? "Analyzing..." : "Analyze"}
+              </Button>
             </div>
           </form>
         </CardContent>
       </Card>
 
-      {result && (
-        <Card
-          accent={
-            result.verdict === "Phishing"
-              ? "coral"
-              : result.verdict === "Suspicious"
-                ? "amber"
-                : "teal"
-          }
-          className="shadow-md"
-        >
+      {analyzing && (
+        <Card>
+          <CardHeader className="border-b border-border">
+            <CardTitle>Running threat analysis</CardTitle>
+            <CardDescription>
+              Evaluating message patterns, URL structure, and plain-language summary...
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <TableRowsSkeleton rows={3} />
+          </CardContent>
+        </Card>
+      )}
+
+      {!analyzing && result && visuals && (
+        <Card accent={visuals.cardAccent} className="shadow-md">
           <CardHeader className="border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle>Mock analysis result</CardTitle>
-              <div className="flex items-center gap-2">
-                <Badge
-                  variant={
-                    result.verdict === "Phishing"
-                      ? "destructive"
-                      : result.verdict === "Suspicious"
-                        ? "warning"
-                        : "success"
-                  }
-                >
-                  {result.verdict}
-                </Badge>
-                <Badge variant="secondary">Prototype estimate</Badge>
+              <CardTitle>Scan result</CardTitle>
+              <div className="flex flex-wrap items-center gap-2">
+                <ThreatClassificationBadge classification={result.classification} />
+                <Badge variant="outline">{result.input_type}</Badge>
               </div>
             </div>
-            <CardDescription>
-              Simulated local output only; backend ML and language model checks
-              arrive in a later phase.
+            <CardDescription className="text-foreground">
+              {result.explanation}
             </CardDescription>
           </CardHeader>
 
-          <CardContent className="flex flex-col gap-6">
+          <CardContent className="flex flex-col gap-5">
             <div className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between gap-2">
                 <span className="text-sm font-medium text-foreground">
                   Estimated risk score
                 </span>
-                <span className="text-base font-medium text-foreground">
-                  <MotionCountUp value={result.score} duration={0.7} /> / 100
+                <span className="text-base font-semibold text-foreground">
+                  <MotionCountUp value={result.risk_score} duration={0.65} /> / 100
                 </span>
               </div>
               <MotionProgressBar
-                percent={result.score}
-                barClassName={
-                  result.verdict === "Phishing"
-                    ? "bg-danger"
-                    : result.verdict === "Suspicious"
-                      ? "bg-warning"
-                      : "bg-success"
-                }
+                percent={result.risk_score}
+                barClassName={visuals.barClassName}
               />
             </div>
+
+            {lastScannedUrl && <SafeUrlDisplay url={lastScannedUrl} />}
+
+            {result.warnings.length > 0 && (
+              <div className="rounded-md border border-warning/30 bg-warning-subtle px-3.5 py-2.5 text-xs text-warning">
+                {result.warnings.join(" ")}
+              </div>
+            )}
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-md border border-border bg-background p-4">
                 <h2 className="mb-2.5 text-sm font-semibold text-foreground">
-                  Findings
+                  What we noticed
                 </h2>
-                <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">
-                  {result.reasons.map((reason) => (
-                    <li key={reason} className="flex gap-2">
-                      <span aria-hidden="true">-</span>
-                      <span>{reason}</span>
-                    </li>
-                  ))}
-                </ul>
+                {result.signals.length === 0 ? (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    No elevated risk indicators were triggered during this scan.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5 text-xs leading-relaxed">
+                    {result.signals.map((signal) => (
+                      <li key={signal.code} className="flex flex-col gap-0.5">
+                        <span className="font-medium text-foreground">
+                          {signal.label}
+                        </span>
+                        <span className="text-muted-foreground">
+                          {signal.evidence}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               <div className="rounded-md border border-border bg-background p-4">
                 <h2 className="mb-2.5 text-sm font-semibold text-foreground">
-                  Recommended actions
+                  What to do
                 </h2>
                 <ul className="space-y-2 text-xs leading-relaxed text-muted-foreground">
                   {result.recommendations.map((rec) => (
@@ -276,19 +441,135 @@ export default function ScanLinkMessagePage() {
               </div>
             </div>
 
-            {result.verdict !== "Safe" && (
-              <div className="flex justify-end">
-                <Link
-                  href="/app/report"
-                  className={buttonVariants({ variant: "outline" })}
-                >
-                  Escalate via Report incident
-                </Link>
+            <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1 text-xs text-muted-foreground">
+                <p>
+                  Automated estimate, not a guarantee. When in doubt, report it.
+                </p>
+                <p>Model version: {result.model_version}</p>
               </div>
-            )}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleReportFromScan}
+              >
+                <ShieldAlert className="size-4" strokeWidth={1.5} />
+                Report this as an incident
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
+
+      <Card>
+        <CardHeader className="border-b border-border">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <CardTitle>Recent scans ({historyTotal})</CardTitle>
+              <CardDescription>
+                Your personal scan history (previews limited to 200 characters, non-clickable plain text)
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={historyLoading}
+              onClick={() => void refreshHistory(historyOffset)}
+            >
+              <RefreshCw
+                className={cn(
+                  "size-3.5",
+                  historyLoading && "animate-spin motion-reduce:animate-none",
+                )}
+                strokeWidth={1.5}
+              />
+              Refresh
+            </Button>
+          </div>
+        </CardHeader>
+
+        <CardContent>
+          {historyLoading ? (
+            <TableRowsSkeleton rows={4} />
+          ) : historyError ? (
+            <div className="flex flex-col items-start gap-3 py-4 text-sm">
+              <p className="text-danger">{historyError}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void refreshHistory(historyOffset)}
+              >
+                Try again
+              </Button>
+            </div>
+          ) : historyItems.length === 0 ? (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              No recent scans recorded yet. Submit a link or message above to create your first check.
+            </p>
+          ) : (
+            <div className="divide-y divide-border">
+              {historyItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="flex flex-col gap-2 py-3.5 sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+                >
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ThreatClassificationBadge classification={item.classification} />
+                      <span className="text-xs font-medium text-foreground">
+                        {item.risk_score} / 100
+                      </span>
+                      <Badge variant="outline">{item.input_type}</Badge>
+                    </div>
+                    <p className="break-words font-mono text-xs text-foreground">
+                      {item.input_preview}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {formatPortalDateTime(item.created_at)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!historyLoading && !historyError && historyTotal > HISTORY_LIMIT && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs text-muted-foreground">
+              <span>
+                Page {pageNumber} of {totalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={historyOffset === 0}
+                  onClick={() => {
+                    setHistoryLoading(true);
+                    setHistoryOffset(Math.max(0, historyOffset - HISTORY_LIMIT));
+                  }}
+                >
+                  Previous
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={historyOffset + HISTORY_LIMIT >= historyTotal}
+                  onClick={() => {
+                    setHistoryLoading(true);
+                    setHistoryOffset(historyOffset + HISTORY_LIMIT);
+                  }}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

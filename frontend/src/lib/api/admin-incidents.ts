@@ -1,6 +1,7 @@
 import type { AuthUser, UserRole } from "../auth";
 import { apiFetch } from "../api";
 import type {
+  AnalysisSignal,
   IncidentAttachmentPublic,
   IncidentEventType,
   IncidentSeverity,
@@ -9,6 +10,7 @@ import type {
   NoteVisibility,
   PaginatedResponse,
   ResolutionOutcome,
+  ThreatClassification,
 } from "./types";
 
 export interface AdminIncidentNote {
@@ -54,8 +56,19 @@ export interface AdminIncidentListItem {
   resolved_at: string | null;
   closed_at: string | null;
   attachment_count: number;
+  ai_risk_score?: number | null;
+  ai_classification?: ThreatClassification | string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdminIncidentAIAnalysis {
+  score: number | null;
+  classification: ThreatClassification | string | null;
+  signals: AnalysisSignal[];
+  summary: string | null;
+  model_version: string | null;
+  disclaimer: string;
 }
 
 export interface AdminIncidentDetail {
@@ -80,8 +93,12 @@ export interface AdminIncidentDetail {
   resolved_at: string | null;
   closed_at: string | null;
   ai_risk_score: number | null;
-  ai_classification: string | null;
+  ai_classification: ThreatClassification | string | null;
+  ai_signals?: AnalysisSignal[];
   ai_summary: string | null;
+  ai_model_version?: string | null;
+  ai_disclaimer?: string;
+  ai_analysis?: AdminIncidentAIAnalysis;
   attachments: IncidentAttachmentPublic[];
   notes: AdminIncidentNote[];
   events: AdminIncidentEvent[];
@@ -191,6 +208,15 @@ export async function addAdminIncidentNote(
       method: "POST",
       body: JSON.stringify({ body: body.trim(), visibility }),
     },
+  );
+}
+
+export async function reanalyzeAdminIncident(
+  incidentId: string,
+): Promise<AdminIncidentDetail> {
+  return apiFetch<AdminIncidentDetail>(
+    `/api/admin/incidents/${incidentId}/reanalyze`,
+    { method: "POST" },
   );
 }
 

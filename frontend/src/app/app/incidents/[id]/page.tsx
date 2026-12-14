@@ -2,16 +2,23 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
 import {
+  getClassificationVisuals,
   SeverityBadge,
   StatusBadge,
+  ThreatClassificationBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import {
+  MotionCountUp,
+  MotionFeedbackBanner,
+  MotionProgressBar,
+} from "@/components/motion/primitives";
 import { IncidentStatusStepper } from "@/components/app/incident-status-stepper";
 import { PageHeader } from "@/components/app/page-header";
 import {
@@ -44,8 +51,10 @@ import {
   getAdminIncidentDetail,
   listActiveInstitutionAdmins,
   overrideIncidentSeverity,
+  reanalyzeAdminIncident,
   transitionIncidentStatus,
 } from "@/lib/api/admin-incidents";
+import { formatApiError } from "@/lib/api/error-messages";
 import {
   ALLOWED_INCIDENT_TRANSITIONS,
   INCIDENT_STATUS_LABELS,
@@ -104,6 +113,8 @@ function getEventDescription(ev: {
       return `Incident resolved (${ev.to_value ?? "resolved"})`;
     case "reopened":
       return `Incident reopened (${ev.from_value ?? "resolved"} -> ${ev.to_value ?? "investigating"})`;
+    case "ai_reanalyzed":
+      return `AI analysis re-run (${ev.to_value ?? "updated"})`;
     default:
       return ev.event_type;
   }
@@ -145,6 +156,11 @@ function AdminIncidentDetailContent() {
   const [noteError, setNoteError] = useState<string | null>(null);
   const [noteMessage, setNoteMessage] = useState<string | null>(null);
 
+  const [reanalyzing, setReanalyzing] = useState(false);
+  const [reanalyzeMessage, setReanalyzeMessage] = useState<string | null>(null);
+  const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
+  const summaryRefetchAttemptedRef = useRef<string | null>(null);
+
   const syncFormFieldsFromDetail = useCallback((detail: AdminIncidentDetail) => {
     setSelectedAssignee(detail.assignee_id ?? "unassigned");
     setSelectedSeverity(detail.severity);
@@ -174,6 +190,7 @@ function AdminIncidentDetailContent() {
 
   useEffect(() => {
     if (!incidentId) return;
+    summaryRefetchAttemptedRef.current = null;
     let active = true;
 
     Promise.all([
@@ -199,6 +216,55 @@ function AdminIncidentDetailContent() {
       active = false;
     };
   }, [incidentId, syncFormFieldsFromDetail]);
+
+  // Refetch once after 5 seconds when background AI summary is not yet populated.
+  const currentSummary = incident
+    ? (incident.ai_analysis?.summary ?? incident.ai_summary)
+    : null;
+  useEffect(() => {
+    if (!incident || currentSummary) return;
+    if (summaryRefetchAttemptedRef.current === incident.id) return;
+
+    summaryRefetchAttemptedRef.current = incident.id;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      getAdminIncidentDetail(incident.id)
+        .then((fresh) => {
+          if (!active) return;
+          setIncident(fresh);
+          syncFormFieldsFromDetail(fresh);
+        })
+        .catch(() => {
+          // Non-fatal background poll retry; admin can manually trigger re-run.
+        });
+    }, 5000);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [incident, currentSummary, syncFormFieldsFromDetail]);
+
+  const handleReanalyze = async () => {
+    if (!incident) return;
+    setReanalyzeError(null);
+    setReanalyzeMessage(null);
+    setReanalyzing(true);
+    try {
+      const updated = await reanalyzeAdminIncident(incident.id);
+      setIncident(updated);
+      syncFormFieldsFromDetail(updated);
+      setReanalyzeMessage("Threat analysis and explanation updated.");
+    } catch (err) {
+      setReanalyzeError(
+        formatApiError(err, "Unable to re-run threat analysis.", {
+          rateLimit: "Rate limit reached. Try re-running analysis later.",
+        }),
+      );
+    } finally {
+      setReanalyzing(false);
+    }
+  };
 
   const handleAssignSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -481,21 +547,172 @@ function AdminIncidentDetailContent() {
             </CardContent>
           </Card>
 
-          {/* AI Analysis Placeholder */}
-          <Card>
-            <CardHeader className="border-b border-border">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle>AI analysis</CardTitle>
-                <Badge variant="secondary">Phase P3</Badge>
-              </div>
-              <CardDescription>AI analysis arrives in P3</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <p className="rounded-md border border-border bg-background p-3.5 text-sm text-muted-foreground">
-                AI analysis arrives in P3. Automated risk classification, natural-language summaries, and related-incident links are deferred to P3 rather than showing mock scores on real incidents.
-              </p>
-            </CardContent>
-          </Card>
+          {/* AI Assessment */}
+          {(() => {
+            const aiScore =
+              incident.ai_analysis?.score ?? incident.ai_risk_score ?? null;
+            const aiClassification =
+              incident.ai_analysis?.classification ??
+              incident.ai_classification ??
+              null;
+            const aiSignals =
+              incident.ai_analysis?.signals ?? incident.ai_signals ?? [];
+            const aiSummary =
+              incident.ai_analysis?.summary ?? incident.ai_summary ?? null;
+            const aiModelVersion =
+              incident.ai_analysis?.model_version ??
+              incident.ai_model_version ??
+              null;
+            const aiDisclaimer =
+              incident.ai_analysis?.disclaimer ??
+              incident.ai_disclaimer ??
+              "Automated estimate combining pattern rules and machine learning. Treat results as advisory guidance only; an authorized administrator must approve actions.";
+            const visuals = getClassificationVisuals(aiClassification);
+
+            return (
+              <Card accent={aiScore !== null ? visuals.cardAccent : "neutral"}>
+                <CardHeader className="border-b border-border">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="space-y-1">
+                      <CardTitle>AI threat analysis</CardTitle>
+                      <CardDescription>
+                        The system only suggests. Administrators decide.
+                      </CardDescription>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={reanalyzing}
+                      onClick={() => void handleReanalyze()}
+                    >
+                      <RefreshCw
+                        className={cn(
+                          "size-3.5",
+                          reanalyzing && "animate-spin motion-reduce:animate-none",
+                        )}
+                        strokeWidth={1.5}
+                      />
+                      {reanalyzing ? "Re-running..." : "Re-run analysis"}
+                    </Button>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="flex flex-col gap-5">
+                  <MotionFeedbackBanner show={Boolean(reanalyzeError)} tone="danger">
+                    {reanalyzeError}
+                  </MotionFeedbackBanner>
+                  <MotionFeedbackBanner show={Boolean(reanalyzeMessage)} tone="success">
+                    {reanalyzeMessage}
+                  </MotionFeedbackBanner>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div className="rounded-md border border-border bg-background p-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Risk score and classification
+                        </span>
+                        {aiScore !== null ? (
+                          <ThreatClassificationBadge classification={aiClassification} />
+                        ) : (
+                          <Badge variant="secondary">Not evaluated</Badge>
+                        )}
+                      </div>
+                      <p className="mt-2 text-lg font-semibold text-foreground">
+                        {aiScore !== null ? (
+                          <>
+                            <MotionCountUp value={aiScore} duration={0.5} /> / 100
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </p>
+                      {aiScore !== null && (
+                        <div className="mt-2">
+                          <MotionProgressBar
+                            percent={aiScore}
+                            barClassName={visuals.barClassName}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="rounded-md border border-border bg-background p-3.5">
+                      <span className="text-xs font-medium text-muted-foreground">
+                        Initial severity triage
+                      </span>
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <SeverityBadge severity={incident.severity} />
+                      </div>
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        Assigned by the system. You can override it.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                      Summary explanation
+                    </p>
+                    {aiSummary ? (
+                      <p className="rounded-md border border-border bg-background p-3.5 text-sm leading-relaxed text-foreground">
+                        {aiSummary}
+                      </p>
+                    ) : (
+                      <p className="rounded-md border border-border bg-background p-3.5 text-sm text-muted-foreground">
+                        Explanation is being prepared. Click Re-run analysis if this report was created before AI triage was active.
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="mb-2 text-xs font-medium text-muted-foreground">
+                      Detected signals ({aiSignals.length})
+                    </p>
+                    {aiSignals.length === 0 ? (
+                      <p className="rounded-md border border-border bg-background px-3.5 py-2.5 text-xs text-muted-foreground">
+                        No automated risk signals were recorded for this incident.
+                      </p>
+                    ) : (
+                      <div className="overflow-x-auto rounded-md border border-border">
+                        <table className="w-full border-collapse text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-border bg-background text-muted-foreground">
+                              <th className="px-3 py-2 font-medium">Signal</th>
+                              <th className="px-3 py-2 font-medium">Evidence</th>
+                              <th className="px-3 py-2 text-right font-medium">
+                                Weight
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border bg-surface">
+                            {aiSignals.map((sig) => (
+                              <tr key={sig.code}>
+                                <td className="px-3 py-2.5 align-top font-medium text-foreground">
+                                  {sig.label}
+                                </td>
+                                <td className="px-3 py-2.5 align-top text-muted-foreground">
+                                  {sig.evidence}
+                                </td>
+                                <td className="px-3 py-2.5 text-right align-top font-mono text-foreground">
+                                  {sig.weight}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1 border-t border-border pt-3 text-xs text-muted-foreground">
+                    <p>{aiDisclaimer}</p>
+                    <p>Model version: {aiModelVersion ?? "Not recorded"}</p>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })()}
 
           {/* Investigation Notes Thread */}
           <Card>

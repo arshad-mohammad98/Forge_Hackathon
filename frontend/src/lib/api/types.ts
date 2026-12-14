@@ -30,7 +30,27 @@ export type IncidentEventType =
   | "severity_changed"
   | "note_added"
   | "resolved"
-  | "reopened";
+  | "reopened"
+  | "ai_reanalyzed";
+
+export type ThreatClassification = "safe" | "suspicious" | "phishing";
+
+export type ScanInputType = "url" | "message" | "combined";
+
+export type AnomalyStatus = "open" | "reviewed" | "dismissed";
+
+export interface AnalysisSignal {
+  code: string;
+  label: string;
+  weight: number;
+  evidence: string;
+}
+
+export const THREAT_CLASSIFICATION_LABELS: Record<ThreatClassification, string> = {
+  safe: "Safe",
+  suspicious: "Suspicious",
+  phishing: "Likely phishing",
+};
 
 export type NotificationType =
   | "incident_submitted"

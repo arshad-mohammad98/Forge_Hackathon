@@ -54,6 +54,7 @@ export interface ReporterIncidentEvent {
 }
 
 export interface ReporterIncidentDetail extends ReporterIncidentSummary {
+  priority_notice?: string | null;
   attachments: IncidentAttachmentPublic[];
   notes: ReporterIncidentNote[];
   timeline: ReporterIncidentEvent[];

@@ -7,11 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import {
   INCIDENT_STATUS_LABELS,
   INCIDENT_TYPE_LABELS,
+  THREAT_CLASSIFICATION_LABELS,
   type IncidentSeverity,
   type IncidentStatus,
   type IncidentType,
+  type ThreatClassification,
 } from "@/lib/api/types";
-import { MOTION_DURATIONS, MOTION_EASE } from "@/lib/motion";
+import { MOTION_DURATIONS, MOTION_EASE, type PaletteTone } from "@/lib/motion";
 
 const SEVERITY_LABELS: Record<IncidentSeverity, string> = {
   critical: "Critical",
@@ -72,4 +74,51 @@ export function StatusBadge({ status }: { status: IncidentStatus }) {
 
 export function TypeBadge({ type }: { type: IncidentType }) {
   return <Badge variant={TYPE_VARIANTS[type]}>{INCIDENT_TYPE_LABELS[type]}</Badge>;
+}
+
+export function getClassificationVisuals(classification: string | null | undefined): {
+  label: string;
+  badgeVariant: "success" | "warning" | "destructive" | "secondary";
+  barClassName: string;
+  cardAccent: PaletteTone;
+} {
+  if (classification === "phishing") {
+    return {
+      label: THREAT_CLASSIFICATION_LABELS.phishing,
+      badgeVariant: "destructive",
+      barClassName: "bg-danger",
+      cardAccent: "coral",
+    };
+  }
+  if (classification === "suspicious") {
+    return {
+      label: THREAT_CLASSIFICATION_LABELS.suspicious,
+      badgeVariant: "warning",
+      barClassName: "bg-warning",
+      cardAccent: "amber",
+    };
+  }
+  if (classification === "safe") {
+    return {
+      label: THREAT_CLASSIFICATION_LABELS.safe,
+      badgeVariant: "success",
+      barClassName: "bg-success",
+      cardAccent: "teal",
+    };
+  }
+  return {
+    label: classification ? classification : "Pending",
+    badgeVariant: "secondary",
+    barClassName: "bg-primary",
+    cardAccent: "blue",
+  };
+}
+
+export function ThreatClassificationBadge({
+  classification,
+}: {
+  classification: ThreatClassification | string | null | undefined;
+}) {
+  const visuals = getClassificationVisuals(classification);
+  return <Badge variant={visuals.badgeVariant}>{visuals.label}</Badge>;
 }
