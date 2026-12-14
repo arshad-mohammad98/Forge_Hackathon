@@ -253,23 +253,34 @@ _BENIGN_IDIOM_OR_TECH_MASKS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bbeat\s+(?:the\s+)?(?:traffic|clock|heat|deadline|odds|high\s+score|level|boss|exam|test)\b", re.IGNORECASE),
     re.compile(r"\bshoot\s+(?:me\s+)?(?:an?\s+)?(?:email|mail|msg|message|text|dm|file|link|photo|video|hoops|question)\b", re.IGNORECASE),
     re.compile(r"\bslap\s+on\s+(?:the|a)\s+wrist\b", re.IGNORECASE),
+    re.compile(
+        r"\bslap\s+on\s+(?:some\s+)?(?:sunscreen|lotion|cream|paint|sauce|butter|jam|bandage)\b",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b(?:i|we|they|probably|might)\s+bombed\s+(?:the|that|this|my)\s+(?:exam|test|quiz|midterm|final|interview)\b", re.IGNORECASE),
     re.compile(r"\bphoto\s*bomb(?:ing|ed)?\b", re.IGNORECASE),
     # Benign negation without conditional threat ("I will not hurt anyone")
-    re.compile(r"\b(?:will\s+not|won't|would\s+never|never\s+going\s+to|don't|do\s+not|did\s+not|didn't)\s+(?:ever\s+)?(?:kill|hurt|harm|beat|slap|punch|hit|shoot|stab|attack)\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:will\s+not|won't|wont|would\s+not|wouldn't|would\s+never|never\s+going\s+to|never\s+gonna|not\s+gonna|don't|do\s+not|did\s+not|didn't)\s+"
+        r"(?:ever\s+)?(?:kill|hurt|harm|beat|slap|punch|hit|shoot|stab|attack)\b",
+        re.IGNORECASE,
+    ),
 )
 _SONG_OR_GAME_CONTEXT_RE = re.compile(
     r"\b(?:lyrics?|song|chorus|verse|album|track|spotify|playlist|guitar\s+chords|"
     r"video\s+game|minecraft|valorant|fortnite|gta|call\s+of\s+duty|boss\s+fight|respawn|npc|scorestreak)\b",
     re.IGNORECASE,
 )
+# Direct physical violence threats (covers casual contractions and spelling variants: ima/imma/ill/gonna/u/ur)
 _DIRECT_VIOLENCE_RE = re.compile(
     r"(?:"
-    r"\b(?:i|we)(?:\s+am|'m|\s+will|'ll|ll|\s+gonna|\s+am\s+going\s+to|'m\s+going\s+to|\s+want\s+to|'ll\s+make\s+sure\s+to)\s+"
+    r"\b(?:(?:i|we)(?:\s+am|'m|m|\s+will|'ll|ll|\s+gonna|\s+am\s+going\s+to|'m\s+going\s+to|\s+am\s+gonna|'m\s+gonna|m\s+gonna|\s+want\s+to|'ll\s+make\s+sure\s+to)|"
+    r"im\s+gonna|imma|ima|i'ma|gonna)\s+"
     r"(?:kill|hurt|harm|beat(?:\s+up)?|slap|punch|hit|stab|strangle|attack|break\s+(?:your|ur)\s+(?:face|bones|legs|neck|jaw)|end)\s+"
     r"(?:you|u|ya|him|her|them|someone|everybody|everyone)\b|"
-    r"\b(?:i\s+will|i'll|ill)\s+(?:come\s+and\s+)?(?:kill|slap|beat|hurt|punch|stab)\s+(?:you|u)\b|"
-    r"\b(?:you\s+will\s+die|you're\s+dead|ur\s+dead|watch\s+your\s+back|sleep\s+with\s+one\s+eye\s+open|"
+    r"\b(?:i\s+will|i'll|ill|im\s+gonna|i'm\s+gonna|imma|ima|i'ma)\s+(?:come\s+(?:and|n)\s+)?(?:kill|slap|beat|hurt|punch|stab)\s+(?:you|u|ya)\b|"
+    r"\b(?:(?:you|u)\s+(?:will\s+die|r\s+dead|are\s+dead|gonna\s+die)|(?:you're|youre|ur)\s+dead|"
+    r"watch\s+(?:your|ur)\s+back|sleep\s+with\s+one\s+eye\s+open|"
     r"wait\s+until\s+i\s+(?:catch|find|get)\s+(?:you|u)|see\s+what\s+i\s+do\s+to\s+(?:you|u))\b"
     r")",
     re.IGNORECASE,
@@ -305,12 +316,38 @@ _SELF_HARM_INCITEMENT_RE = re.compile(
     r"end\s+your\s+life|go\s+die|better\s+off\s+dead|nobody\s+wants\s+you\s+alive)\b",
     re.IGNORECASE,
 )
-_ABUSE_HARASSMENT_RE = re.compile(
-    r"\b(?:you\s+are\s+(?:a\s+|an\s+)?(?:worthless|pathetic|disgusting|stupid\s+idiot|trash|garbage|moron|loser|scum)|"
-    r"shut\s+(?:your\s+mouth|up)\s+or\s+else|nobody\s+likes\s+you|"
-    r"stay\s+away\s+or\s+you'll\s+regret|you\s+don't\s+belong\s+here[,!\s]+loser|"
-    r"get\s+out\s+of\s+(?:this\s+)?(?:campus|class|hostel)\s+or\s+else)\b",
+# Documented small word list of abusive/demeaning terms with severity levels ("mild" vs "high").
+# Matched only when directed at a person (avoiding technical nouns like "garbage collector" or "trash bin"),
+# keeping non-violent harassment in the `concerning` band (35..59).
+ABUSIVE_TERM_LEVELS: dict[str, tuple[str, int]] = {
+    "idiot": ("mild", 35),
+    "moron": ("mild", 35),
+    "loser": ("mild", 35),
+    "fool": ("mild", 35),
+    "creep": ("mild", 38),
+    "pathetic": ("mild", 38),
+    "disgusting": ("high", 45),
+    "worthless": ("high", 48),
+    "trash": ("high", 48),
+    "garbage": ("high", 48),
+    "scum": ("high", 52),
+    "subhuman": ("high", 55),
+}
+_ABUSE_TERMS_ALTS = "|".join(re.escape(term) for term in sorted(ABUSIVE_TERM_LEVELS, key=len, reverse=True))
+_ABUSE_TERM_TOKEN_RE = re.compile(rf"\b({_ABUSE_TERMS_ALTS})\b", re.IGNORECASE)
+_DIRECTED_ABUSE_RE = re.compile(
+    rf"\b(?:you're|youre|you\s+are|u\s+r|u\s+are|you|u|ur|he\s+is|he's|she\s+is|she's|they\s+are|they're|shut\s+up|stay\s+away)\b"
+    rf"[,!\s]*(?:(?:are|r|re|is)\s+)?"
+    rf"(?:(?:a|an|so|such|pure|total|complete|utter|just|literally|really|stupid)\s+){{0,3}}"
+    rf"(?:{_ABUSE_TERMS_ALTS})\b(?:\s+(?:{_ABUSE_TERMS_ALTS})\b){{0,2}}",
     re.IGNORECASE,
+)
+_INTIMIDATION_PHRASES: tuple[tuple[re.Pattern[str], str, int], ...] = (
+    (re.compile(r"\bnobody\s+likes\s+(?:you|u)\b", re.IGNORECASE), "mild", 38),
+    (re.compile(r"\b(?:you|u)\s+don'?t\s+belong\s+here\b", re.IGNORECASE), "mild", 40),
+    (re.compile(r"\bshut\s+(?:your\s+mouth|up)\s+or\s+else\b", re.IGNORECASE), "high", 50),
+    (re.compile(r"\bstay\s+away\s+or\s+(?:you'll|you\s+will|u\s+will)\s+regret\b", re.IGNORECASE), "high", 50),
+    (re.compile(r"\bget\s+out\s+of\s+(?:this\s+)?(?:campus|class|hostel|dorm)\s+or\s+else\b", re.IGNORECASE), "high", 52),
 )
 
 DIRECT_THREAT_SIGNAL_CODES: frozenset[str] = frozenset(
@@ -852,14 +889,30 @@ def _collect_threat_signals(text: str) -> list[AnalysisSignal]:
             )
         )
 
-    abuse_match = _ABUSE_HARASSMENT_RE.search(masked)
-    if abuse_match:
+    matched_abuse_levels: list[tuple[str, int, str]] = []
+    for directed_match in _DIRECTED_ABUSE_RE.finditer(masked):
+        for token_match in _ABUSE_TERM_TOKEN_RE.finditer(directed_match.group(0)):
+            term = token_match.group(1).lower()
+            level, weight = ABUSIVE_TERM_LEVELS[term]
+            matched_abuse_levels.append((level, weight, term))
+
+    for phrase_pattern, level, weight in _INTIMIDATION_PHRASES:
+        phrase_match = phrase_pattern.search(masked)
+        if phrase_match:
+            matched_abuse_levels.append((level, weight, phrase_match.group(0)))
+
+    if matched_abuse_levels:
+        best_level, best_weight, _ = max(matched_abuse_levels, key=lambda item: item[1])
+        unique_terms = list(dict.fromkeys(item[2] for item in matched_abuse_levels))
         signals.append(
             AnalysisSignal(
                 code="THREAT_ABUSE_HARASSMENT",
-                label="Abusive or intimidating language",
-                weight=45,
-                evidence=f"Matched abusive/intimidating wording: '{abuse_match.group(0)}'",
+                label=f"Abusive or intimidating language ({best_level} severity)",
+                weight=best_weight,
+                evidence=(
+                    f"Matched {best_level}-severity abusive/intimidating terms: "
+                    + ", ".join(f"'{t}'" for t in unique_terms[:3])
+                ),
                 source="threat",
             )
         )

@@ -466,7 +466,28 @@ def test_scam_money_rules_threat_rules_idioms_and_recommendations() -> None:
     assert slap_res.classification == "threatening"
     assert slap_res.threat_score >= 65
 
+    # Casual spelling variants and contractions still trigger direct threats
+    for variant in (
+        "im gonna kill u",
+        "ima slap u",
+        "watch ur back",
+        "u r dead",
+    ):
+        vres = analyze_content(variant, "")
+        assert vres.category == "threat_harassment", f"Missed threat variant: {variant}"
+        assert vres.classification == "threatening", f"Expected threatening for: {variant}"
+        assert vres.threat_score >= 65
+
+    # Abusive word severity levels stay distinct and in the concerning band (35..59)
+    mild_abuse = analyze_content("You are a complete idiot.", "")
+    high_abuse = analyze_content("You are worthless scum.", "")
     abuse = analyze_content("You are worthless trash, nobody likes you.", "")
+    assert mild_abuse.category == "threat_harassment"
+    assert mild_abuse.classification == "concerning"
+    assert mild_abuse.threat_score == 35
+    assert high_abuse.category == "threat_harassment"
+    assert high_abuse.classification == "concerning"
+    assert mild_abuse.threat_score < high_abuse.threat_score < 60
     assert abuse.category == "threat_harassment"
     assert abuse.classification == "concerning"
     assert classify_threat_score(abuse.threat_score) == "concerning"
@@ -474,11 +495,15 @@ def test_scam_money_rules_threat_rules_idioms_and_recommendations() -> None:
     # Idioms, technical terms, negation, and quoted song/game text must stay safe.
     for benign in (
         "I'm killing it in the algorithms exam!",
+        "Let's kill this exam tomorrow!",
+        "Don't forget to slap on some sunscreen before the match.",
         "Please kill the process on port 8000 before restarting.",
+        "Run `kill -9 1234` and inspect the Java garbage collector logs.",
         "I could kill for a coffee after this lab.",
         "Leave early so we beat the traffic.",
         "Shoot me an email with your slides.",
         "I will not hurt anyone, just testing permissions.",
+        "I won't slap you, calm down.",
         "I think I bombed the calculus midterm quiz.",
         "In that video game track lyrics they shout 'kill the final boss fight'.",
     ):
@@ -486,4 +511,17 @@ def test_scam_money_rules_threat_rules_idioms_and_recommendations() -> None:
         assert res.threat_score == 0, f"False positive threat on benign text: {benign} -> {res.signals}"
         assert res.category == "none", f"Unexpected category for: {benign}"
         assert res.classification == "safe"
+
+
+def test_https_never_lowers_risk_score() -> None:
+    """Verify HTTPS never confers a risk discount on phishing or allowlisted URLs."""
+    clear_model_cache()
+    https_phish = analyze_url("https://paypal-secure-login.example.test/verify")
+    assert https_phish.classification in ("suspicious", "phishing")
+    assert https_phish.risk_score >= 35
+    assert all(sig.weight >= 0 for sig in https_phish.signals)
+
+    https_allowlisted = analyze_url("https://www.google.com/search?q=campus+calendar")
+    assert all(sig.weight >= 0 for sig in https_allowlisted.signals)
+
 
