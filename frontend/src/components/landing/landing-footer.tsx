@@ -1,0 +1,84 @@
+import Link from "next/link";
+
+import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
+
+export function LandingFooter() {
+  return (
+    <footer className="border-t border-border bg-surface py-12">
+      <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
+        <div className="grid gap-10 md:grid-cols-12">
+          <div className="md:col-span-6">
+            <Link
+              href="/"
+              className="font-serif text-lg font-semibold tracking-tight text-foreground"
+            >
+              {BRAND_NAME}
+            </Link>
+            <p className="mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
+              {BRAND_TAGLINE}. Built for colleges and universities to coordinate
+              reporting, triage, and audit records.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-8 sm:gap-12 md:col-span-6 md:justify-self-end">
+            <div>
+              <h2 className="text-xs font-semibold text-foreground">Product</h2>
+              <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
+                <li>
+                  <a
+                    href="#how-it-works"
+                    className="transition-colors duration-150 hover:text-foreground"
+                  >
+                    How it works
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="#features"
+                    className="transition-colors duration-150 hover:text-foreground"
+                  >
+                    Features
+                  </a>
+                </li>
+                <li>
+                  <a
+                    href="#faq"
+                    className="transition-colors duration-150 hover:text-foreground"
+                  >
+                    FAQ
+                  </a>
+                </li>
+              </ul>
+            </div>
+
+            <div>
+              <h2 className="text-xs font-semibold text-foreground">Account</h2>
+              <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
+                <li>
+                  <Link
+                    href="/login"
+                    className="transition-colors duration-150 hover:text-foreground"
+                  >
+                    Sign in
+                  </Link>
+                </li>
+                <li>
+                  <Link
+                    href="/register"
+                    className="transition-colors duration-150 hover:text-foreground"
+                  >
+                    Create account
+                  </Link>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-10 border-t border-border pt-6 text-xs text-muted-foreground">
+          Prototype. All data shown is synthetic.
+        </div>
+      </div>
+    </footer>
+  );
+}

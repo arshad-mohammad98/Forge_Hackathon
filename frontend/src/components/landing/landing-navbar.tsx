@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Menu, X } from "lucide-react";
+
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useAuth } from "@/lib/auth";
+import { BRAND_NAME } from "@/lib/brand";
+
+const NAV_ANCHORS = [
+  { label: "How it works", href: "#how-it-works" },
+  { label: "Features", href: "#features" },
+  { label: "Who it's for", href: "#who-its-for" },
+  { label: "FAQ", href: "#faq" },
+] as const;
+
+export function LandingNavbar() {
+  const { user, logout } = useAuth();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
+  const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDrawerOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  return (
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-surface">
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
+        <div className="flex items-center gap-8">
+          <Link
+            href="/"
+            className="font-serif text-xl font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-sm"
+          >
+            {BRAND_NAME}
+          </Link>
+
+          <nav
+            aria-label="Primary sections"
+            className="hidden items-center gap-6 md:flex"
+          >
+            {NAV_ANCHORS.map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="rounded-sm text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                {item.label}
+              </a>
+            ))}
+          </nav>
+        </div>
+
+        <div className="hidden items-center gap-2 md:flex">
+          {user ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void logout()}
+                className={buttonVariants({ variant: "ghost" })}
+              >
+                Sign out
+              </button>
+              <Link
+                href={portalHref}
+                className={buttonVariants({ variant: "default" })}
+              >
+                Open portal
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link
+                href="/login"
+                className={buttonVariants({ variant: "ghost" })}
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/register"
+                className={buttonVariants({ variant: "default" })}
+              >
+                Create account
+              </Link>
+            </>
+          )}
+        </div>
+
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="Open navigation menu"
+          aria-expanded={drawerOpen}
+          aria-controls="landing-mobile-drawer"
+          onClick={() => setDrawerOpen(true)}
+          className="md:hidden"
+        >
+          <Menu className="size-4" strokeWidth={1.5} aria-hidden="true" />
+        </Button>
+      </div>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end md:hidden">
+          <button
+            type="button"
+            aria-label="Close navigation backdrop"
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 bg-foreground/25"
+          />
+          <aside
+            id="landing-mobile-drawer"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Site navigation"
+            className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-l border-border bg-surface shadow-(--shadow-popover)"
+          >
+            <div className="flex h-16 items-center justify-between border-b border-border px-5">
+              <span className="font-serif text-lg font-semibold text-foreground">
+                {BRAND_NAME}
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close navigation menu"
+                onClick={() => setDrawerOpen(false)}
+              >
+                <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
+              </Button>
+            </div>
+
+            <nav
+              aria-label="Mobile sections"
+              className="flex flex-1 flex-col gap-1 p-4"
+            >
+              {NAV_ANCHORS.map((item) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setDrawerOpen(false)}
+                  className="flex h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {item.label}
+                </a>
+              ))}
+            </nav>
+
+            <div className="flex flex-col gap-2 border-t border-border p-4">
+              {user ? (
+                <>
+                  <Link
+                    href={portalHref}
+                    onClick={() => setDrawerOpen(false)}
+                    className={buttonVariants({ variant: "default" })}
+                  >
+                    Open portal
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      void logout();
+                    }}
+                  >
+                    Sign out
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Link
+                    href="/register"
+                    onClick={() => setDrawerOpen(false)}
+                    className={buttonVariants({ variant: "default" })}
+                  >
+                    Create account
+                  </Link>
+                  <Link
+                    href="/login"
+                    onClick={() => setDrawerOpen(false)}
+                    className={buttonVariants({ variant: "outline" })}
+                  >
+                    Sign in
+                  </Link>
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+    </header>
+  );
+}
