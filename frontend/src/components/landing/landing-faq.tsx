@@ -1,4 +1,15 @@
-import { Minus, Plus } from "lucide-react";
+"use client";
+
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { cn } from "cn";
+
+import {
+  MotionReveal,
+  useSafeReducedMotion,
+} from "@/components/motion/primitives";
+import { MOTION_DURATIONS, MOTION_EASE } from "@/lib/motion";
 
 const FAQ_ITEMS = [
   {
@@ -34,6 +45,13 @@ const FAQ_ITEMS = [
 ] as const;
 
 export function LandingFaq() {
+  const prefersReduced = useSafeReducedMotion();
+  const [openIndices, setOpenIndices] = useState<Record<number, boolean>>({});
+
+  const toggleIndex = (idx: number) => {
+    setOpenIndices((prev) => ({ ...prev, [idx]: !prev[idx] }));
+  };
+
   return (
     <section
       id="faq"
@@ -41,7 +59,7 @@ export function LandingFaq() {
       className="scroll-mt-16 bg-background py-14 lg:py-24"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-        <div className="mb-10 max-w-2xl">
+        <MotionReveal className="mb-10 max-w-2xl">
           <h2
             id="faq-heading"
             className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
@@ -52,29 +70,64 @@ export function LandingFaq() {
             Direct answers about access, data boundaries, link safety, and how
             the prototype operates.
           </p>
-        </div>
+        </MotionReveal>
 
-        <div className="max-w-3xl divide-y divide-border rounded-lg border border-border bg-surface">
-          {FAQ_ITEMS.map((item) => (
-            <details key={item.question} className="group px-5">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-sm py-4 text-left text-base font-medium text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 [&::-webkit-details-marker]:hidden">
-                <span>{item.question}</span>
-                <Plus
-                  className="size-4 shrink-0 text-muted-foreground group-open:hidden"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-                <Minus
-                  className="hidden size-4 shrink-0 text-primary group-open:block"
-                  strokeWidth={1.5}
-                  aria-hidden="true"
-                />
-              </summary>
-              <div className="pb-4 pr-8 text-sm leading-relaxed text-muted-foreground">
-                {item.answer}
+        <div className="max-w-3xl divide-y divide-border rounded-lg border border-border bg-surface shadow-sm">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = Boolean(openIndices[idx]);
+            const panelId = `faq-panel-${idx}`;
+            const triggerId = `faq-trigger-${idx}`;
+            return (
+              <div key={item.question} className="px-5">
+                <h3>
+                  <button
+                    id={triggerId}
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-controls={panelId}
+                    onClick={() => toggleIndex(idx)}
+                    className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-sm py-4 text-left text-base font-medium text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <span>{item.question}</span>
+                    <ChevronDown
+                      className={cn(
+                        "size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none",
+                        isOpen && "rotate-180 text-primary",
+                      )}
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </h3>
+
+                <AnimatePresence initial={false}>
+                  {isOpen && (
+                    <motion.div
+                      id={panelId}
+                      role="region"
+                      aria-labelledby={triggerId}
+                      initial={
+                        prefersReduced ? false : { height: 0, opacity: 0 }
+                      }
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={
+                        prefersReduced ? undefined : { height: 0, opacity: 0 }
+                      }
+                      transition={{
+                        duration: MOTION_DURATIONS.base,
+                        ease: MOTION_EASE,
+                      }}
+                      className="overflow-hidden"
+                    >
+                      <div className="pb-4 pr-8 text-sm leading-relaxed text-muted-foreground">
+                        {item.answer}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
-            </details>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>

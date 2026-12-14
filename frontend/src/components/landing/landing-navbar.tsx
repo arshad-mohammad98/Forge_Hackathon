@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
+import { FAST_TRANSITION, MOTION_EASE } from "@/lib/motion";
 
 const NAV_ANCHORS = [
   { label: "How it works", href: "#how-it-works" },
@@ -18,6 +21,7 @@ const NAV_ANCHORS = [
 export function LandingNavbar() {
   const { user, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const prefersReduced = useSafeReducedMotion();
 
   const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
 
@@ -33,12 +37,12 @@ export function LandingNavbar() {
   }, [drawerOpen]);
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-surface">
+    <header className="sticky top-0 z-40 w-full border-b border-border bg-surface shadow-sm">
       <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-8">
           <Link
             href="/"
-            className="font-serif text-xl font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 rounded-sm"
+            className="rounded-sm font-serif text-xl font-semibold tracking-tight text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
           >
             {BRAND_NAME}
           </Link>
@@ -51,7 +55,7 @@ export function LandingNavbar() {
               <a
                 key={item.href}
                 href={item.href}
-                className="rounded-sm text-sm text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="link-underline rounded-sm text-sm text-muted-foreground transition-colors duration-150 hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {item.label}
               </a>
@@ -108,95 +112,105 @@ export function LandingNavbar() {
         </Button>
       </div>
 
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end md:hidden">
-          <button
-            type="button"
-            aria-label="Close navigation backdrop"
-            onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 bg-foreground/25"
-          />
-          <aside
-            id="landing-mobile-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Site navigation"
-            className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-l border-border bg-surface shadow-(--shadow-popover)"
-          >
-            <div className="flex h-16 items-center justify-between border-b border-border px-5">
-              <span className="font-serif text-lg font-semibold text-foreground">
-                {BRAND_NAME}
-              </span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Close navigation menu"
-                onClick={() => setDrawerOpen(false)}
-              >
-                <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
-              </Button>
-            </div>
-
-            <nav
-              aria-label="Mobile sections"
-              className="flex flex-1 flex-col gap-1 p-4"
+      <AnimatePresence>
+        {drawerOpen && (
+          <div className="fixed inset-0 z-50 flex justify-end md:hidden">
+            <motion.button
+              type="button"
+              aria-label="Close navigation backdrop"
+              initial={prefersReduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0 }}
+              transition={FAST_TRANSITION}
+              onClick={() => setDrawerOpen(false)}
+              className="fixed inset-0 bg-foreground/25"
+            />
+            <motion.aside
+              id="landing-mobile-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Site navigation"
+              initial={prefersReduced ? false : { x: 24, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={prefersReduced ? undefined : { x: 24, opacity: 0 }}
+              transition={{ duration: 0.2, ease: MOTION_EASE }}
+              className="relative z-10 flex h-full w-72 max-w-[85vw] flex-col border-l border-border bg-surface shadow-lg"
             >
-              {NAV_ANCHORS.map((item) => (
-                <a
-                  key={item.href}
-                  href={item.href}
+              <div className="flex h-16 items-center justify-between border-b border-border px-5">
+                <span className="font-serif text-lg font-semibold text-foreground">
+                  {BRAND_NAME}
+                </span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Close navigation menu"
                   onClick={() => setDrawerOpen(false)}
-                  className="flex h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {item.label}
-                </a>
-              ))}
-            </nav>
+                  <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
+                </Button>
+              </div>
 
-            <div className="flex flex-col gap-2 border-t border-border p-4">
-              {user ? (
-                <>
-                  <Link
-                    href={portalHref}
+              <nav
+                aria-label="Mobile sections"
+                className="flex flex-1 flex-col gap-1 p-4"
+              >
+                {NAV_ANCHORS.map((item) => (
+                  <a
+                    key={item.href}
+                    href={item.href}
                     onClick={() => setDrawerOpen(false)}
-                    className={buttonVariants({ variant: "default" })}
+                    className="flex h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-primary-tint hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    Open portal
-                  </Link>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setDrawerOpen(false);
-                      void logout();
-                    }}
-                  >
-                    Sign out
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    href="/register"
-                    onClick={() => setDrawerOpen(false)}
-                    className={buttonVariants({ variant: "default" })}
-                  >
-                    Create account
-                  </Link>
-                  <Link
-                    href="/login"
-                    onClick={() => setDrawerOpen(false)}
-                    className={buttonVariants({ variant: "outline" })}
-                  >
-                    Sign in
-                  </Link>
-                </>
-              )}
-            </div>
-          </aside>
-        </div>
-      )}
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+
+              <div className="flex flex-col gap-2 border-t border-border p-4">
+                {user ? (
+                  <>
+                    <Link
+                      href={portalHref}
+                      onClick={() => setDrawerOpen(false)}
+                      className={buttonVariants({ variant: "default" })}
+                    >
+                      Open portal
+                    </Link>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setDrawerOpen(false);
+                        void logout();
+                      }}
+                    >
+                      Sign out
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <Link
+                      href="/register"
+                      onClick={() => setDrawerOpen(false)}
+                      className={buttonVariants({ variant: "default" })}
+                    >
+                      Create account
+                    </Link>
+                    <Link
+                      href="/login"
+                      onClick={() => setDrawerOpen(false)}
+                      className={buttonVariants({ variant: "outline" })}
+                    >
+                      Sign in
+                    </Link>
+                  </>
+                )}
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

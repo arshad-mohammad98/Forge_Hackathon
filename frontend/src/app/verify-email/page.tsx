@@ -3,8 +3,10 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 
 import { SiteShell } from "@/components/layout/site-shell";
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -18,6 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiFetch } from "@/lib/api";
 import { BRAND_NAME } from "@/lib/brand";
+import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 
 interface VerifyEmailResponse {
   message: string;
@@ -28,6 +31,7 @@ type VerifyState = "idle" | "verifying" | "success" | "error";
 
 function VerifyEmailInner() {
   const searchParams = useSearchParams();
+  const prefersReduced = useSafeReducedMotion();
   const queryToken = searchParams.get("token")?.trim() ?? "";
 
   const [manualToken, setManualToken] = useState(queryToken);
@@ -116,7 +120,13 @@ function VerifyEmailInner() {
   };
 
   return (
-    <section className="mx-auto flex w-full max-w-[460px] flex-1 flex-col justify-center px-4 py-12 sm:py-16">
+    <motion.section
+      data-cg-motion="true"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
+      className="mx-auto flex w-full max-w-[460px] flex-1 flex-col justify-center px-4 py-12 sm:py-16"
+    >
       <div className="mb-6 text-center">
         <Link
           href="/"
@@ -126,7 +136,7 @@ function VerifyEmailInner() {
         </Link>
       </div>
 
-      <Card>
+      <Card accent="blue" className="shadow-md">
         {state === "verifying" && (
           <CardContent className="flex flex-col gap-2 py-8 text-center">
             <h1 className="font-serif text-2xl font-semibold text-foreground">
@@ -193,14 +203,20 @@ function VerifyEmailInner() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
-              {state === "error" && errorMessage && (
-                <div
-                  role="alert"
-                  className="rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
-                >
-                  {errorMessage}
-                </div>
-              )}
+              <AnimatePresence initial={false}>
+                {state === "error" && errorMessage && (
+                  <motion.div
+                    role="alert"
+                    variants={prefersReduced ? undefined : errorSlideVariants}
+                    initial={prefersReduced ? false : "hidden"}
+                    animate="visible"
+                    exit={prefersReduced ? undefined : "exit"}
+                    className="rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
+                  >
+                    {errorMessage}
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <form
                 onSubmit={handleManualSubmit}
@@ -232,7 +248,7 @@ function VerifyEmailInner() {
           </>
         )}
       </Card>
-    </section>
+    </motion.section>
   );
 }
 

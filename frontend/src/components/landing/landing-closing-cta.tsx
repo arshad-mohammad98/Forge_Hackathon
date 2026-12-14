@@ -1,14 +1,17 @@
+"use client";
+
 import Link from "next/link";
 
+import { MotionReveal } from "@/components/motion/primitives";
 import { buttonVariants } from "@/components/ui/button";
 
 export function LandingClosingCta() {
   return (
     <section
       aria-labelledby="closing-cta-heading"
-      className="border-t border-border bg-accent-subtle py-14 lg:py-20"
+      className="bg-wash-cta border-t border-border py-14 lg:py-20"
     >
-      <div className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-6 px-4 sm:px-6 lg:flex-row lg:items-center">
+      <MotionReveal className="mx-auto flex max-w-[1200px] flex-col items-start justify-between gap-6 px-4 sm:px-6 lg:flex-row lg:items-center">
         <div className="max-w-xl">
           <h2
             id="closing-cta-heading"
@@ -36,7 +39,7 @@ export function LandingClosingCta() {
             Sign in
           </Link>
         </div>
-      </div>
+      </MotionReveal>
     </section>
   );
 }

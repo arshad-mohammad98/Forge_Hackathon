@@ -32,11 +32,11 @@ export function CardGridSkeleton({ count = 4 }: { count?: number }) {
       {Array.from({ length: count }).map((_, idx) => (
         <Card key={idx}>
           <CardHeader className="pb-2">
-            <div className="h-3.5 w-24 rounded-md bg-neutral-subtle" />
-            <div className="mt-2 h-7 w-16 rounded-md bg-neutral-subtle" />
+            <div className="skeleton-shimmer h-3.5 w-24 rounded-md" />
+            <div className="skeleton-shimmer mt-2 h-7 w-16 rounded-md" />
           </CardHeader>
           <CardContent>
-            <div className="h-3 w-36 rounded-md bg-neutral-subtle" />
+            <div className="skeleton-shimmer h-3 w-36 rounded-md" />
           </CardContent>
         </Card>
       ))}
@@ -50,7 +50,7 @@ export function TableRowsSkeleton({ rows = 5 }: { rows?: number }) {
       {Array.from({ length: rows }).map((_, idx) => (
         <div
           key={idx}
-          className="h-11 w-full rounded-md border border-border bg-neutral-subtle"
+          className="skeleton-shimmer h-11 w-full rounded-md border border-border"
         />
       ))}
     </div>

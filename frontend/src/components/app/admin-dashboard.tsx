@@ -2,11 +2,18 @@
 
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -15,7 +22,13 @@ import {
   YAxis,
 } from "recharts";
 
+import {
+  MotionCountUp,
+  MotionFeedbackBanner,
+  useSafeReducedMotion,
+} from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
+import { TONE_CLASSES } from "@/lib/motion";
 import {
   CardGridSkeleton,
   formatPortalDateTime,
@@ -54,6 +67,7 @@ function formatShortDate(isoDate: string): string {
 }
 
 function AdminDashboardContent() {
+  const prefersReduced = useSafeReducedMotion();
   const [mounted, setMounted] = useState(false);
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
   const [timeseries, setTimeseries] = useState<DashboardTimeseriesResponse | null>(
@@ -173,7 +187,7 @@ function AdminDashboardContent() {
   if (loading) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="h-16 rounded-md bg-neutral-subtle" />
+        <div className="skeleton-shimmer h-16 rounded-md" />
         <CardGridSkeleton count={4} />
         <TableRowsSkeleton rows={5} />
       </div>
@@ -228,11 +242,21 @@ function AdminDashboardContent() {
 
       {/* Stat Cards */}
       <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card accent="blue" interactive>
           <CardHeader className="pb-1">
-            <CardDescription className="text-xs">Total incidents</CardDescription>
-            <p className="text-3xl font-normal tracking-tight text-foreground">
-              {summary?.total_incidents ?? 0}
+            <div className="flex items-center justify-between gap-2">
+              <CardDescription className="text-xs">
+                Total incidents
+              </CardDescription>
+              <span
+                aria-hidden="true"
+                className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.blue.iconBox}`}
+              >
+                <ShieldAlert className="size-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <p className="text-3xl font-normal tracking-tight text-primary-dark">
+              <MotionCountUp value={summary?.total_incidents ?? 0} />
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
@@ -243,13 +267,21 @@ function AdminDashboardContent() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card accent="coral" interactive>
           <CardHeader className="pb-1">
-            <CardDescription className="text-xs">
-              High or critical open
-            </CardDescription>
-            <p className="text-3xl font-normal tracking-tight text-foreground">
-              {summary?.high_critical_open ?? 0}
+            <div className="flex items-center justify-between gap-2">
+              <CardDescription className="text-xs">
+                High or critical open
+              </CardDescription>
+              <span
+                aria-hidden="true"
+                className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.coral.iconBox}`}
+              >
+                <AlertTriangle className="size-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <p className="text-3xl font-normal tracking-tight text-coral-dark">
+              <MotionCountUp value={summary?.high_critical_open ?? 0} />
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
@@ -257,13 +289,21 @@ function AdminDashboardContent() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card accent="amber" interactive>
           <CardHeader className="pb-1">
-            <CardDescription className="text-xs">
-              Open triage queue
-            </CardDescription>
-            <p className="text-3xl font-normal tracking-tight text-foreground">
-              {summary?.open_incidents ?? 0}
+            <div className="flex items-center justify-between gap-2">
+              <CardDescription className="text-xs">
+                Open triage queue
+              </CardDescription>
+              <span
+                aria-hidden="true"
+                className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.amber.iconBox}`}
+              >
+                <Clock3 className="size-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <p className="text-3xl font-normal tracking-tight text-amber-dark">
+              <MotionCountUp value={summary?.open_incidents ?? 0} />
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
@@ -272,13 +312,21 @@ function AdminDashboardContent() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card accent="teal" interactive>
           <CardHeader className="pb-1">
-            <CardDescription className="text-xs">
-              Resolved in last 7 days
-            </CardDescription>
-            <p className="text-3xl font-normal tracking-tight text-foreground">
-              {summary?.resolved_last_7_days ?? 0}
+            <div className="flex items-center justify-between gap-2">
+              <CardDescription className="text-xs">
+                Resolved in last 7 days
+              </CardDescription>
+              <span
+                aria-hidden="true"
+                className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.teal.iconBox}`}
+              >
+                <CheckCircle2 className="size-4" strokeWidth={1.75} />
+              </span>
+            </div>
+            <p className="text-3xl font-normal tracking-tight text-teal-dark">
+              <MotionCountUp value={summary?.resolved_last_7_days ?? 0} />
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
@@ -291,7 +339,7 @@ function AdminDashboardContent() {
 
       {/* Recharts Visualizations */}
       <section className="grid gap-4 lg:grid-cols-2">
-        <Card>
+        <Card accent="blue">
           <CardHeader>
             <CardTitle>Incidents reported over last 30 days</CardTitle>
             <CardDescription>
@@ -328,16 +376,20 @@ function AdminDashboardContent() {
                           borderRadius: "6px",
                           color: "var(--foreground)",
                           fontSize: "12px",
+                          boxShadow: "var(--shadow-md)",
                         }}
                       />
                       <Line
                         type="monotone"
                         dataKey="count"
                         name="Incidents"
-                        stroke="var(--primary)"
-                        strokeWidth={1.75}
+                        stroke="var(--chart-1)"
+                        strokeWidth={2}
                         dot={false}
                         activeDot={{ r: 4 }}
+                        isAnimationActive={!prefersReduced}
+                        animationDuration={800}
+                        animationEasing="ease-out"
                       />
                     </LineChart>
                   </ResponsiveContainer>
@@ -347,13 +399,13 @@ function AdminDashboardContent() {
                   </div>
                 )
               ) : (
-                <div className="h-full rounded-md bg-neutral-subtle" />
+                <div className="skeleton-shimmer h-full rounded-md" />
               )}
             </div>
           </CardContent>
         </Card>
 
-        <Card>
+        <Card accent="teal">
           <CardHeader>
             <CardTitle>Risk score by department</CardTitle>
             <CardDescription>
@@ -389,14 +441,33 @@ function AdminDashboardContent() {
                           borderRadius: "6px",
                           color: "var(--foreground)",
                           fontSize: "12px",
+                          boxShadow: "var(--shadow-md)",
                         }}
                       />
                       <Bar
                         dataKey="risk_score"
                         name="Risk score"
-                        fill="var(--primary)"
                         radius={[4, 4, 0, 0]}
-                      />
+                        isAnimationActive={!prefersReduced}
+                        animationDuration={800}
+                        animationEasing="ease-out"
+                      >
+                        {departments.map((dept, index) => {
+                          const chartVars = [
+                            "var(--chart-1)",
+                            "var(--chart-2)",
+                            "var(--chart-3)",
+                            "var(--chart-4)",
+                            "var(--chart-5)",
+                          ];
+                          return (
+                            <Cell
+                              key={dept.department_id}
+                              fill={chartVars[index % chartVars.length]}
+                            />
+                          );
+                        })}
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -405,7 +476,7 @@ function AdminDashboardContent() {
                   </div>
                 )
               ) : (
-                <div className="h-full rounded-md bg-neutral-subtle" />
+                <div className="skeleton-shimmer h-full rounded-md" />
               )}
             </div>
           </CardContent>
@@ -457,17 +528,16 @@ function AdminDashboardContent() {
                 />
               </div>
 
-              {announceError && (
-                <p className="rounded-md border border-danger/30 bg-danger-subtle px-3 py-2 text-xs text-danger">
-                  {announceError}
-                </p>
-              )}
+              <MotionFeedbackBanner show={Boolean(announceError)} tone="danger">
+                {announceError}
+              </MotionFeedbackBanner>
 
-              {announceSuccess && (
-                <p className="rounded-md border border-success/30 bg-success-subtle px-3 py-2 text-xs text-success">
-                  {announceSuccess}
-                </p>
-              )}
+              <MotionFeedbackBanner
+                show={Boolean(announceSuccess)}
+                tone="success"
+              >
+                {announceSuccess}
+              </MotionFeedbackBanner>
 
               <Button type="submit" disabled={announcing} className="w-full">
                 {announcing ? "Sending..." : "Send announcement"}

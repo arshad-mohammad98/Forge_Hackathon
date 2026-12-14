@@ -1,3 +1,8 @@
+"use client";
+
+import { motion } from "motion/react";
+
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import {
   INCIDENT_STATUS_LABELS,
@@ -6,6 +11,7 @@ import {
   type IncidentStatus,
   type IncidentType,
 } from "@/lib/api/types";
+import { MOTION_DURATIONS, MOTION_EASE } from "@/lib/motion";
 
 const SEVERITY_LABELS: Record<IncidentSeverity, string> = {
   critical: "Critical",
@@ -14,7 +20,19 @@ const SEVERITY_LABELS: Record<IncidentSeverity, string> = {
   low: "Low",
 };
 
+const TYPE_VARIANTS: Record<
+  IncidentType,
+  "coral" | "amber" | "violet" | "teal" | "secondary"
+> = {
+  phishing: "coral",
+  suspicious_login: "amber",
+  malware: "violet",
+  data_exposure: "teal",
+  other: "secondary",
+};
+
 export function SeverityBadge({ severity }: { severity: IncidentSeverity }) {
+  const prefersReduced = useSafeReducedMotion();
   const variant =
     severity === "critical"
       ? "destructive"
@@ -22,14 +40,36 @@ export function SeverityBadge({ severity }: { severity: IncidentSeverity }) {
         ? "warning"
         : "secondary";
 
-  return <Badge variant={variant}>{SEVERITY_LABELS[severity]}</Badge>;
+  return (
+    <motion.span
+      key={severity}
+      initial={prefersReduced ? false : { opacity: 0.45, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASE }}
+      className="inline-flex"
+    >
+      <Badge variant={variant}>{SEVERITY_LABELS[severity]}</Badge>
+    </motion.span>
+  );
 }
 
 export function StatusBadge({ status }: { status: IncidentStatus }) {
+  const prefersReduced = useSafeReducedMotion();
   const variant = status === "resolved" ? "success" : "secondary";
-  return <Badge variant={variant}>{INCIDENT_STATUS_LABELS[status]}</Badge>;
+
+  return (
+    <motion.span
+      key={status}
+      initial={prefersReduced ? false : { opacity: 0.45, scale: 0.96 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={{ duration: MOTION_DURATIONS.base, ease: MOTION_EASE }}
+      className="inline-flex"
+    >
+      <Badge variant={variant}>{INCIDENT_STATUS_LABELS[status]}</Badge>
+    </motion.span>
+  );
 }
 
 export function TypeBadge({ type }: { type: IncidentType }) {
-  return <Badge variant="secondary">{INCIDENT_TYPE_LABELS[type]}</Badge>;
+  return <Badge variant={TYPE_VARIANTS[type]}>{INCIDENT_TYPE_LABELS[type]}</Badge>;
 }

@@ -1,5 +1,8 @@
+"use client";
+
 import { Check } from "lucide-react";
 
+import { MotionReveal } from "@/components/motion/primitives";
 import { BRAND_NAME } from "@/lib/brand";
 
 const COMPARISON_ROWS = [
@@ -28,7 +31,7 @@ export function LandingProblemApproach() {
       className="bg-background py-14 lg:py-24"
     >
       <div className="mx-auto grid max-w-[1200px] items-start gap-10 px-4 sm:px-6 lg:grid-cols-12">
-        <div className="flex flex-col gap-4 lg:col-span-5">
+        <MotionReveal className="flex flex-col gap-4 lg:col-span-5">
           <h2
             id="problem-approach-heading"
             className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl sm:leading-tight"
@@ -46,34 +49,38 @@ export function LandingProblemApproach() {
             queue where every report gets tracked, checked for links to other
             incidents, and resolved with clear approval.
           </p>
-        </div>
+        </MotionReveal>
 
-        <div className="lg:col-span-7">
-          <div className="overflow-x-auto rounded-lg border border-border bg-surface">
+        <MotionReveal delay={0.08} className="lg:col-span-7">
+          <div className="overflow-x-auto rounded-lg border border-border border-t-[3px] border-t-primary bg-surface shadow-sm transition-shadow duration-200 hover:shadow-md">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-border">
                   <th className="w-1/2 px-5 py-3.5 font-medium text-muted-foreground">
                     Without a shared system
                   </th>
-                  <th className="w-1/2 border-l border-border bg-accent-subtle/40 px-5 py-3.5 font-semibold text-foreground">
+                  <th className="w-1/2 border-l border-border bg-primary-tint/55 px-5 py-3.5 font-semibold text-primary-dark">
                     With {BRAND_NAME}
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {COMPARISON_ROWS.map((row) => (
-                  <tr key={row.withBrand}>
+                  <tr
+                    key={row.withBrand}
+                    className="transition-colors duration-150 hover:bg-background/60"
+                  >
                     <td className="px-5 py-3.5 text-muted-foreground">
                       {row.without}
                     </td>
-                    <td className="border-l border-border bg-accent-subtle/20 px-5 py-3.5 text-foreground">
-                      <span className="flex items-start gap-2">
-                        <Check
-                          className="mt-0.5 size-4 shrink-0 text-success"
-                          strokeWidth={1.5}
+                    <td className="border-l border-border bg-primary-tint/25 px-5 py-3.5 text-foreground">
+                      <span className="flex items-start gap-2.5">
+                        <span
                           aria-hidden="true"
-                        />
+                          className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-teal-tint text-teal-dark"
+                        >
+                          <Check className="size-3.5" strokeWidth={2} />
+                        </span>
                         <span>{row.withBrand}</span>
                       </span>
                     </td>
@@ -82,7 +89,7 @@ export function LandingProblemApproach() {
               </tbody>
             </table>
           </div>
-        </div>
+        </MotionReveal>
       </div>
     </section>
   );

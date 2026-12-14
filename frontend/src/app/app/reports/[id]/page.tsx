@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
 import {
@@ -11,6 +10,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { IncidentStatusStepper } from "@/components/app/incident-status-stepper";
 import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
@@ -34,11 +34,7 @@ import {
   getReporterIncidentDetail,
   type ReporterIncidentDetail,
 } from "@/lib/api/incidents";
-import {
-  INCIDENT_STATUS_LABELS,
-  INCIDENT_STATUS_ORDER,
-  RESOLUTION_OUTCOME_LABELS,
-} from "@/lib/api/types";
+import { RESOLUTION_OUTCOME_LABELS } from "@/lib/api/types";
 
 function ReporterIncidentDetailContent() {
   const params = useParams<{ id: string }>();
@@ -127,7 +123,6 @@ function ReporterIncidentDetailContent() {
     );
   }
 
-  const currentStepIdx = INCIDENT_STATUS_ORDER.indexOf(incident.status);
   const isClosed = incident.status === "closed";
 
   return (
@@ -156,56 +151,10 @@ function ReporterIncidentDetailContent() {
         </CardHeader>
 
         <CardContent>
-          <p className="mb-3 text-xs font-medium text-muted-foreground">
-            Investigation progress
-          </p>
-          <ol className="flex flex-wrap items-center gap-y-3 sm:flex-nowrap">
-            {INCIDENT_STATUS_ORDER.map((step, idx) => {
-              const isDone = idx < currentStepIdx;
-              const isCurrent = step === incident.status;
-              return (
-                <li
-                  key={step}
-                  className={cn(
-                    "flex items-center",
-                    idx < INCIDENT_STATUS_ORDER.length - 1 ? "flex-1" : "",
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={cn(
-                        "flex size-3.5 shrink-0 items-center justify-center rounded-full border",
-                        isDone
-                          ? "border-primary bg-primary"
-                          : isCurrent
-                            ? "border-2 border-primary bg-surface ring-2 ring-primary/25"
-                            : "border-border bg-surface",
-                      )}
-                      aria-hidden="true"
-                    />
-                    <span
-                      className={cn(
-                        "whitespace-nowrap text-xs",
-                        isCurrent
-                          ? "font-semibold text-primary"
-                          : isDone
-                            ? "font-medium text-foreground"
-                            : "text-muted-foreground",
-                      )}
-                    >
-                      {INCIDENT_STATUS_LABELS[step]}
-                    </span>
-                  </div>
-                  {idx < INCIDENT_STATUS_ORDER.length - 1 && (
-                    <div
-                      className="mx-3 hidden h-px flex-1 bg-border sm:block"
-                      aria-hidden="true"
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ol>
+          <IncidentStatusStepper
+            status={incident.status}
+            label="Investigation progress"
+          />
         </CardContent>
       </Card>
 

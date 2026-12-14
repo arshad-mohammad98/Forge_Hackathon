@@ -14,7 +14,7 @@ export function SiteNavbar() {
   const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
 
   return (
-    <header className="w-full border-b border-border bg-surface">
+    <header className="w-full border-b border-border bg-surface shadow-sm">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-8">
           <Link
@@ -30,15 +30,15 @@ export function SiteNavbar() {
           >
             <Link
               href="/#how-it-works"
-              className="transition-colors duration-150 hover:text-foreground"
+              className="link-underline transition-colors duration-150 hover:text-primary-dark"
             >
               How it works
             </Link>
             <Link
-              href="/#whats-included"
-              className="transition-colors duration-150 hover:text-foreground"
+              href="/#features"
+              className="link-underline transition-colors duration-150 hover:text-primary-dark"
             >
-              What&apos;s included
+              Features
             </Link>
           </nav>
         </div>

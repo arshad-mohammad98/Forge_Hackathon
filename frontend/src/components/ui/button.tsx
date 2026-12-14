@@ -3,16 +3,16 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent text-sm font-medium whitespace-nowrap transition-colors duration-150 outline-none select-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-danger aria-invalid:ring-2 aria-invalid:ring-danger/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md border border-transparent text-sm font-medium whitespace-nowrap transition-all duration-150 outline-none select-none active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-danger aria-invalid:ring-2 aria-invalid:ring-danger/25 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
-          "bg-primary text-primary-foreground hover:bg-primary-hover aria-expanded:bg-primary-hover",
+          "bg-linear-to-b from-primary to-primary-dark text-primary-foreground shadow-sm hover:from-primary-hover hover:to-primary-dark aria-expanded:bg-primary-dark",
         outline:
-          "border-border bg-surface text-foreground hover:bg-background aria-expanded:bg-background",
+          "border-border bg-surface text-foreground shadow-sm hover:bg-background aria-expanded:bg-background",
         secondary:
-          "border-border bg-surface text-foreground hover:bg-background aria-expanded:bg-background",
+          "border-border bg-surface text-foreground shadow-sm hover:bg-background aria-expanded:bg-background",
         ghost:
           "bg-transparent text-foreground hover:bg-muted aria-expanded:bg-muted",
         destructive:

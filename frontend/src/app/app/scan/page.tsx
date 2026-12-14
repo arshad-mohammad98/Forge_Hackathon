@@ -5,6 +5,10 @@ import { useState, type FormEvent } from "react";
 import { cn } from "cn";
 
 import { PageHeader } from "@/components/app/page-header";
+import {
+  MotionCountUp,
+  MotionProgressBar,
+} from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -186,7 +190,16 @@ export default function ScanLinkMessagePage() {
       </Card>
 
       {result && (
-        <Card>
+        <Card
+          accent={
+            result.verdict === "Phishing"
+              ? "coral"
+              : result.verdict === "Suspicious"
+                ? "amber"
+                : "teal"
+          }
+          className="shadow-md"
+        >
           <CardHeader className="border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Mock analysis result</CardTitle>
@@ -218,24 +231,19 @@ export default function ScanLinkMessagePage() {
                   Estimated risk score
                 </span>
                 <span className="text-base font-medium text-foreground">
-                  {result.score} / 100
+                  <MotionCountUp value={result.score} duration={0.7} /> / 100
                 </span>
               </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-subtle">
-                <div
-                  className={cn(
-                    "h-full rounded-full transition-colors duration-150",
-                    result.verdict === "Phishing"
-                      ? "bg-danger"
-                      : result.verdict === "Suspicious"
-                        ? "bg-warning"
-                        : "bg-success",
-                  )}
-                  style={{
-                    width: `${Math.min(100, Math.max(0, result.score))}%`,
-                  }}
-                />
-              </div>
+              <MotionProgressBar
+                percent={result.score}
+                barClassName={
+                  result.verdict === "Phishing"
+                    ? "bg-danger"
+                    : result.verdict === "Suspicious"
+                      ? "bg-warning"
+                      : "bg-success"
+                }
+              />
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">

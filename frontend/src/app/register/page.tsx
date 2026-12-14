@@ -2,8 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "motion/react";
 
 import { SiteShell } from "@/components/layout/site-shell";
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import {
   ControlledSelect,
   FieldWrapper,
@@ -26,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { ApiError, apiFetch } from "@/lib/api";
 import { BRAND_NAME } from "@/lib/brand";
+import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import {
   FACULTY_DESIGNATIONS,
   STUDENT_SEMESTERS,
@@ -131,6 +134,7 @@ function mapBackendFieldErrors(
 }
 
 export default function RegisterPage() {
+  const prefersReduced = useSafeReducedMotion();
   const [selectedRole, setSelectedRole] = useState<RegistrationRole | null>(
     null,
   );
@@ -491,7 +495,13 @@ export default function RegisterPage() {
 
   return (
     <SiteShell>
-      <section className="mx-auto w-full max-w-[640px] px-4 py-10 sm:py-14">
+      <motion.section
+        data-cg-motion="true"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
+        className="mx-auto w-full max-w-[640px] px-4 py-10 sm:py-14"
+      >
         <div className="mb-6 text-center">
           <Link
             href="/"
@@ -501,7 +511,7 @@ export default function RegisterPage() {
           </Link>
         </div>
 
-        <Card>
+        <Card accent="blue" className="shadow-md">
           <CardHeader className="border-b border-border">
             <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
               Create an institutional account
@@ -654,14 +664,21 @@ export default function RegisterPage() {
                   </div>
                 )}
 
-                {serverError && (
-                  <div
-                    role="alert"
-                    className="rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
-                  >
-                    {serverError}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {serverError && (
+                    <motion.div
+                      key={serverError}
+                      role="alert"
+                      variants={prefersReduced ? undefined : errorSlideVariants}
+                      initial={prefersReduced ? false : "hidden"}
+                      animate="visible"
+                      exit={prefersReduced ? undefined : "exit"}
+                      className="rounded-md border border-danger/30 bg-danger-subtle p-3 text-sm text-danger"
+                    >
+                      {serverError}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <form
                   onSubmit={handleSubmit}
@@ -1035,7 +1052,7 @@ export default function RegisterPage() {
             )}
           </CardContent>
         </Card>
-      </section>
+      </motion.section>
     </SiteShell>
   );
 }

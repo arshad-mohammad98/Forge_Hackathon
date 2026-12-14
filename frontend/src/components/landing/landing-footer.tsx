@@ -27,7 +27,7 @@ export function LandingFooter() {
                 <li>
                   <a
                     href="#how-it-works"
-                    className="transition-colors duration-150 hover:text-foreground"
+                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
                   >
                     How it works
                   </a>
@@ -35,7 +35,7 @@ export function LandingFooter() {
                 <li>
                   <a
                     href="#features"
-                    className="transition-colors duration-150 hover:text-foreground"
+                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
                   >
                     Features
                   </a>
@@ -43,7 +43,7 @@ export function LandingFooter() {
                 <li>
                   <a
                     href="#faq"
-                    className="transition-colors duration-150 hover:text-foreground"
+                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
                   >
                     FAQ
                   </a>
@@ -57,7 +57,7 @@ export function LandingFooter() {
                 <li>
                   <Link
                     href="/login"
-                    className="transition-colors duration-150 hover:text-foreground"
+                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
                   >
                     Sign in
                   </Link>
@@ -65,7 +65,7 @@ export function LandingFooter() {
                 <li>
                   <Link
                     href="/register"
-                    className="transition-colors duration-150 hover:text-foreground"
+                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
                   >
                     Create account
                   </Link>

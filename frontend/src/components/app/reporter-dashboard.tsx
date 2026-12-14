@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { PlusCircle } from "lucide-react";
+import { BellRing, CheckCircle2, FileText, PlusCircle } from "lucide-react";
 import { cn } from "cn";
 
 import {
@@ -10,7 +10,9 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { MotionCountUp } from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
+import { TONE_CLASSES } from "@/lib/motion";
 import {
   CardGridSkeleton,
   formatPortalDateTime,
@@ -171,13 +173,21 @@ export function ReporterDashboard() {
         <CardGridSkeleton count={3} />
       ) : (
         <div className="grid gap-4 sm:grid-cols-3">
-          <Card>
+          <Card accent="blue" interactive>
             <CardHeader className="pb-1">
-              <CardDescription className="text-xs">
-                My open reports
-              </CardDescription>
-              <p className="text-3xl font-normal tracking-tight text-foreground">
-                {openReportsCount}
+              <div className="flex items-center justify-between gap-2">
+                <CardDescription className="text-xs">
+                  My open reports
+                </CardDescription>
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.blue.iconBox}`}
+                >
+                  <FileText className="size-4" strokeWidth={1.75} />
+                </span>
+              </div>
+              <p className="text-3xl font-normal tracking-tight text-primary-dark">
+                <MotionCountUp value={openReportsCount} />
               </p>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground">
@@ -185,13 +195,21 @@ export function ReporterDashboard() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card accent="teal" interactive>
             <CardHeader className="pb-1">
-              <CardDescription className="text-xs">
-                Resolved and closed
-              </CardDescription>
-              <p className="text-3xl font-normal tracking-tight text-foreground">
-                {resolvedReportsCount}
+              <div className="flex items-center justify-between gap-2">
+                <CardDescription className="text-xs">
+                  Resolved and closed
+                </CardDescription>
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.teal.iconBox}`}
+                >
+                  <CheckCircle2 className="size-4" strokeWidth={1.75} />
+                </span>
+              </div>
+              <p className="text-3xl font-normal tracking-tight text-teal-dark">
+                <MotionCountUp value={resolvedReportsCount} />
               </p>
             </CardHeader>
             <CardContent className="text-xs text-muted-foreground">
@@ -199,13 +217,21 @@ export function ReporterDashboard() {
             </CardContent>
           </Card>
 
-          <Card>
+          <Card accent="amber" interactive>
             <CardHeader className="pb-1">
-              <CardDescription className="text-xs">
-                Unread alerts
-              </CardDescription>
-              <p className="text-3xl font-normal tracking-tight text-foreground">
-                {unreadCount}
+              <div className="flex items-center justify-between gap-2">
+                <CardDescription className="text-xs">
+                  Unread alerts
+                </CardDescription>
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.amber.iconBox}`}
+                >
+                  <BellRing className="size-4" strokeWidth={1.75} />
+                </span>
+              </div>
+              <p className="text-3xl font-normal tracking-tight text-amber-dark">
+                <MotionCountUp value={unreadCount} />
               </p>
             </CardHeader>
             <CardContent className="text-xs">
@@ -241,13 +267,13 @@ export function ReporterDashboard() {
             <div className="rounded-md border border-border bg-background p-3.5">
               <p className="text-xs text-muted-foreground">Department total</p>
               <p className="mt-1 text-2xl font-normal text-foreground">
-                {facultySummary.total_incidents}
+                <MotionCountUp value={facultySummary.total_incidents} />
               </p>
             </div>
             <div className="rounded-md border border-border bg-background p-3.5">
               <p className="text-xs text-muted-foreground">Department open</p>
               <p className="mt-1 text-2xl font-normal text-foreground">
-                {facultySummary.open_incidents}
+                <MotionCountUp value={facultySummary.open_incidents} />
               </p>
             </div>
             <div className="rounded-md border border-border bg-background p-3.5">
@@ -255,7 +281,7 @@ export function ReporterDashboard() {
                 Department resolved
               </p>
               <p className="mt-1 text-2xl font-normal text-foreground">
-                {facultySummary.resolved_incidents}
+                <MotionCountUp value={facultySummary.resolved_incidents} />
               </p>
             </div>
           </CardContent>

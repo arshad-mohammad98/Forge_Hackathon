@@ -12,6 +12,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { IncidentStatusStepper } from "@/components/app/incident-status-stepper";
 import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
@@ -48,7 +49,6 @@ import {
 import {
   ALLOWED_INCIDENT_TRANSITIONS,
   INCIDENT_STATUS_LABELS,
-  INCIDENT_STATUS_ORDER,
   type IncidentSeverity,
   type IncidentStatus,
   type NoteVisibility,
@@ -355,7 +355,6 @@ function AdminIncidentDetailContent() {
   const allowedNext = ALLOWED_INCIDENT_TRANSITIONS[incident.status] ?? [];
   const nonResolutionTransitions = allowedNext.filter((s) => s !== "resolved");
   const canResolveNow = allowedNext.includes("resolved");
-  const currentStepIndex = INCIDENT_STATUS_ORDER.indexOf(incident.status);
 
   const assigneeOptions: SelectOption[] = [
     { value: "unassigned", label: "Unassigned" },
@@ -408,59 +407,10 @@ function AdminIncidentDetailContent() {
               </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-5">
-              {/* Horizontal Status Stepper */}
-              <div>
-                <p className="mb-3 text-xs font-medium text-muted-foreground">
-                  Lifecycle progress
-                </p>
-                <ol className="flex flex-wrap items-center gap-y-3 sm:flex-nowrap">
-                  {INCIDENT_STATUS_ORDER.map((step, idx) => {
-                    const isDone = idx < currentStepIndex;
-                    const isCurrent = step === incident.status;
-                    return (
-                      <li
-                        key={step}
-                        className={cn(
-                          "flex items-center",
-                          idx < INCIDENT_STATUS_ORDER.length - 1 ? "flex-1" : "",
-                        )}
-                      >
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={cn(
-                              "flex size-3.5 shrink-0 items-center justify-center rounded-full border",
-                              isDone
-                                ? "border-primary bg-primary"
-                                : isCurrent
-                                  ? "border-2 border-primary bg-surface ring-2 ring-primary/25"
-                                  : "border-border bg-surface",
-                            )}
-                            aria-hidden="true"
-                          />
-                          <span
-                            className={cn(
-                              "whitespace-nowrap text-xs",
-                              isCurrent
-                                ? "font-semibold text-primary"
-                                : isDone
-                                  ? "font-medium text-foreground"
-                                  : "text-muted-foreground",
-                            )}
-                          >
-                            {INCIDENT_STATUS_LABELS[step]}
-                          </span>
-                        </div>
-                        {idx < INCIDENT_STATUS_ORDER.length - 1 && (
-                          <div
-                            className="mx-3 hidden h-px flex-1 bg-border sm:block"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
+              <IncidentStatusStepper
+                status={incident.status}
+                label="Lifecycle progress"
+              />
 
               <dl className="grid gap-3 border-t border-border pt-4 text-xs sm:grid-cols-3">
                 <div>

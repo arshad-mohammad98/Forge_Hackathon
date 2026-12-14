@@ -2,7 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   AlertTriangle,
@@ -29,9 +36,14 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 
+import {
+  MotionPageContent,
+  useSafeReducedMotion,
+} from "@/components/motion/primitives";
 import { formatPortalDateTime } from "@/components/app/portal-states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { dropdownScaleVariants, FAST_TRANSITION, MOTION_EASE } from "@/lib/motion";
 import {
   getUnreadNotificationCount,
   listNotifications,
@@ -101,26 +113,40 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, logout } = useAuth();
+  const prefersReduced = useSafeReducedMotion();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const [unreadCount, setUnreadCount] = useState(0);
+  const [bellShakeKey, setBellShakeKey] = useState(0);
+  const prevUnreadRef = useRef<number | null>(null);
   const [recentNotifications, setRecentNotifications] = useState<
     NotificationItem[]
   >([]);
   const [notifsLoading, setNotifsLoading] = useState(false);
 
+  const applyUnreadCount = useCallback((nextCount: number) => {
+    setUnreadCount(nextCount);
+    if (
+      prevUnreadRef.current !== null &&
+      nextCount > prevUnreadRef.current
+    ) {
+      setBellShakeKey((k) => k + 1);
+    }
+    prevUnreadRef.current = nextCount;
+  }, []);
+
   const refreshUnreadCount = useCallback(async () => {
     if (!user) return;
     try {
       const count = await getUnreadNotificationCount();
-      setUnreadCount(count);
+      applyUnreadCount(count);
     } catch {
       // Ignore transient poll errors; auth failures are handled by apiFetch.
     }
-  }, [user]);
+  }, [user, applyUnreadCount]);
 
   const loadLatestFive = useCallback(async () => {
     if (!user) return;
@@ -143,7 +169,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     const syncInitial = async () => {
       try {
         const count = await getUnreadNotificationCount();
-        if (active) setUnreadCount(count);
+        if (active) applyUnreadCount(count);
       } catch {
         // Ignore transient network failures.
       }
@@ -167,7 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         onUpdated,
       );
     };
-  }, [user, refreshUnreadCount]);
+  }, [user, refreshUnreadCount, applyUnreadCount]);
 
   if (!user) {
     return null;
@@ -226,7 +252,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
-  const renderSidebarContent = (onNavigate?: () => void) => (
+  const renderSidebarContent = (
+    onNavigate?: () => void,
+    enableLayoutId = true,
+  ) => (
     <div className="flex h-full flex-col bg-surface">
       <div className="flex h-16 items-center border-b border-border px-5">
         <Link
@@ -250,7 +279,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             const Icon = item.icon;
             const active = isNavItemActive(pathname, item.href);
             return (
-              <li key={item.href}>
+              <li key={item.href} className="relative">
                 <Link
                   href={item.href}
                   onClick={() => {
@@ -258,18 +287,35 @@ export function AppShell({ children }: { children: ReactNode }) {
                     onNavigate?.();
                   }}
                   className={cn(
-                    "flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "bg-accent-subtle font-medium text-primary"
-                      : "text-muted-foreground hover:bg-background hover:text-foreground",
+                      ? "font-medium text-primary-dark"
+                      : "text-muted-foreground hover:bg-primary-tint/55 hover:text-foreground",
                   )}
                 >
+                  {active &&
+                    (enableLayoutId && !prefersReduced ? (
+                      <motion.span
+                        layoutId="portal-sidebar-active"
+                        transition={{ duration: 0.2, ease: MOTION_EASE }}
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md bg-primary-tint"
+                      />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-0 rounded-md bg-primary-tint"
+                      />
+                    ))}
                   <Icon
-                    className="size-4 shrink-0"
-                    strokeWidth={1.5}
+                    className={cn(
+                      "relative z-10 size-4 shrink-0 transition-colors duration-150",
+                      active ? "text-primary" : "text-muted-foreground",
+                    )}
+                    strokeWidth={1.75}
                     aria-hidden="true"
                   />
-                  <span className="truncate">{item.label}</span>
+                  <span className="relative z-10 truncate">{item.label}</span>
                 </Link>
               </li>
             );
@@ -288,37 +334,51 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen bg-background text-sm text-foreground">
       {/* Desktop Sidebar */}
       <aside className="hidden w-60 shrink-0 border-r border-border bg-surface lg:block">
-        <div className="sticky top-0 h-screen">{renderSidebarContent()}</div>
+        <div className="sticky top-0 h-screen">
+          {renderSidebarContent(undefined, true)}
+        </div>
       </aside>
 
       {/* Mobile Drawer */}
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <button
-            type="button"
-            aria-label="Close navigation drawer"
-            onClick={() => setMobileNavOpen(false)}
-            className="fixed inset-0 bg-foreground/25"
-          />
-          <aside className="relative z-10 flex h-full w-60 max-w-[85vw] flex-col border-r border-border bg-surface shadow-(--shadow-popover)">
-            <Button
+      <AnimatePresence>
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 flex lg:hidden">
+            <motion.button
               type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Close navigation menu"
+              aria-label="Close navigation drawer"
+              initial={prefersReduced ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={prefersReduced ? undefined : { opacity: 0 }}
+              transition={FAST_TRANSITION}
               onClick={() => setMobileNavOpen(false)}
-              className="absolute top-3.5 right-3"
+              className="fixed inset-0 bg-foreground/25"
+            />
+            <motion.aside
+              initial={prefersReduced ? false : { x: -24, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={prefersReduced ? undefined : { x: -24, opacity: 0 }}
+              transition={{ duration: 0.2, ease: MOTION_EASE }}
+              className="relative z-10 flex h-full w-60 max-w-[85vw] flex-col border-r border-border bg-surface shadow-lg"
             >
-              <X className="size-4" strokeWidth={1.5} />
-            </Button>
-            {renderSidebarContent(() => setMobileNavOpen(false))}
-          </aside>
-        </div>
-      )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Close navigation menu"
+                onClick={() => setMobileNavOpen(false)}
+                className="absolute top-3.5 right-3 z-20"
+              >
+                <X className="size-4" strokeWidth={1.5} />
+              </Button>
+              {renderSidebarContent(() => setMobileNavOpen(false), false)}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-surface px-4 sm:px-8">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-surface px-4 shadow-sm sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
@@ -349,7 +409,18 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={handleToggleNotifBell}
                 className="relative"
               >
-                <Bell className="size-4" strokeWidth={1.5} />
+                <motion.span
+                  key={bellShakeKey}
+                  animate={
+                    bellShakeKey > 0 && !prefersReduced
+                      ? { rotate: [0, -12, 12, -8, 8, 0] }
+                      : { rotate: 0 }
+                  }
+                  transition={{ duration: 0.45, ease: MOTION_EASE }}
+                  className="inline-flex"
+                >
+                  <Bell className="size-4" strokeWidth={1.5} />
+                </motion.span>
                 {unreadCount > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-medium text-danger-foreground">
                     {unreadCount > 99 ? "99+" : unreadCount}
@@ -357,75 +428,83 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               </Button>
 
-              {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border bg-popover p-3 shadow-(--shadow-popover)">
-                  <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
-                    <span className="text-xs font-semibold text-foreground">
-                      Recent notifications
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleMarkAllRead()}
-                      className="text-xs font-medium text-primary transition-colors duration-150 hover:underline"
-                    >
-                      Mark all read
-                    </button>
-                  </div>
-
-                  {notifsLoading ? (
-                    <div className="flex flex-col gap-2 py-2">
-                      <div className="h-12 rounded-md bg-neutral-subtle" />
-                      <div className="h-12 rounded-md bg-neutral-subtle" />
+              <AnimatePresence>
+                {notifOpen && (
+                  <motion.div
+                    variants={prefersReduced ? undefined : dropdownScaleVariants}
+                    initial={prefersReduced ? false : "hidden"}
+                    animate="visible"
+                    exit={prefersReduced ? undefined : "exit"}
+                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top-right rounded-lg border border-border bg-popover p-3 shadow-lg"
+                  >
+                    <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
+                      <span className="text-xs font-semibold text-foreground">
+                        Recent notifications
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleMarkAllRead()}
+                        className="text-xs font-medium text-primary transition-colors duration-150 hover:underline"
+                      >
+                        Mark all read
+                      </button>
                     </div>
-                  ) : recentNotifications.length === 0 ? (
-                    <p className="py-5 text-center text-xs text-muted-foreground">
-                      No notifications yet.
-                    </p>
-                  ) : (
-                    <div className="flex flex-col gap-2">
-                      {recentNotifications.map((item) => {
-                        const isUnread = !item.read_at;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => void handleNotificationClick(item)}
-                            className={cn(
-                              "rounded-md border p-2.5 text-left transition-colors duration-150 hover:bg-background",
-                              isUnread
-                                ? "border-primary/40 bg-accent-subtle/50"
-                                : "border-border bg-surface",
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="truncate text-xs font-medium text-foreground">
-                                {item.title}
-                              </span>
-                              {isUnread && <Badge variant="default">Unread</Badge>}
-                            </div>
-                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                              {item.body}
-                            </p>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                              {formatPortalDateTime(item.created_at)}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
 
-                  <div className="mt-2 border-t border-border pt-2 text-center">
-                    <Link
-                      href="/app/alerts"
-                      onClick={closeMenus}
-                      className="text-xs font-medium text-primary hover:underline"
-                    >
-                      View all alerts
-                    </Link>
-                  </div>
-                </div>
-              )}
+                    {notifsLoading ? (
+                      <div className="flex flex-col gap-2 py-2">
+                        <div className="skeleton-shimmer h-12 rounded-md" />
+                        <div className="skeleton-shimmer h-12 rounded-md" />
+                      </div>
+                    ) : recentNotifications.length === 0 ? (
+                      <p className="py-5 text-center text-xs text-muted-foreground">
+                        No notifications yet.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {recentNotifications.map((item) => {
+                          const isUnread = !item.read_at;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => void handleNotificationClick(item)}
+                              className={cn(
+                                "rounded-md border p-2.5 text-left transition-colors duration-150 hover:bg-background",
+                                isUnread
+                                  ? "border-primary/40 bg-primary-tint/50"
+                                  : "border-border bg-surface",
+                              )}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="truncate text-xs font-medium text-foreground">
+                                  {item.title}
+                                </span>
+                                {isUnread && <Badge variant="default">Unread</Badge>}
+                              </div>
+                              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                                {item.body}
+                              </p>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {formatPortalDateTime(item.created_at)}
+                              </p>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="mt-2 border-t border-border pt-2 text-center">
+                      <Link
+                        href="/app/alerts"
+                        onClick={closeMenus}
+                        className="text-xs font-medium text-primary hover:underline"
+                      >
+                        View all alerts
+                      </Link>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* User Menu */}
@@ -447,64 +526,76 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <span className="sm:hidden">Account</span>
               </Button>
 
-              {userMenuOpen && (
-                <div className="absolute right-0 mt-2 w-60 rounded-lg border border-border bg-popover p-3 shadow-(--shadow-popover)">
-                  <div className="border-b border-border pb-2.5">
-                    <p className="truncate text-xs font-semibold text-foreground">
-                      {user.full_name}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {user.email}
-                    </p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Role: {roleLabel}
-                    </p>
-                  </div>
-                  <div className="mt-2 flex flex-col gap-1">
-                    <Link
-                      href="/app/profile"
-                      onClick={closeMenus}
-                      className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
-                    >
-                      <UserCircle
-                        className="size-4 text-muted-foreground"
-                        strokeWidth={1.5}
-                      />
-                      Profile and login history
-                    </Link>
-                    {(user.role === "admin" || user.role === "super_admin") && (
+              <AnimatePresence>
+                {userMenuOpen && (
+                  <motion.div
+                    variants={prefersReduced ? undefined : dropdownScaleVariants}
+                    initial={prefersReduced ? false : "hidden"}
+                    animate="visible"
+                    exit={prefersReduced ? undefined : "exit"}
+                    className="absolute right-0 mt-2 w-60 origin-top-right rounded-lg border border-border bg-popover p-3 shadow-lg"
+                  >
+                    <div className="border-b border-border pb-2.5">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {user.full_name}
+                      </p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {user.email}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        Role: {roleLabel}
+                      </p>
+                    </div>
+                    <div className="mt-2 flex flex-col gap-1">
                       <Link
-                        href="/app/users"
+                        href="/app/profile"
                         onClick={closeMenus}
                         className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
                       >
-                        <Users
+                        <UserCircle
                           className="size-4 text-muted-foreground"
                           strokeWidth={1.5}
                         />
-                        Users and approvals
+                        Profile and login history
                       </Link>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeMenus();
-                        void logout();
-                      }}
-                      className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle"
-                    >
-                      <LogOut className="size-4" strokeWidth={1.5} />
-                      Sign out
-                    </button>
-                  </div>
-                </div>
-              )}
+                      {(user.role === "admin" || user.role === "super_admin") && (
+                        <Link
+                          href="/app/users"
+                          onClick={closeMenus}
+                          className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
+                        >
+                          <Users
+                            className="size-4 text-muted-foreground"
+                            strokeWidth={1.5}
+                          />
+                          Users and approvals
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMenus();
+                          void logout();
+                        }}
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle"
+                      >
+                        <LogOut className="size-4" strokeWidth={1.5} />
+                        Sign out
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </div>
         </header>
 
         <main className="flex-1 p-6 sm:p-8">
-          <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1200px]">
+            <MotionPageContent routeKey={pathname}>
+              {children}
+            </MotionPageContent>
+          </div>
         </main>
       </div>
     </div>

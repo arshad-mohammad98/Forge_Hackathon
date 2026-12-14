@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Download, RefreshCw } from "lucide-react";
 
+import { MotionTableRow } from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
@@ -80,6 +81,15 @@ function AuditLogsContent() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [shouldStaggerRows, setShouldStaggerRows] = useState(true);
+
+  useEffect(() => {
+    if (!loading && items.length > 0 && shouldStaggerRows) {
+      const id = window.setTimeout(() => setShouldStaggerRows(false), 600);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [loading, items.length, shouldStaggerRows]);
 
   const fetchLogs = useCallback(async () => {
     return listAuditLogs({
@@ -379,9 +389,11 @@ function AuditLogsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {items.map((entry) => (
-                    <tr
+                  {items.map((entry, idx) => (
+                    <MotionTableRow
                       key={entry.id}
+                      index={idx}
+                      animateRow={shouldStaggerRows}
                       className="transition-colors duration-150 hover:bg-background"
                     >
                       <td className="whitespace-nowrap py-3 pr-4 align-top text-xs text-muted-foreground">
@@ -422,7 +434,7 @@ function AuditLogsContent() {
                       <td className="whitespace-nowrap py-3 align-top font-mono text-xs text-muted-foreground">
                         {entry.ip_address ?? "—"}
                       </td>
-                    </tr>
+                    </MotionTableRow>
                   ))}
                 </tbody>
               </table>

@@ -1,4 +1,18 @@
+"use client";
+
+import { BarChart3, FileWarning, ScanSearch } from "lucide-react";
+import { motion } from "motion/react";
+
+import {
+  MotionCountUp,
+  MotionProgressBar,
+  MotionReveal,
+  MotionStaggerGroup,
+  MotionStaggerItem,
+  useSafeReducedMotion,
+} from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
+import { MOTION_EASE, TONE_CLASSES, VIEWPORT_ONCE } from "@/lib/motion";
 
 const ALSO_INCLUDED = [
   {
@@ -44,6 +58,8 @@ const ALSO_INCLUDED = [
 ] as const;
 
 export function LandingFeatures() {
+  const prefersReduced = useSafeReducedMotion();
+
   return (
     <section
       id="features"
@@ -51,7 +67,7 @@ export function LandingFeatures() {
       className="scroll-mt-16 bg-background py-14 lg:py-24"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-        <div className="mb-12 max-w-2xl">
+        <MotionReveal className="mb-12 max-w-2xl">
           <h2
             id="features-heading"
             className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
@@ -62,15 +78,23 @@ export function LandingFeatures() {
             Every role works from the same verified source of truth, with clear
             visibility into status and responsibility.
           </p>
-        </div>
+        </MotionReveal>
 
         <div className="flex flex-col gap-16 lg:gap-20">
-          {/* Feature Row 1: Report once, track to resolution */}
+          {/* Feature Row 1: Report once, track to resolution (Coral) */}
           <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="flex flex-col gap-3.5 lg:col-span-5">
-              <p className="text-xs font-medium text-muted-foreground">
-                Incident intake and tracking
-              </p>
+            <MotionReveal className="flex flex-col gap-3.5 lg:col-span-5">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.coral.iconBox}`}
+                >
+                  <FileWarning className="size-4" strokeWidth={1.75} />
+                </span>
+                <p className={`text-xs font-medium ${TONE_CLASSES.coral.textDark}`}>
+                  Incident intake and tracking
+                </p>
+              </div>
               <h3 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
                 Report once, track to resolution
               </h3>
@@ -81,19 +105,19 @@ export function LandingFeatures() {
               </p>
               <ul className="space-y-2 pt-1 text-sm text-foreground">
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-coral-dark">
                     -
                   </span>
                   <span>Unique reference number generated per report</span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-coral-dark">
                     -
                   </span>
                   <span>Validated image screenshots up to 5 MB each</span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-coral-dark">
                     -
                   </span>
                   <span>
@@ -101,10 +125,12 @@ export function LandingFeatures() {
                   </span>
                 </li>
               </ul>
-            </div>
+            </MotionReveal>
 
-            <div className="lg:col-span-7">
-              <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
+            <MotionReveal delay={0.08} className="lg:col-span-7">
+              <div
+                className={`rounded-lg border border-border bg-surface p-4 shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0 sm:p-5 ${TONE_CLASSES.coral.topBorder}`}
+              >
                 <div className="mb-3 flex items-center justify-between border-b border-border pb-2.5">
                   <span className="text-xs font-medium text-foreground">
                     Recent reports
@@ -117,7 +143,7 @@ export function LandingFeatures() {
                 <div className="divide-y divide-border text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs font-medium text-primary">
+                      <span className="font-mono text-xs font-medium text-primary-dark">
                         INC-2026-0041
                       </span>
                       <span className="text-xs text-foreground">
@@ -125,7 +151,7 @@ export function LandingFeatures() {
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Badge variant="secondary">Medium</Badge>
+                      <Badge variant="amber">Suspicious login</Badge>
                       <Badge variant="secondary">Under review</Badge>
                     </div>
                   </div>
@@ -134,7 +160,7 @@ export function LandingFeatures() {
                   <div className="py-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs font-medium text-primary">
+                        <span className="font-mono text-xs font-medium text-primary-dark">
                           INC-2026-0042
                         </span>
                         <span className="text-xs font-medium text-foreground">
@@ -142,14 +168,14 @@ export function LandingFeatures() {
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
+                        <Badge variant="coral">Phishing</Badge>
                         <Badge variant="warning">High</Badge>
-                        <Badge variant="secondary">Investigating</Badge>
                       </div>
                     </div>
                     <div className="mt-2.5 rounded-md border border-border bg-background p-3 text-xs text-muted-foreground">
                       <p className="text-foreground">
                         Submitted with 1 screenshot and domain{" "}
-                        <span className="font-mono">
+                        <span className="font-mono text-primary-dark">
                           login-registrar.example.test
                         </span>
                         .
@@ -163,7 +189,7 @@ export function LandingFeatures() {
 
                   <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
                     <div className="flex items-center gap-2.5">
-                      <span className="font-mono text-xs font-medium text-primary">
+                      <span className="font-mono text-xs font-medium text-primary-dark">
                         INC-2026-0039
                       </span>
                       <span className="text-xs text-foreground">
@@ -171,19 +197,21 @@ export function LandingFeatures() {
                       </span>
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <Badge variant="secondary">Low</Badge>
+                      <Badge variant="teal">Data exposure</Badge>
                       <Badge variant="success">Resolved</Badge>
                     </div>
                   </div>
                 </div>
               </div>
-            </div>
+            </MotionReveal>
           </div>
 
-          {/* Feature Row 2: Check a message before you click (Alternating: preview left on desktop) */}
+          {/* Feature Row 2: Check a message before you click (Amber) */}
           <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="order-2 lg:order-1 lg:col-span-7">
-              <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
+            <MotionReveal delay={0.08} className="order-2 lg:order-1 lg:col-span-7">
+              <div
+                className={`rounded-lg border border-border bg-surface p-4 shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0 sm:p-5 ${TONE_CLASSES.amber.topBorder}`}
+              >
                 <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
                   <span className="text-xs font-medium text-foreground">
                     Message check preview
@@ -199,18 +227,17 @@ export function LandingFeatures() {
                 <div className="mt-4 flex flex-col gap-1.5">
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="text-xs font-medium text-foreground">
-                      Risk 82 / 100
+                      Risk <MotionCountUp value={82} /> / 100
                     </span>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="text-[11px] text-coral-dark">
                       High indicator match
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-subtle">
-                    <div
-                      className="h-full rounded-full bg-danger"
-                      style={{ width: "82%" }}
-                    />
-                  </div>
+                  <MotionProgressBar
+                    percent={82}
+                    onView
+                    barClassName="bg-danger"
+                  />
                 </div>
 
                 <div className="mt-4 border-t border-border pt-3">
@@ -238,12 +265,20 @@ export function LandingFeatures() {
                   </p>
                 </div>
               </div>
-            </div>
+            </MotionReveal>
 
-            <div className="order-1 flex flex-col gap-3.5 lg:order-2 lg:col-span-5">
-              <p className="text-xs font-medium text-muted-foreground">
-                Self-service message check
-              </p>
+            <MotionReveal className="order-1 flex flex-col gap-3.5 lg:order-2 lg:col-span-5">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.amber.iconBox}`}
+                >
+                  <ScanSearch className="size-4" strokeWidth={1.75} />
+                </span>
+                <p className={`text-xs font-medium ${TONE_CLASSES.amber.textDark}`}>
+                  Self-service message check
+                </p>
+              </div>
               <h3 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
                 Check a message before you click
               </h3>
@@ -254,13 +289,13 @@ export function LandingFeatures() {
               </p>
               <ul className="space-y-2 pt-1 text-sm text-foreground">
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-amber-dark">
                     -
                   </span>
                   <span>Submitted URLs are never visited automatically</span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-amber-dark">
                     -
                   </span>
                   <span>
@@ -269,21 +304,31 @@ export function LandingFeatures() {
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-amber-dark">
                     -
                   </span>
                   <span>One step to escalate suspicious cases to security</span>
                 </li>
               </ul>
-            </div>
+            </MotionReveal>
           </div>
 
-          {/* Feature Row 3: A clear view for administrators */}
+          {/* Feature Row 3: A clear view for administrators (Violet) */}
           <div className="grid items-center gap-10 lg:grid-cols-12">
-            <div className="flex flex-col gap-3.5 lg:col-span-5">
-              <p className="text-xs font-medium text-muted-foreground">
-                Operations and reporting
-              </p>
+            <MotionReveal className="flex flex-col gap-3.5 lg:col-span-5">
+              <div className="flex items-center gap-3">
+                <span
+                  aria-hidden="true"
+                  className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.violet.iconBox}`}
+                >
+                  <BarChart3 className="size-4" strokeWidth={1.75} />
+                </span>
+                <p
+                  className={`text-xs font-medium ${TONE_CLASSES.violet.textDark}`}
+                >
+                  Operations and reporting
+                </p>
+              </div>
               <h3 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
                 A clear view for administrators
               </h3>
@@ -294,13 +339,13 @@ export function LandingFeatures() {
               </p>
               <ul className="space-y-2 pt-1 text-sm text-foreground">
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-violet-dark">
                     -
                   </span>
                   <span>Filter queues by status, severity, owner, and dept</span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-violet-dark">
                     -
                   </span>
                   <span>
@@ -308,16 +353,18 @@ export function LandingFeatures() {
                   </span>
                 </li>
                 <li className="flex gap-2">
-                  <span aria-hidden="true" className="text-muted-foreground">
+                  <span aria-hidden="true" className="text-violet-dark">
                     -
                   </span>
                   <span>Export filtered audit records safely to CSV</span>
                 </li>
               </ul>
-            </div>
+            </MotionReveal>
 
-            <div className="lg:col-span-7">
-              <div className="rounded-lg border border-border bg-surface p-4 sm:p-5">
+            <MotionReveal delay={0.08} className="lg:col-span-7">
+              <div
+                className={`rounded-lg border border-border bg-surface p-4 shadow-sm transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 hover:shadow-md motion-reduce:hover:translate-y-0 sm:p-5 ${TONE_CLASSES.violet.topBorder}`}
+              >
                 <div className="mb-3 flex items-center justify-between border-b border-border pb-2.5">
                   <span className="text-xs font-medium text-foreground">
                     Administrator overview
@@ -328,25 +375,25 @@ export function LandingFeatures() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-md border border-border bg-background p-3">
+                  <div className="rounded-md border border-border border-t-2 border-t-primary bg-background p-3">
                     <p className="text-xs text-muted-foreground">
                       Open incidents
                     </p>
-                    <p className="mt-1 text-2xl font-normal text-foreground">
-                      14
+                    <p className="mt-1 text-2xl font-normal text-primary-dark">
+                      <MotionCountUp value={14} />
                     </p>
                   </div>
-                  <div className="rounded-md border border-border bg-background p-3">
+                  <div className="rounded-md border border-border border-t-2 border-t-coral bg-background p-3">
                     <p className="text-xs text-muted-foreground">
                       High or critical open
                     </p>
-                    <p className="mt-1 text-2xl font-normal text-foreground">
-                      3
+                    <p className="mt-1 text-2xl font-normal text-coral-dark">
+                      <MotionCountUp value={3} />
                     </p>
                   </div>
                 </div>
 
-                {/* Simple Plain SVG Line Chart Using Theme Tokens */}
+                {/* Animated Plain SVG Line Chart Using Theme Tokens */}
                 <div className="mt-4 rounded-md border border-border bg-background p-3">
                   <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
                     <span>Daily report volume (14 days)</span>
@@ -382,13 +429,30 @@ export function LandingFeatures() {
                       stroke="var(--border)"
                       strokeWidth="1"
                     />
-                    <polyline
+                    <motion.polyline
                       fill="none"
                       stroke="var(--primary)"
-                      strokeWidth="2"
+                      strokeWidth="2.25"
                       strokeLinejoin="round"
                       strokeLinecap="round"
                       points="4,66 32,58 60,62 88,44 116,48 144,30 172,38 200,52 228,24 256,34 284,42 312,26 340,32 356,22"
+                      initial={{ pathLength: 0, opacity: 0.4 }}
+                      animate={
+                        prefersReduced
+                          ? { pathLength: 1, opacity: 1 }
+                          : undefined
+                      }
+                      whileInView={
+                        prefersReduced
+                          ? undefined
+                          : { pathLength: 1, opacity: 1 }
+                      }
+                      viewport={VIEWPORT_ONCE}
+                      transition={
+                        prefersReduced
+                          ? { duration: 0 }
+                          : { duration: 0.9, ease: MOTION_EASE }
+                      }
                     />
                   </svg>
                 </div>
@@ -414,28 +478,31 @@ export function LandingFeatures() {
                   </div>
                 </div>
               </div>
-            </div>
+            </MotionReveal>
           </div>
         </div>
 
         {/* Compact "Also included" Two-Column Text List */}
-        <div className="mt-16 border-t border-border pt-12">
+        <MotionReveal className="mt-16 border-t border-border pt-12">
           <h3 className="font-serif text-xl font-semibold text-foreground sm:text-2xl">
             Also included
           </h3>
-          <dl className="mt-6 grid gap-x-10 gap-y-5 sm:grid-cols-2">
+          <MotionStaggerGroup className="mt-6 grid gap-x-10 gap-y-5 sm:grid-cols-2">
             {ALSO_INCLUDED.map((item) => (
-              <div key={item.title} className="border-b border-border pb-4">
+              <MotionStaggerItem
+                key={item.title}
+                className="border-b border-border pb-4"
+              >
                 <dt className="text-sm font-semibold text-foreground">
                   {item.title}
                 </dt>
                 <dd className="mt-1 text-sm leading-relaxed text-muted-foreground">
                   {item.description}
                 </dd>
-              </div>
+              </MotionStaggerItem>
             ))}
-          </dl>
-        </div>
+          </MotionStaggerGroup>
+        </MotionReveal>
       </div>
     </section>
   );

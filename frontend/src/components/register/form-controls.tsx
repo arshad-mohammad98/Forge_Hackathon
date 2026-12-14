@@ -1,8 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { cn } from "cn";
 
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -11,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { errorSlideVariants } from "@/lib/motion";
 import { evaluatePasswordStrength } from "@/lib/validation";
 
 interface FieldWrapperProps {
@@ -30,6 +33,8 @@ export function FieldWrapper({
   hint,
   children,
 }: FieldWrapperProps) {
+  const prefersReduced = useSafeReducedMotion();
+
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -45,7 +50,20 @@ export function FieldWrapper({
       {hint && !error && (
         <p className="text-xs text-muted-foreground">{hint}</p>
       )}
-      {error && <p className="text-xs text-danger">{error}</p>}
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            key={error}
+            variants={prefersReduced ? undefined : errorSlideVariants}
+            initial={prefersReduced ? false : "hidden"}
+            animate="visible"
+            exit={prefersReduced ? undefined : "exit"}
+            className="text-xs text-danger"
+          >
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

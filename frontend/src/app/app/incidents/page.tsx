@@ -9,6 +9,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { MotionTableRow } from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
@@ -104,6 +105,15 @@ function AdminIncidentsContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [shouldStaggerRows, setShouldStaggerRows] = useState(true);
+
+  useEffect(() => {
+    if (!loading && items.length > 0 && shouldStaggerRows) {
+      const id = window.setTimeout(() => setShouldStaggerRows(false), 600);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [loading, items.length, shouldStaggerRows]);
 
   // Load filter dropdown options (institution admins and departments).
   useEffect(() => {
@@ -442,9 +452,11 @@ function AdminIncidentsContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {items.map((item) => (
-                    <tr
+                  {items.map((item, idx) => (
+                    <MotionTableRow
                       key={item.id}
+                      index={idx}
+                      animateRow={shouldStaggerRows}
                       className="transition-colors duration-150 hover:bg-background"
                     >
                       <td className="py-3 pr-4 align-top font-mono text-xs font-medium text-primary">
@@ -502,7 +514,7 @@ function AdminIncidentsContent() {
                           Inspect
                         </Link>
                       </td>
-                    </tr>
+                    </MotionTableRow>
                   ))}
                 </tbody>
               </table>

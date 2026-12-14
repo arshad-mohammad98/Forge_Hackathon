@@ -9,6 +9,7 @@ import {
   StatusBadge,
   TypeBadge,
 } from "@/components/app/incident-badges";
+import { MotionTableRow } from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
 import {
   formatPortalDateTime,
@@ -64,6 +65,15 @@ function MyReportsContent() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
+  const [shouldStaggerRows, setShouldStaggerRows] = useState(true);
+
+  useEffect(() => {
+    if (!loading && items.length > 0 && shouldStaggerRows) {
+      const id = window.setTimeout(() => setShouldStaggerRows(false), 600);
+      return () => window.clearTimeout(id);
+    }
+    return undefined;
+  }, [loading, items.length, shouldStaggerRows]);
 
   const fetchMine = useCallback(
     async (nextStatus: string, nextType: string, nextOffset: number) =>
@@ -219,9 +229,11 @@ function MyReportsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {items.map((inc) => (
-                      <tr
+                    {items.map((inc, idx) => (
+                      <MotionTableRow
                         key={inc.id}
+                        index={idx}
+                        animateRow={shouldStaggerRows}
                         className="transition-colors duration-150 hover:bg-background"
                       >
                         <td className="whitespace-nowrap py-3 pr-4">
@@ -255,7 +267,7 @@ function MyReportsContent() {
                         <td className="whitespace-nowrap py-3 text-xs text-muted-foreground">
                           {formatPortalDateTime(inc.created_at)}
                         </td>
-                      </tr>
+                      </MotionTableRow>
                     ))}
                   </tbody>
                 </table>

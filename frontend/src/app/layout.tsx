@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter, Source_Serif_4 } from "next/font/google";
 
+import { AppMotionProvider } from "@/components/motion/primitives";
 import { AuthProvider } from "@/lib/auth";
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
 import "./globals.css";
@@ -31,7 +32,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${inter.variable} ${sourceSerif.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background font-sans text-base text-foreground">
-        <AuthProvider>{children}</AuthProvider>
+        <AppMotionProvider>
+          <AuthProvider>{children}</AuthProvider>
+        </AppMotionProvider>
       </body>
     </html>
   );

@@ -8,11 +8,15 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-accent-subtle text-primary",
+        default: "bg-primary-tint text-primary-dark",
         secondary: "bg-neutral-subtle text-neutral",
         destructive: "bg-danger-subtle text-danger",
         warning: "bg-warning-subtle text-warning",
         success: "bg-success-subtle text-success",
+        coral: "bg-coral-tint text-coral-dark",
+        amber: "bg-amber-tint text-amber-dark",
+        violet: "bg-violet-tint text-violet-dark",
+        teal: "bg-teal-tint text-teal-dark",
         outline: "border-border bg-surface text-neutral",
         ghost: "text-muted-foreground hover:bg-neutral-subtle",
         link: "text-primary underline-offset-4 hover:underline",

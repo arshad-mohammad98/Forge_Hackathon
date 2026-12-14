@@ -3,8 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 
 import { SiteShell } from "@/components/layout/site-shell";
+import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
@@ -19,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { ApiError, apiFetch } from "@/lib/api";
 import { type UserRole, useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
+import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import { isValidEmail } from "@/lib/validation";
 
 interface LoginErrors {
@@ -118,6 +121,7 @@ function classifyLoginError(err: unknown): LoginBanner {
 
 export default function LoginPage() {
   const router = useRouter();
+  const prefersReduced = useSafeReducedMotion();
   const { user, isLoading: authLoading, login } = useAuth();
 
   const [email, setEmail] = useState("");
@@ -210,7 +214,13 @@ export default function LoginPage() {
 
   return (
     <SiteShell>
-      <section className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center px-4 py-12 sm:py-16">
+      <motion.section
+        data-cg-motion="true"
+        initial={{ opacity: 0, y: 14 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
+        className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center px-4 py-12 sm:py-16"
+      >
         <div className="mb-6 text-center">
           <Link
             href="/"
@@ -221,7 +231,7 @@ export default function LoginPage() {
         </div>
 
         {!authLoading && user && (
-          <Card className="mb-5">
+          <Card className="mb-5 shadow-md">
             <CardContent className="flex flex-col gap-3 text-sm">
               <div>
                 <p className="font-medium text-foreground">
@@ -241,7 +251,7 @@ export default function LoginPage() {
           </Card>
         )}
 
-        <Card>
+        <Card accent="blue" className="shadow-md">
           <CardHeader className="border-b border-border">
             <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
               Sign in
@@ -253,39 +263,46 @@ export default function LoginPage() {
           </CardHeader>
 
           <CardContent className="flex flex-col gap-4">
-            {banner && (
-              <div
-                role="alert"
-                className={`flex flex-col gap-2.5 rounded-md border p-3 text-sm ${bannerClasses[banner.tone]}`}
-              >
-                <div>
-                  <p className="font-medium">{banner.title}</p>
-                  <p className="mt-0.5 text-xs text-foreground">
-                    {banner.message}
-                  </p>
-                </div>
-
-                {banner.canResendVerification && (
+            <AnimatePresence initial={false}>
+              {banner && (
+                <motion.div
+                  key={banner.title}
+                  role="alert"
+                  variants={prefersReduced ? undefined : errorSlideVariants}
+                  initial={prefersReduced ? false : "hidden"}
+                  animate="visible"
+                  exit={prefersReduced ? undefined : "exit"}
+                  className={`flex flex-col gap-2.5 rounded-md border p-3 text-sm ${bannerClasses[banner.tone]}`}
+                >
                   <div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={resending}
-                      onClick={handleResendVerification}
-                    >
-                      {resending
-                        ? "Sending verification email..."
-                        : "Resend verification email"}
-                    </Button>
+                    <p className="font-medium">{banner.title}</p>
+                    <p className="mt-0.5 text-xs text-foreground">
+                      {banner.message}
+                    </p>
                   </div>
-                )}
 
-                {resendMessage && (
-                  <p className="text-xs text-foreground">{resendMessage}</p>
-                )}
-              </div>
-            )}
+                  {banner.canResendVerification && (
+                    <div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={resending}
+                        onClick={handleResendVerification}
+                      >
+                        {resending
+                          ? "Sending verification email..."
+                          : "Resend verification email"}
+                      </Button>
+                    </div>
+                  )}
+
+                  {resendMessage && (
+                    <p className="text-xs text-foreground">{resendMessage}</p>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
 
             <form
               onSubmit={handleSubmit}
@@ -370,7 +387,7 @@ export default function LoginPage() {
             </Link>
           </CardFooter>
         </Card>
-      </section>
+      </motion.section>
     </SiteShell>
   );
 }
