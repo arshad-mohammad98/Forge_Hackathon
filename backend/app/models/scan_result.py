@@ -47,7 +47,9 @@ class ScanResult(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     # Never persist full submitted messages/URLs; store a 200-char preview + digest only.
     input_preview: Mapped[str] = mapped_column(String(200), nullable=False)
     input_sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
     risk_score: Mapped[int] = mapped_column(Integer, nullable=False)
+    threat_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     classification: Mapped[str] = mapped_column(String(32), nullable=False)
     signals: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False, default=list)
     explanation: Mapped[str] = mapped_column(Text, nullable=False)

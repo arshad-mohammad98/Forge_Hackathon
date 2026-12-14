@@ -6,7 +6,11 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import ScanInputType
-from app.services.analysis_service import AnalysisSignal
+from app.services.analysis_service import (
+    AnalysisCategory,
+    AnalysisClassification,
+    AnalysisSignal,
+)
 
 
 class ScanRequest(BaseModel):
@@ -57,12 +61,15 @@ class ScanResultResponse(BaseModel):
     input_type: ScanInputType
     input_preview: str
     input_sha256: str
+    category: AnalysisCategory = "none"
     risk_score: int = Field(ge=0, le=100)
-    classification: Literal["safe", "suspicious", "phishing"]
+    threat_score: int = Field(default=0, ge=0, le=100)
+    classification: AnalysisClassification
     signals: list[AnalysisSignal]
     recommendations: list[str]
     explanation: str
     model_version: str
+    threat_model_version: str = "rules-only"
     disclaimer: str
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
@@ -78,7 +85,9 @@ class ScanHistoryItem(BaseModel):
     input_type: ScanInputType
     input_preview: str
     input_sha256: str
+    category: str | None = None
     risk_score: int
+    threat_score: int | None = None
     classification: str
     signals: list[AnalysisSignal]
     explanation: str
@@ -99,6 +108,7 @@ class ModelInfoResponse(BaseModel):
     """Admin-only transparency metadata about loaded ML threat models and metrics."""
 
     model_version: str
+    threat_model_version: str = "rules-only"
     data_source: str
     dataset_names: dict[str, str]
     trained_at: str | None = None

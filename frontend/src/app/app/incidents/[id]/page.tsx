@@ -8,6 +8,7 @@ import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
 import {
+  AnalysisCategoryBadge,
   getClassificationVisuals,
   SeverityBadge,
   StatusBadge,
@@ -549,8 +550,12 @@ function AdminIncidentDetailContent() {
 
           {/* AI Assessment */}
           {(() => {
+            const aiCategory =
+              incident.ai_analysis?.category ?? incident.category ?? null;
             const aiScore =
               incident.ai_analysis?.score ?? incident.ai_risk_score ?? null;
+            const aiThreatScore =
+              incident.ai_analysis?.threat_score ?? incident.threat_score ?? null;
             const aiClassification =
               incident.ai_analysis?.classification ??
               incident.ai_classification ??
@@ -608,15 +613,20 @@ function AdminIncidentDetailContent() {
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="rounded-md border border-border bg-background p-3.5">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-medium text-muted-foreground">
                           Risk score and classification
                         </span>
-                        {aiScore !== null ? (
-                          <ThreatClassificationBadge classification={aiClassification} />
-                        ) : (
-                          <Badge variant="secondary">Not evaluated</Badge>
-                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {aiCategory && (
+                            <AnalysisCategoryBadge category={aiCategory} />
+                          )}
+                          {aiScore !== null ? (
+                            <ThreatClassificationBadge classification={aiClassification} />
+                          ) : (
+                            <Badge variant="secondary">Not evaluated</Badge>
+                          )}
+                        </div>
                       </div>
                       <p className="mt-2 text-lg font-semibold text-foreground">
                         {aiScore !== null ? (
@@ -634,6 +644,11 @@ function AdminIncidentDetailContent() {
                             barClassName={visuals.barClassName}
                           />
                         </div>
+                      )}
+                      {typeof aiThreatScore === "number" && aiThreatScore > 0 && (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          Threatening-language score: {aiThreatScore} / 100
+                        </p>
                       )}
                     </div>
 
@@ -686,10 +701,17 @@ function AdminIncidentDetailContent() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border bg-surface">
-                            {aiSignals.map((sig) => (
-                              <tr key={sig.code}>
+                            {aiSignals.map((sig, idx) => (
+                              <tr key={`${sig.code}-${idx}`}>
                                 <td className="px-3 py-2.5 align-top font-medium text-foreground">
-                                  {sig.label}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span>{sig.label}</span>
+                                    {sig.source && (
+                                      <Badge variant="outline" className="capitalize">
+                                        {sig.source}
+                                      </Badge>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-3 py-2.5 align-top text-muted-foreground">
                                   {sig.evidence}

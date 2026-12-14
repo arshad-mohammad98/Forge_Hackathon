@@ -33,7 +33,14 @@ export type IncidentEventType =
   | "reopened"
   | "ai_reanalyzed";
 
-export type ThreatClassification = "safe" | "suspicious" | "phishing";
+export type AnalysisCategory = "scam_phishing" | "threat_harassment" | "none";
+
+export type ThreatClassification =
+  | "safe"
+  | "suspicious"
+  | "phishing"
+  | "concerning"
+  | "threatening";
 
 export type ScanInputType = "url" | "message" | "combined";
 
@@ -44,12 +51,21 @@ export interface AnalysisSignal {
   label: string;
   weight: number;
   evidence: string;
+  source?: "message" | "url" | "threat" | null;
 }
+
+export const ANALYSIS_CATEGORY_LABELS: Record<AnalysisCategory, string> = {
+  scam_phishing: "Scam or phishing",
+  threat_harassment: "Threatening content",
+  none: "No issue found",
+};
 
 export const THREAT_CLASSIFICATION_LABELS: Record<ThreatClassification, string> = {
   safe: "Safe",
   suspicious: "Suspicious",
   phishing: "Likely phishing",
+  concerning: "Concerning",
+  threatening: "Threatening",
 };
 
 export type NotificationType =

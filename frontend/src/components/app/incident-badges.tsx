@@ -5,9 +5,11 @@ import { motion } from "motion/react";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import {
+  ANALYSIS_CATEGORY_LABELS,
   INCIDENT_STATUS_LABELS,
   INCIDENT_TYPE_LABELS,
   THREAT_CLASSIFICATION_LABELS,
+  type AnalysisCategory,
   type IncidentSeverity,
   type IncidentStatus,
   type IncidentType,
@@ -82,6 +84,22 @@ export function getClassificationVisuals(classification: string | null | undefin
   barClassName: string;
   cardAccent: PaletteTone;
 } {
+  if (classification === "threatening") {
+    return {
+      label: THREAT_CLASSIFICATION_LABELS.threatening,
+      badgeVariant: "destructive",
+      barClassName: "bg-danger",
+      cardAccent: "coral",
+    };
+  }
+  if (classification === "concerning") {
+    return {
+      label: THREAT_CLASSIFICATION_LABELS.concerning,
+      badgeVariant: "warning",
+      barClassName: "bg-warning",
+      cardAccent: "amber",
+    };
+  }
   if (classification === "phishing") {
     return {
       label: THREAT_CLASSIFICATION_LABELS.phishing,
@@ -112,6 +130,30 @@ export function getClassificationVisuals(classification: string | null | undefin
     barClassName: "bg-primary",
     cardAccent: "blue",
   };
+}
+
+export function getAnalysisCategoryLabel(
+  category: AnalysisCategory | string | null | undefined,
+): string {
+  if (category === "scam_phishing") return ANALYSIS_CATEGORY_LABELS.scam_phishing;
+  if (category === "threat_harassment") return ANALYSIS_CATEGORY_LABELS.threat_harassment;
+  if (category === "none") return ANALYSIS_CATEGORY_LABELS.none;
+  return "Unclassified";
+}
+
+export function AnalysisCategoryBadge({
+  category,
+}: {
+  category: AnalysisCategory | string | null | undefined;
+}) {
+  const label = getAnalysisCategoryLabel(category);
+  const variant =
+    category === "threat_harassment"
+      ? "coral"
+      : category === "scam_phishing"
+        ? "amber"
+        : "secondary";
+  return <Badge variant={variant}>{label}</Badge>;
 }
 
 export function ThreatClassificationBadge({

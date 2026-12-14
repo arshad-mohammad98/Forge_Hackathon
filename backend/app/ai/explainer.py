@@ -134,7 +134,17 @@ def build_template_explanation(result: AnalysisResult) -> str:
     }
     subject = target_names.get(result.target_type, "submitted item")
 
-    if result.classification == "phishing":
+    if result.classification == "threatening":
+        s1 = (
+            f"This {subject} was flagged for threatening or intimidating language with an automated "
+            f"risk estimate of {result.risk_score} out of 100."
+        )
+    elif result.classification == "concerning":
+        s1 = (
+            f"This {subject} contains concerning abusive or harassing language with an automated "
+            f"risk estimate of {result.risk_score} out of 100."
+        )
+    elif result.classification == "phishing":
         s1 = (
             f"This {subject} is rated as likely phishing with an automated risk estimate of "
             f"{result.risk_score} out of 100."
@@ -160,16 +170,21 @@ def build_template_explanation(result: AnalysisResult) -> str:
             joined = f"{top_signals[0]}, {top_signals[1]}, and {top_signals[2]}"
         s2 = f"The main automated indicators detected were {joined}."
     else:
-        s2 = "No common high-risk indicators matched automatically, though new scams can still evade pattern checks."
+        s2 = "No common high-risk indicators matched automatically, though new threats can still evade pattern checks."
 
-    if result.classification == "safe":
+    if result.category == "threat_harassment":
+        s3 = (
+            "Do not engage with the sender, save a screenshot as evidence, and report it to a campus administrator; "
+            "if you are in immediate danger, contact emergency services or campus security."
+        )
+    elif result.classification == "safe":
         s3 = (
             "Please still verify unexpected requests through an official campus directory before "
             "sharing account details, as automated checks are advisory estimates only."
         )
     else:
         s3 = (
-            "Do not click links, open attachments, or enter passwords or one-time codes until campus "
+            "Do not click links, send money, open attachments, or share passwords or one-time codes until campus "
             "IT security or an administrator reviews this automated estimate."
         )
 
@@ -200,9 +215,12 @@ def _build_trusted_and_untrusted_prompt(result: AnalysisResult, content: str) ->
     trusted_context = json.dumps(
         {
             "target_type": result.target_type,
+            "category": result.category,
             "risk_score": result.risk_score,
+            "threat_score": result.threat_score,
             "classification": result.classification,
             "model_version": result.model_version,
+            "threat_model_version": result.threat_model_version,
             "signals": signals_summary,
         },
         ensure_ascii=True,

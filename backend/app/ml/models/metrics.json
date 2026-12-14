@@ -1,25 +1,27 @@
 {
-  "trained_at": "2026-12-14T10:10:44.661200+00:00",
+  "trained_at": "2026-12-14T16:19:22.537741+00:00",
   "random_seed": 42,
   "data_source": "real",
+  "threat_model_version": "rules-only",
   "dataset_names": {
     "urls": "PhiUSIIL Phishing URL Dataset (UCI #967)",
-    "messages": "SMS Spam Collection (UCI #228)"
+    "messages": "SMS Spam Collection (UCI #228)",
+    "threats": "none (rules-only)"
   },
   "warnings": [],
   "urls": {
-    "accuracy": 0.8751,
-    "precision": 0.9493,
-    "recall": 0.7476,
-    "f1": 0.8364,
+    "accuracy": 0.876,
+    "precision": 0.9488,
+    "recall": 0.7503,
+    "f1": 0.8379,
     "confusion_matrix": [
       [
-        11118,
-        341
+        11113,
+        346
       ],
       [
-        2156,
-        6385
+        2133,
+        6408
       ]
     ],
     "labels_order": [
@@ -36,43 +38,43 @@
     "top_feature_importances": [
       {
         "feature": "host_digit_ratio",
-        "importance": 0.2624
-      },
-      {
-        "feature": "path_entropy",
-        "importance": 0.1211
+        "importance": 0.243
       },
       {
         "feature": "path_segment_count",
-        "importance": 0.1159
+        "importance": 0.1215
+      },
+      {
+        "feature": "path_entropy",
+        "importance": 0.1037
       },
       {
         "feature": "subdomain_count",
-        "importance": 0.0888
+        "importance": 0.0927
       },
       {
         "feature": "hyphen_count",
-        "importance": 0.0849
-      },
-      {
-        "feature": "has_risky_tld",
-        "importance": 0.0748
+        "importance": 0.0882
       },
       {
         "feature": "special_char_ratio",
-        "importance": 0.071
+        "importance": 0.0806
       },
       {
-        "feature": "dot_count",
-        "importance": 0.0488
+        "feature": "has_risky_tld",
+        "importance": 0.0779
       },
       {
         "feature": "longest_host_word_length",
-        "importance": 0.0486
+        "importance": 0.0538
+      },
+      {
+        "feature": "dot_count",
+        "importance": 0.0515
       },
       {
         "feature": "has_high_entropy_host",
-        "importance": 0.0461
+        "importance": 0.0504
       }
     ],
     "data_source": "real",
@@ -96,6 +98,7 @@
       "special_char_ratio",
       "path_segment_count",
       "query_param_count",
+      "query_length",
       "brand_keyword_mismatch",
       "longest_host_word_length",
       "path_entropy"
@@ -106,21 +109,21 @@
       "digit_count",
       "is_https"
     ],
-    "removal_reason": "Removed is_https, url_length, digit_count, and host_length from the ML model to eliminate PhiUSIIL scheme (https vs http) and homepage length shortcuts; replaced with scale-invariant Set E lexical ratios and path/brand structure features. is_https remains an explicit low-weight rule only in analysis_service."
+    "removal_reason": "Removed is_https, url_length, digit_count, and host_length from the ML model to eliminate PhiUSIIL scheme (https vs http) and homepage length shortcuts; replaced with scale-invariant Set E lexical ratios computed from scheme, host, and path only (plus a log-compressed query_length feature). is_https remains an explicit low-weight rule only in analysis_service."
   },
   "messages": {
-    "accuracy": 0.9585,
-    "precision": 0.9248,
-    "recall": 0.9535,
-    "f1": 0.9389,
+    "accuracy": 0.9806,
+    "precision": 0.9355,
+    "recall": 0.9062,
+    "f1": 0.9206,
     "confusion_matrix": [
       [
-        247,
-        10
+        896,
+        8
       ],
       [
-        6,
-        123
+        12,
+        116
       ]
     ],
     "labels_order": [
@@ -128,13 +131,24 @@
       "phishing"
     ],
     "row_counts": {
-      "total": 1926,
-      "train": 1540,
-      "test": 386,
+      "total": 5158,
+      "train": 4126,
+      "test": 1032,
       "phishing": 642,
-      "legitimate": 1284
+      "legitimate": 4516
     },
+    "class_weight": "balanced",
+    "downsampled": false,
+    "brier_score_before": 0.0295,
+    "brier_score_after": 0.0134,
+    "calibration_applied": true,
+    "calibration_note": "Applied sigmoid calibration (Brier improved 0.0295 -> 0.0134; recall 0.9141 -> 0.9062).",
     "data_source": "real",
     "dataset_name": "SMS Spam Collection (UCI #228)"
+  },
+  "threats": {
+    "data_source": "rules-only",
+    "model_version": "rules-only",
+    "reason": "No toxicity dataset directory found under data/downloads/toxicity/; using transparent rule-based violence, weapon, stalking, extortion, self-harm, and harassment detection."
   }
 }

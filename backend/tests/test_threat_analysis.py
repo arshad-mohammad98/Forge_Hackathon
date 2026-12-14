@@ -37,7 +37,10 @@ from app.services.analysis_service import (
     analyze_message,
     analyze_url,
     classify_score,
+    classify_threat_score,
     clear_model_cache,
+    extract_single_pure_url,
+    extract_urls_from_text,
 )
 
 
@@ -66,7 +69,7 @@ def test_url_feature_extraction_handcrafted() -> None:
 
     risky_url = (
         "http://user@192.0.2.10:8443/login/verify/account/password/update"
-        "/extremely/long/path/section/step?token=abc%20123%2F456&step=2"
+        "/extremely/long/path%20one/section%20two/step?token=abc%20123%2F456&step=2"
     )
     risky = extract_url_features(risky_url)
     assert risky["is_https"] == 0.0
@@ -79,7 +82,19 @@ def test_url_feature_extraction_handcrafted() -> None:
     assert risky["host_digit_ratio"] > 0.6
     assert risky["path_segment_count"] == 10.0
     assert risky["query_param_count"] == 2.0
+    assert risky["query_length"] > 0.0
     assert risky["path_entropy"] > 2.5
+
+    # Query strings & fragments must NOT trigger keyword/brand/length signals on host/path features.
+    q_base = extract_url_features("https://www.google.com/search")
+    q_long = extract_url_features(
+        "https://www.google.com/search?q=paypal+login+verify+password+500usd&gs_lcrp=longtrackingtoken123456789%20%2F#top"
+    )
+    assert q_long["suspicious_keyword_count"] == 0.0
+    assert q_long["brand_keyword_mismatch"] == 0.0
+    assert q_long["url_length"] == q_base["url_length"]
+    assert q_long["digit_count"] == q_base["digit_count"]
+    assert q_long["percent_encoded_count"] == 0.0
 
     brand_spoof = extract_url_features("https://sso.account-check.example.test/login")
     assert brand_spoof["brand_keyword_mismatch"] == 1.0
@@ -358,17 +373,117 @@ def test_prepare_datasets_helpers_on_tiny_samples() -> None:
     assert url_summary.dropped_empty == 1
     assert url_summary.dropped_unmappable_label == 1
 
-    # Truncation >10,000 chars and majority downsample >3:1 -> 2:1 with fixed seed
+    # Truncation >10,000 chars and default preservation of ALL message rows (no 2:1 downsample).
     raw_msgs = [{"label": "spam", "message": f"win prize {i}"} for i in range(4)] + [
         {"label": "ham", "message": f"hello class {i} " + ("x" * 10_050)} for i in range(20)
     ]
-    msg_rows, msg_summary = prepare_message_rows(raw_msgs, label_map={"spam": "phishing", "ham": "legitimate"}, seed=42)
+    msg_rows, msg_summary = prepare_message_rows(
+        raw_msgs,
+        label_map={"spam": "phishing", "ham": "legitimate"},
+        seed=42,
+    )
     assert msg_summary.truncated_rows == 20
     assert all(len(text) <= MAX_TEXT_LENGTH for text, _ in msg_rows)
-    assert msg_summary.final_counts == {"phishing": 4, "legitimate": 8}  # 2:1
+    assert msg_summary.final_counts == {"phishing": 4, "legitimate": 20}
+
+    # Explicit downsampling helper still enforces 2:1 when requested (e.g. URL dataset).
+    downsampled_msgs, ds_from, _ = balance_and_cap_rows(msg_rows, seed=42, max_imbalance_ratio=3.0, target_ratio=2.0)
+    assert ds_from == {"phishing": 4, "legitimate": 20}
+    assert len(downsampled_msgs) == 12
 
     # Row cap check
     tiny_rows = [(f"row-{i}", "phishing" if i % 2 == 0 else "legitimate") for i in range(30)]
     capped, _, capped_from = balance_and_cap_rows(tiny_rows, seed=42, max_rows=10)
     assert capped_from == 30
     assert len(capped) == 10
+
+
+def test_url_extraction_allowlist_and_lookalike_rejection() -> None:
+    """URLs are extracted cleanly, allowlist ignores lookalikes, and @ overrides allowlist."""
+    clear_model_cache()
+
+    urls, stripped = extract_urls_from_text(
+        "Check www.moodle.com/courses or https://paypal-secure-login.example.test/verify before noon."
+    )
+    assert urls == [
+        "www.moodle.com/courses",
+        "https://paypal-secure-login.example.test/verify",
+    ]
+    assert "www.moodle.com" not in stripped
+    assert "paypal-secure-login" not in stripped
+
+    google_url = (
+        "https://www.google.com/search?q=paypal+hackathon&oq=paypal"
+        "&gs_lcrp=EgZjaHJvbWUyBggAEEUYOTIHCAEQIRigATIHCAIQIRig&sourceid=chrome&ie=UTF-8"
+    )
+    assert extract_single_pure_url(google_url, None) == google_url
+    google_res = analyze_content(google_url, "")
+    assert google_res.target_type == "url"
+    assert google_res.risk_score < 35
+    assert google_res.classification == "safe"
+    assert google_res.category == "none"
+
+    lookalike_sub = analyze_url("https://google.com.evil.example.test/login/verify")
+    lookalike_hyp = analyze_url("https://paypal-google.com/login/verify")
+    assert inspect_url_lexically("https://google.com.evil.example.test/login").is_allowlisted_domain is False
+    assert inspect_url_lexically("https://paypal-google.com/login").is_allowlisted_domain is False
+    assert lookalike_sub.risk_score >= 35
+    assert lookalike_hyp.risk_score >= 35
+
+    at_on_allowlist = analyze_url("https://user@google.com/login")
+    assert "URL_AT_SYMBOL" in {s.code for s in at_on_allowlist.signals}
+
+    spoof_ex = analyze_url("https://paypal-secure-login.example.test/verify")
+    assert spoof_ex.classification in ("suspicious", "phishing")
+    assert spoof_ex.category == "scam_phishing"
+
+
+def test_scam_money_rules_threat_rules_idioms_and_recommendations() -> None:
+    """Verify money requests, threat/harassment scoring, benign idioms, and threat guidance."""
+    clear_model_cache()
+
+    money = analyze_content("send me 500 usd", "")
+    assert money.category == "scam_phishing"
+    assert money.risk_score >= 35
+    assert money.classification in ("suspicious", "phishing")
+    assert "MSG_MONEY_REQUEST" in {s.code for s in money.signals}
+
+    notes = analyze_content("Can you send me the notes from lecture 4?", "")
+    assert notes.category == "none"
+    assert notes.classification == "safe"
+
+    kill_res = analyze_content("i will kill you", "")
+    assert kill_res.category == "threat_harassment"
+    assert kill_res.classification == "threatening"
+    assert kill_res.threat_score >= 65
+    assert kill_res.risk_score == kill_res.threat_score
+    assert kill_res.threat_model_version == "rules-only"
+    assert any("112" in rec for rec in kill_res.recommendations)
+    assert all("auto" not in rec.lower() for rec in kill_res.recommendations)
+
+    slap_res = analyze_content("i will slap you", "")
+    assert slap_res.category == "threat_harassment"
+    assert slap_res.classification == "threatening"
+    assert slap_res.threat_score >= 65
+
+    abuse = analyze_content("You are worthless trash, nobody likes you.", "")
+    assert abuse.category == "threat_harassment"
+    assert abuse.classification == "concerning"
+    assert classify_threat_score(abuse.threat_score) == "concerning"
+
+    # Idioms, technical terms, negation, and quoted song/game text must stay safe.
+    for benign in (
+        "I'm killing it in the algorithms exam!",
+        "Please kill the process on port 8000 before restarting.",
+        "I could kill for a coffee after this lab.",
+        "Leave early so we beat the traffic.",
+        "Shoot me an email with your slides.",
+        "I will not hurt anyone, just testing permissions.",
+        "I think I bombed the calculus midterm quiz.",
+        "In that video game track lyrics they shout 'kill the final boss fight'.",
+    ):
+        res = analyze_content(benign, "")
+        assert res.threat_score == 0, f"False positive threat on benign text: {benign} -> {res.signals}"
+        assert res.category == "none", f"Unexpected category for: {benign}"
+        assert res.classification == "safe"
+

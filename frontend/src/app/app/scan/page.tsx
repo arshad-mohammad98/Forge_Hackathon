@@ -6,6 +6,7 @@ import { RefreshCw, ScanSearch, ShieldAlert } from "lucide-react";
 import { cn } from "cn";
 
 import {
+  AnalysisCategoryBadge,
   getClassificationVisuals,
   ThreatClassificationBadge,
 } from "@/components/app/incident-badges";
@@ -219,12 +220,15 @@ export default function ScanLinkMessagePage() {
     const sourceDescription = lastScannedContent || content.trim();
     const sourceUrl = lastScannedUrl || urlInput.trim();
 
-    if (
-      result &&
-      (result.classification === "phishing" ||
-        result.classification === "suspicious")
-    ) {
-      params.set("type", "phishing");
+    if (result) {
+      if (result.category === "threat_harassment") {
+        params.set("type", "other");
+      } else if (
+        result.classification === "phishing" ||
+        result.classification === "suspicious"
+      ) {
+        params.set("type", "phishing");
+      }
     }
     if (sourceDescription) {
       params.set("description", sourceDescription.slice(0, 3500));
@@ -245,7 +249,7 @@ export default function ScanLinkMessagePage() {
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <PageHeader
         title="Scan link or suspicious message"
-        description="Check an unfamiliar email, message, or URL for phishing indicators before clicking or replying."
+        description="Check an unfamiliar email, message, or URL before clicking or replying. This check looks for scams and threatening language. It is an automated estimate."
       />
 
       <Card accent="blue">
@@ -368,6 +372,9 @@ export default function ScanLinkMessagePage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>Scan result</CardTitle>
               <div className="flex flex-wrap items-center gap-2">
+                {result.category && (
+                  <AnalysisCategoryBadge category={result.category} />
+                )}
                 <ThreatClassificationBadge classification={result.classification} />
                 <Badge variant="outline">{result.input_type}</Badge>
               </div>
@@ -391,6 +398,11 @@ export default function ScanLinkMessagePage() {
                 percent={result.risk_score}
                 barClassName={visuals.barClassName}
               />
+              {typeof result.threat_score === "number" && result.threat_score > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  Threatening-language score: {result.threat_score} / 100
+                </p>
+              )}
             </div>
 
             {lastScannedUrl && <SafeUrlDisplay url={lastScannedUrl} />}
@@ -412,11 +424,18 @@ export default function ScanLinkMessagePage() {
                   </p>
                 ) : (
                   <ul className="space-y-2.5 text-xs leading-relaxed">
-                    {result.signals.map((signal) => (
-                      <li key={signal.code} className="flex flex-col gap-0.5">
-                        <span className="font-medium text-foreground">
-                          {signal.label}
-                        </span>
+                    {result.signals.map((signal, idx) => (
+                      <li key={`${signal.code}-${idx}`} className="flex flex-col gap-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-foreground">
+                            {signal.label}
+                          </span>
+                          {signal.source && (
+                            <Badge variant="outline" className="capitalize">
+                              {signal.source}
+                            </Badge>
+                          )}
+                        </div>
                         <span className="text-muted-foreground">
                           {signal.evidence}
                         </span>
@@ -444,9 +463,12 @@ export default function ScanLinkMessagePage() {
             <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p>
-                  Automated estimate, not a guarantee. When in doubt, report it.
+                  This check looks for scams and threatening language. It is an automated estimate, not a guarantee. When in doubt, report it.
                 </p>
-                <p>Model version: {result.model_version}</p>
+                <p>
+                  Model version: {result.model_version}
+                  {result.threat_model_version ? ` · Threat detector: ${result.threat_model_version}` : ""}
+                </p>
               </div>
               <Button
                 type="button"

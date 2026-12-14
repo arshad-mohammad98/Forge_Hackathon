@@ -895,6 +895,9 @@ function SecuritySignalsContent() {
                   Data source: {modelInfo.data_source}
                 </Badge>
                 <Badge variant="outline">{modelInfo.model_version}</Badge>
+                <Badge variant="secondary">
+                  Threat model: {modelInfo.threat_model_version ?? "rules-only"}
+                </Badge>
               </div>
             )}
           </div>

@@ -17,10 +17,12 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import joblib
+from sklearn.calibration import CalibratedClassifierCV
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import (
     accuracy_score,
+    brier_score_loss,
     confusion_matrix,
     f1_score,
     precision_score,
@@ -170,7 +172,11 @@ def train_message_model(
     seed: int = DEFAULT_SEED,
     test_size: float = 0.2,
 ) -> tuple[Pipeline, dict[str, Any]]:
-    """Train a TF-IDF + LogisticRegression text classifier and return (pipeline, metrics)."""
+    """Train a TF-IDF + LogisticRegression text classifier (all rows, class_weight='balanced').
+
+    Also evaluates sigmoid CalibratedClassifierCV and reports Brier score before and after;
+    keeps calibration only when it lowers Brier score without degrading minority recall.
+    """
     x_data = [text for text, _ in rows]
     y_data = [1 if lbl == "phishing" else 0 for _, lbl in rows]
 
@@ -182,7 +188,7 @@ def train_message_model(
         stratify=y_data,
     )
 
-    pipeline = Pipeline(
+    raw_pipeline = Pipeline(
         [
             (
                 "tfidf",
@@ -203,18 +209,84 @@ def train_message_model(
             ),
         ]
     )
-    pipeline.fit(x_train, y_train)
-    y_pred = [int(v) for v in pipeline.predict(x_test)]
+    raw_pipeline.fit(x_train, y_train)
+    raw_probs = [float(p) for p in raw_pipeline.predict_proba(x_test)[:, 1]]
+    raw_pred = [1 if p >= 0.5 else 0 for p in raw_probs]
+    raw_metrics = _binary_metrics(y_test, raw_pred)
+    brier_before = round(float(brier_score_loss(y_test, raw_probs)), 4)
 
-    metrics = _binary_metrics(y_test, y_pred)
-    metrics["row_counts"] = {
+    chosen_pipeline = raw_pipeline
+    chosen_metrics = raw_metrics
+    brier_after: float | None = None
+    calibration_applied = False
+    calibration_note = "Skipped calibration (insufficient samples per class)."
+
+    min_class_count = min(sum(y_train), len(y_train) - sum(y_train))
+    if min_class_count >= 25:
+        cal_pipeline = Pipeline(
+            [
+                (
+                    "tfidf",
+                    TfidfVectorizer(
+                        ngram_range=(1, 2),
+                        max_features=15_000,
+                        sublinear_tf=True,
+                        lowercase=True,
+                    ),
+                ),
+                (
+                    "clf",
+                    CalibratedClassifierCV(
+                        estimator=LogisticRegression(
+                            max_iter=1000,
+                            random_state=seed,
+                            class_weight="balanced",
+                        ),
+                        method="sigmoid",
+                        cv=5,
+                    ),
+                ),
+            ]
+        )
+        cal_pipeline.fit(x_train, y_train)
+        cal_probs = [float(p) for p in cal_pipeline.predict_proba(x_test)[:, 1]]
+        cal_pred = [1 if p >= 0.5 else 0 for p in cal_probs]
+        cal_metrics = _binary_metrics(y_test, cal_pred)
+        brier_after = round(float(brier_score_loss(y_test, cal_probs)), 4)
+
+        # Keep calibrated pipeline only if it clearly lowers Brier without dropping scam recall.
+        if (
+            brier_after <= brier_before - 0.002
+            and cal_metrics["recall"] >= raw_metrics["recall"] - 0.03
+        ):
+            chosen_pipeline = cal_pipeline
+            chosen_metrics = cal_metrics
+            calibration_applied = True
+            calibration_note = (
+                f"Applied sigmoid calibration (Brier improved {brier_before:.4f} -> {brier_after:.4f}; "
+                f"recall {raw_metrics['recall']:.4f} -> {cal_metrics['recall']:.4f})."
+            )
+        else:
+            calibration_note = (
+                f"Skipped calibration (Brier {brier_before:.4f} -> {brier_after:.4f}; "
+                f"recall changed {raw_metrics['recall']:.4f} -> {cal_metrics['recall']:.4f}; "
+                "retaining class_weight='balanced' LogReg)."
+            )
+
+    chosen_metrics["row_counts"] = {
         "total": len(rows),
         "train": len(y_train),
         "test": len(y_test),
         "phishing": sum(y_data),
         "legitimate": len(y_data) - sum(y_data),
     }
-    return pipeline, metrics
+    chosen_metrics["class_weight"] = "balanced"
+    chosen_metrics["downsampled"] = False
+    chosen_metrics["brier_score_before"] = brier_before
+    chosen_metrics["brier_score_after"] = brier_after
+    chosen_metrics["calibration_applied"] = calibration_applied
+    chosen_metrics["calibration_note"] = calibration_note
+    return chosen_pipeline, chosen_metrics
 
 
 def _detect_shortcut_warnings(url_metrics: dict[str, Any]) -> list[str]:
@@ -293,8 +365,8 @@ def run_training(
     url_metrics["removal_reason"] = (
         "Removed is_https, url_length, digit_count, and host_length from the ML model to "
         "eliminate PhiUSIIL scheme (https vs http) and homepage length shortcuts; replaced with "
-        "scale-invariant Set E lexical ratios and path/brand structure features. is_https remains "
-        "an explicit low-weight rule only in analysis_service."
+        "scale-invariant Set E lexical ratios computed from scheme, host, and path only (plus a "
+        "log-compressed query_length feature). is_https remains an explicit low-weight rule only in analysis_service."
     )
 
     msg_pipe, msg_metrics = train_message_model(msg_rows, seed=seed)
@@ -305,8 +377,9 @@ def run_training(
     overall_source = "real" if (url_source == "real" and msg_source == "real") else "synthetic"
     trained_at = datetime.now(timezone.utc).isoformat()
 
-    url_version = f"url-rf-v2-setE-{url_source}" if not exclude_url_features else f"url-rf-v2-custom-{url_source}"
-    msg_version = f"msg-tfidf-logreg-v1-{msg_source}"
+    url_version = f"url-rf-v3-setE-{url_source}" if not exclude_url_features else f"url-rf-v3-custom-{url_source}"
+    msg_version = f"msg-tfidf-logreg-v2-full-{msg_source}"
+    threat_version = "rules-only"
 
     joblib.dump(
         {
@@ -332,13 +405,24 @@ def run_training(
         "trained_at": trained_at,
         "random_seed": seed,
         "data_source": overall_source,
+        "threat_model_version": threat_version,
         "dataset_names": {
             "urls": url_dataset_name,
             "messages": msg_dataset_name,
+            "threats": "none (rules-only)",
         },
         "warnings": url_warnings,
         "urls": url_metrics,
         "messages": msg_metrics,
+        "threats": {
+            "data_source": "rules-only",
+            "model_version": threat_version,
+            "reason": (
+                "No toxicity dataset directory found under data/downloads/toxicity/; "
+                "using transparent rule-based violence, weapon, stalking, extortion, "
+                "self-harm, and harassment detection."
+            ),
+        },
     }
     with (models_dir / METRICS_FILENAME).open("w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
@@ -368,6 +452,8 @@ def run_training(
         f"Message metrics: accuracy={msg_metrics['accuracy']}, precision={msg_metrics['precision']}, "
         f"recall={msg_metrics['recall']}, f1={msg_metrics['f1']}"
     )
+    print(f"Message calibration: {msg_metrics['calibration_note']}")
+    print(f"Threat model: {threat_version} (no data/downloads/toxicity/ dataset)")
     print(f"Message confusion matrix: {msg_metrics['confusion_matrix']}")
     print(f"Saved artifacts to: {models_dir}")
     return payload

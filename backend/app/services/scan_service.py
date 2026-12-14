@@ -28,6 +28,7 @@ from app.services.analysis_service import (
     _load_joblib_bundle,
     analyze_content,
     analyze_url,
+    extract_single_pure_url,
 )
 from app.services.common import write_audit_log
 
@@ -62,9 +63,14 @@ def run_user_scan(
         input_type = ScanInputType.URL
         analysis = analyze_url(payload.url, models_dir=models_dir)
     else:
-        input_type = ScanInputType.MESSAGE
-        # Route text-only scans through analyze_content so embedded URLs are also inspected.
-        analysis = analyze_content(payload.content or "", "", models_dir=models_dir)
+        pure_url = extract_single_pure_url(payload.content, payload.url)
+        if pure_url is not None:
+            input_type = ScanInputType.URL
+            analysis = analyze_url(pure_url, models_dir=models_dir)
+        else:
+            input_type = ScanInputType.MESSAGE
+            # Extract inline URLs cleanly and combine with message text.
+            analysis = analyze_content(payload.content or "", "", models_dir=models_dir)
 
     raw_text = _build_storage_text(content=payload.content, url=payload.url)
     preview = raw_text[:MAX_PREVIEW_CHARS]
@@ -78,7 +84,9 @@ def run_user_scan(
         input_type=input_type,
         input_preview=preview,
         input_sha256=digest,
+        category=analysis.category,
         risk_score=analysis.risk_score,
+        threat_score=analysis.threat_score,
         classification=analysis.classification,
         signals=serialized_signals,
         explanation=explanation,
@@ -97,8 +105,10 @@ def run_user_scan(
         entity_id=record.id,
         metadata={
             "input_type": input_type.value,
+            "category": analysis.category,
             "classification": analysis.classification,
             "risk_score": analysis.risk_score,
+            "threat_score": analysis.threat_score,
             "model_version": analysis.model_version,
         },
         ip_address=ip_address,
@@ -111,12 +121,15 @@ def run_user_scan(
         input_type=input_type,
         input_preview=record.input_preview,
         input_sha256=record.input_sha256,
+        category=analysis.category,
         risk_score=analysis.risk_score,
+        threat_score=analysis.threat_score,
         classification=analysis.classification,
         signals=analysis.signals,
         recommendations=analysis.recommendations,
         explanation=explanation,
         model_version=analysis.model_version,
+        threat_model_version=analysis.threat_model_version,
         disclaimer=analysis.disclaimer,
         truncated=analysis.truncated,
         warnings=analysis.warnings,
@@ -153,7 +166,9 @@ def list_user_scan_history(
             input_type=row.input_type,
             input_preview=row.input_preview,
             input_sha256=row.input_sha256,
+            category=row.category,
             risk_score=row.risk_score,
+            threat_score=row.threat_score,
             classification=row.classification,
             signals=[AnalysisSignal.model_validate(s) for s in (row.signals or [])],
             explanation=row.explanation,
@@ -198,6 +213,7 @@ def get_model_info(models_dir: Path | None = None) -> ModelInfoResponse:
 
     return ModelInfoResponse(
         model_version=model_version,
+        threat_model_version=str(metrics.get("threat_model_version", "rules-only")),
         data_source=str(metrics.get("data_source", "unknown")),
         dataset_names={str(k): str(v) for k, v in dataset_names.items()},
         trained_at=str(metrics["trained_at"]) if metrics.get("trained_at") else None,

@@ -1,10 +1,11 @@
-"""Threat analysis engine combining ML probabilities with transparent rule signals.
+"""Threat analysis engine combining ML probabilities, scam rules, URL extraction, and threat detection.
 
 SAFETY INVARIANTS:
 - NEVER fetch, resolve, open, or visit submitted URLs.
-- All URL parsing is purely lexical via ``app.ml.features``.
-- Results are automated estimates only; callers must never treat them as proof or
-  trigger automated actions without human administrator approval.
+- All URL parsing is purely lexical via ``app.ml.features`` (query & fragment excluded
+  from length, digit, punctuation, and keyword rules).
+- Outputs (``category``, ``risk_score``, ``threat_score``, ``classification``) are automated
+  advisory estimates only and NEVER trigger automatic actions without admin approval.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.ml.features import (
     FEATURE_NAMES,
+    LONG_PATH_THRESHOLD,
     UrlInspection,
     extract_feature_vector,
     inspect_url_lexically,
@@ -36,16 +38,27 @@ DISCLAIMER_TEXT = (
     "Treat results as advisory guidance only; an authorized administrator must approve actions."
 )
 
-# Thresholds documented in docs/PROJECT_CONTEXT.md:
-# - 0..34: safe
-# - 35..69: suspicious
-# - 70..100: phishing
+# Scam/phishing classification thresholds (0..34 safe, 35..69 suspicious, 70..100 phishing).
 SAFE_MAX_SCORE = 34
 SUSPICIOUS_MAX_SCORE = 69
 
-# Blend formula weights (50% ML probability, 50% deterministic rules score).
+# Threat/harassment thresholds (35..59 concerning, 60..100 threatening).
+THREAT_CONCERNING_MIN = 35
+THREAT_THREATENING_MIN = 60
+DIRECT_THREAT_MIN_SCORE = 65
+
+# Blend weights (50% ML probability, 50% deterministic scam rule score).
 ML_SCORE_WEIGHT = 0.50
 RULE_SCORE_WEIGHT = 0.50
+
+AnalysisCategory = Literal["scam_phishing", "threat_harassment", "none"]
+AnalysisClassification = Literal[
+    "safe",
+    "suspicious",
+    "phishing",
+    "concerning",
+    "threatening",
+]
 
 
 class AnalysisSignal(BaseModel):
@@ -57,6 +70,7 @@ class AnalysisSignal(BaseModel):
     label: str
     weight: int = Field(ge=0, le=100)
     evidence: str
+    source: Literal["message", "url", "threat"] | None = None
 
 
 class AnalysisResult(BaseModel):
@@ -65,32 +79,42 @@ class AnalysisResult(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     target_type: Literal["url", "message", "combined"]
+    category: AnalysisCategory = "none"
     risk_score: int = Field(ge=0, le=100)
-    classification: Literal["safe", "suspicious", "phishing"]
+    threat_score: int = Field(default=0, ge=0, le=100)
+    classification: AnalysisClassification
     ml_probability: float | None = Field(default=None, ge=0.0, le=1.0)
     signals: list[AnalysisSignal] = Field(default_factory=list)
     recommendations: list[str] = Field(default_factory=list)
     model_version: str
+    threat_model_version: str = "rules-only"
     disclaimer: str = DISCLAIMER_TEXT
     truncated: bool = False
     warnings: list[str] = Field(default_factory=list)
 
 
-_CLASSIFICATION_RECOMMENDATIONS: dict[str, list[str]] = {
+_SCAM_RECOMMENDATIONS: dict[Literal["safe", "suspicious", "phishing"], list[str]] = {
     "safe": [
-        "No strong threat indicators were detected, but still verify the sender before sharing sensitive details.",
+        "No strong threat indicators were detected, but still verify unexpected requests before sharing sensitive details.",
         "Confirm unusual requests through an official campus directory or known phone number.",
     ],
     "suspicious": [
-        "Do not open embedded links or attachments until an administrator or IT helpdesk verifies this report.",
+        "Do not open embedded links, send money, or share account codes until an administrator or IT helpdesk verifies this report.",
         "Avoid entering campus credentials, banking details, or one-time codes from this message.",
     ],
     "phishing": [
-        "Do not click links, reply, or download attachments from this content.",
+        "Do not click links, reply, send money, or download attachments from this content.",
         "Submit or escalate this report to campus security immediately so others can be alerted.",
-        "If you already entered credentials or approved a prompt, change your campus password and contact IT helpdesk.",
+        "If you already entered credentials or paid, change your campus password and contact IT helpdesk.",
     ],
 }
+
+_THREAT_RECOMMENDATIONS: list[str] = [
+    "Do not engage with, reply to, or provoke the sender.",
+    "Take a screenshot and keep the original message and sender details as evidence.",
+    "Report this to a campus administrator through the incident reporting form.",
+    "If you feel you are in immediate danger, contact local emergency services (112 in India) or campus security.",
+]
 
 _SIGNAL_RECOMMENDATIONS: dict[str, str] = {
     "URL_IP_HOST": "Legitimate campus services use institutional domain names rather than raw IP addresses.",
@@ -98,11 +122,15 @@ _SIGNAL_RECOMMENDATIONS: dict[str, str] = {
     "URL_PUNYCODE": "Internationalized punycode ('xn--') domains can imitate trusted campus domain spelling.",
     "URL_SHORTENER": "Shortened links obscure the final host; treat unverified short links cautiously.",
     "URL_SUSPICIOUS_KEYWORDS": "Sign in to campus portals only through bookmarks or official university directories.",
-    "URL_BRAND_MISMATCH": "Service or brand keywords appear outside the registered domain name.",
-    "MSG_CREDENTIALS_OTP": "Campus IT staff and administrators will never ask for your password or OTP code by message.",
+    "URL_BRAND_MISMATCH": "Verify the exact registered domain before entering passwords or personal details.",
+    "MSG_CREDENTIALS_OTP": "Campus IT staff and administrators will never ask for your password, card CVV, or OTP code.",
+    "MSG_MONEY_REQUEST": "Never send money, transfers, or fees to unverified individuals over messages.",
+    "MSG_GIFT_CARD_CRYPTO": "Requests for gift cards, crypto wallets, or immediate UPI transfers are common campus scams.",
     "MSG_URGENCY": "Scams create artificial deadlines to rush decisions; verify urgency independently.",
-    "MSG_AUTHORITY_IMPERSONATION": "Confirm messages claiming to come from campus leadership, IT, or banks via official channels.",
-    "MSG_PRIZE_PAYMENT": "Verify unexpected prizes, refunds, or gift-card requests before sending money or details.",
+    "MSG_AUTHORITY_IMPERSONATION": "Confirm messages claiming to come from the Principal, HOD, IT helpdesk, or banks via official directories.",
+    "MSG_FEE_FOR_OPPORTUNITY": "Legitimate campus scholarships and internships never ask you to transfer personal fees to private accounts.",
+    "MSG_PRIZE_LOTTERY": "Verify unexpected prizes, lotteries, or refunds before sending money or personal details.",
+    "MSG_FAKE_INVOICE": "Confirm billing or invoice notices directly through your official student portal.",
     "MSG_UNUSUAL_ATTACHMENT": "Do not open unexpected archives, scripts, or macro-enabled documents without IT review.",
     "MSG_LINK_MISMATCH": "The displayed link text does not match the actual destination domain.",
 }
@@ -112,31 +140,92 @@ _HTML_LINK_RE = re.compile(
     r"""<a\b[^>]*href\s*=\s*["'](https?://[^"']+)["'][^>]*>(.*?)</a>""",
     re.IGNORECASE | re.DOTALL,
 )
+# Matches explicit http(s)://... URLs or bare www.host.tld... links.
+_EXTRACT_URL_RE = re.compile(
+    r"""(?:https?://[^\s<>()"']+|(?<![a-zA-Z0-9./:-])www\.[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+(?::\d{1,5})?(?:[/?#][^\s<>()"']*)?)""",
+    re.IGNORECASE,
+)
 _INLINE_URL_RE = re.compile(r"https?://[^\s<>()\"']+", re.IGNORECASE)
 _DOMAIN_LIKE_RE = re.compile(r"\b(?:[a-z0-9-]+\.)+[a-z]{2,}\b", re.IGNORECASE)
 
-_URGENCY_RE = re.compile(
-    r"\b(?:urgent(?:ly)?|immediately|within\s+\d+\s*(?:hours?|minutes?|hrs?)|"
-    r"expires?\s+(?:today|soon|in)|final\s+warning|account\s+(?:suspended|locked|disabled|terminated)|"
-    r"action\s+required|act\s+now|last\s+chance|lose\s+access)\b",
+# ---------------------------------------------------------------------------
+# Scam & Phishing Message Rule Patterns (Weights documented in docs/PROJECT_CONTEXT.md)
+# ---------------------------------------------------------------------------
+_CURRENCY_TOKEN = (
+    r"(?:usd|inr|rs\.?|rupees?|dollars?|eur|gbp|usdt|btc|\$|₹|€|£)"
+)
+_AMOUNT_WITH_CURRENCY_RE = re.compile(
+    rf"(?:"
+    rf"(?:\$|₹|€|£)\s*\d[\d,]*(?:\.\d{{1,2}})?\b|"
+    rf"\b\d[\d,]*(?:\.\d{{1,2}})?\s*(?:k\s+)?(?:usd|inr|rs\.?|rupees?|dollars?|eur|gbp|bucks|usdt|btc)\b|"
+    rf"\b(?:rs\.?|inr|usd)\s*\d[\d,]*(?:\.\d{{1,2}})?\b"
+    rf")",
+    re.IGNORECASE,
+)
+_MONEY_REQUEST_RE = re.compile(
+    rf"(?:"
+    rf"\b(?:send|transfer|pay|wire|remit|deposit|gpay|paytm|phonepe|venmo|zelle)\s+(?:me\s+|us\s+|him\s+|her\s+|over\s+|the\s+)?"
+    rf"(?:money|cash|funds|payment|amount|fee|fees|\d[\d,]*\s*(?:{_CURRENCY_TOKEN}|bucks)?|(?:\$|₹|€|£)\s*\d+)|"
+    rf"\b(?:need|require)\s+(?:you\s+to\s+)?(?:send|transfer|pay|deposit)\b|"
+    rf"\b(?:pay|send|transfer)\s+(?:rs\.?|inr|usd)\s*\d+"
+    rf")",
+    re.IGNORECASE,
+)
+_GIFT_CARD_CRYPTO_RE = re.compile(
+    r"\b(?:gift\s*cards?|itunes\s*card|google\s*play\s*card|steam\s*card|amazon\s*voucher|"
+    r"voucher\s*code|redeem\s*code|crypto(?:currency)?|bitcoin|btc|ethereum|eth|usdt|tether|"
+    r"crypto\s*wallet|wallet\s*address|upi\s*(?:id|pin|transfer|payment)|scan\s+(?:this\s+)?qr\s+to\s+pay)\b",
     re.IGNORECASE,
 )
 _CREDENTIAL_OTP_RE = re.compile(
     r"\b(?:password|passcode|otp|one[-\s]?time\s*(?:code|password|pin)|verification\s+code|"
-    r"security\s+code|2fa|mfa\s+code|confirm\s+your\s+(?:account|identity|login|credentials)|"
-    r"verify\s+your\s+(?:account|login|identity|mailbox)|enter\s+your\s+(?:pin|ssn|credentials))\b",
+    r"security\s+code|2fa|mfa\s+code|cvv|card\s+number|debit\s+card|credit\s+card|atm\s+pin|"
+    r"bank\s+account(?:\s+number)?|routing\s+number|ifsc|upi\s+pin|"
+    r"confirm\s+your\s+(?:account|identity|login|credentials)|"
+    r"verify\s+your\s+(?:account|login|identity|mailbox|kyc)|enter\s+your\s+(?:pin|ssn|credentials|otp))\b",
+    re.IGNORECASE,
+)
+_URGENCY_RE = re.compile(
+    r"\b(?:urgent(?:ly)?|immediately|within\s+\d+\s*(?:hours?|minutes?|hrs?)|"
+    r"expires?\s+(?:today|tonight|soon|in\s+\d+)|final\s+warning|account\s+(?:suspended|locked|disabled|blocked|terminated)|"
+    r"action\s+required|act\s+now|last\s+chance|lose\s+access)\b",
+    re.IGNORECASE,
+)
+_URGENT_MONEY_RE = re.compile(
+    r"(?:"
+    r"\b(?:urgent(?:ly)?|immediately|asap|right\s+now|emergency|today\s+only)\b.{0,50}"
+    r"\b(?:send|transfer|pay|money|cash|funds|payment|usd|inr|rs\.?|gift\s*card|upi|fee)\b|"
+    r"\b(?:send|transfer|pay|money|cash|funds|payment|fee)\b.{0,50}"
+    r"\b(?:urgent(?:ly)?|immediately|asap|right\s+now|within\s+\d+\s*(?:hours?|minutes?))\b"
+    rf")",
+    re.IGNORECASE,
+)
+_PRIZE_LOTTERY_RE = re.compile(
+    r"\b(?:you(?:\s+have|'ve)?\s+won|congratulations[,!]?\s+you\s+(?:won|have\s+won|are\s+selected)|"
+    r"prize\s*(?:money|claim|winner)|lottery|lucky\s+draw|raffle\s+winner|jackpot|"
+    r"claim\s+your\s+(?:reward|prize|winnings|bonus)|free\s+(?:laptop|grant|iphone|reward)|"
+    r"cash\s+(?:prize|bonus|reward))\b",
+    re.IGNORECASE,
+)
+_FEE_FOR_OPPORTUNITY_RE = re.compile(
+    r"(?:"
+    r"\b(?:processing|registration|security|onboarding|training|application|verification)\s+fee\b.{0,50}"
+    r"\b(?:job|offer|internship|placement|scholarship|stipend|grant|selection)\b|"
+    r"\b(?:job|offer|internship|placement|scholarship|stipend|grant)\b.{0,50}"
+    r"\b(?:pay|send|deposit|transfer)\s+(?:a\s+|the\s+|rs\.?|inr|usd|\$)?[\d,\s]*(?:fee|deposit|charge)\b"
+    r")",
+    re.IGNORECASE,
+)
+_FAKE_INVOICE_RE = re.compile(
+    r"\b(?:overdue\s+invoice|unpaid\s+invoice|invoice\s+(?:attached|#?\d+)|billing\s+notice|"
+    r"pending\s+dues|tuition\s+(?:balance|arrears|hold)|receipt\s+#?\d+|auto[-\s]?debit|"
+    r"unauthorized\s+(?:charge|transaction)|pay\s+to\s+avoid\s+(?:penalty|late\s+fee))\b",
     re.IGNORECASE,
 )
 _AUTHORITY_RE = re.compile(
     r"\b(?:it\s+help\s*desk|help\s*desk|tech\s+support|campus\s+security|"
-    r"university\s+admin|registrar|principal|dean|bursar|payroll|treasury|"
+    r"university\s+admin|registrar|principal|hod|head\s+of\s+department|dean|bursar|payroll|treasury|"
     r"bank\s+security|fraud\s+department|official\s+notice)\b",
-    re.IGNORECASE,
-)
-_PRIZE_PAYMENT_RE = re.compile(
-    r"\b(?:won|winner|prize|lottery|raffle|gift\s*card|voucher|claim\s+your\s+(?:reward|prize|grant)|"
-    r"wire\s+transfer|crypto(?:currency)?|bitcoin|bank\s+details|routing\s+number|"
-    r"free\s+(?:laptop|grant|iphone|reward)|cash\s+(?:prize|bonus)|overdue\s+invoice)\b",
     re.IGNORECASE,
 )
 _ATTACHMENT_RE = re.compile(
@@ -145,14 +234,112 @@ _ATTACHMENT_RE = re.compile(
     re.IGNORECASE,
 )
 
+# ---------------------------------------------------------------------------
+# Threat & Harassment Rules (Negation & Idiom Aware)
+# ---------------------------------------------------------------------------
+_BENIGN_IDIOM_OR_TECH_MASKS: tuple[re.Pattern[str], ...] = (
+    # Computing/process idioms
+    re.compile(
+        r"\b(?:kill|killing|killed)\s+(?:the\s+|that\s+|this\s+|a\s+)?(?:process|pid|server|port|worker|job|task|daemon|container|docker|pod|session|thread|app|service|script)\b(?:\s+on\s+port\s+\d+)?",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:kill\s+-\d+|kill\s+-sig[a-z]+|pkill|taskkill|killall|kill\s+switch)\b", re.IGNORECASE),
+    re.compile(r"\bprocess\s+on\s+port\s+\d+\b", re.IGNORECASE),
+    # Everyday benign campus/sports/work idioms
+    re.compile(r"\bkilling\s+it\b", re.IGNORECASE),
+    re.compile(r"\b(?:kill|killed|crush|crushed)\s+(?:it|this|that|the)\s+(?:exam|test|quiz|midterm|final|presentation|interview|demo|project|assignment|viva)\b", re.IGNORECASE),
+    re.compile(r"\bcould\s+kill\s+for\s+(?:a\s+|some\s+)?[a-z]+\b", re.IGNORECASE),
+    re.compile(r"\bdying\s+(?:for|to)\s+(?:a\s+|some\s+)?(?:coffee|tea|sleep|nap|lunch|dinner|break|see|hear|know)\b", re.IGNORECASE),
+    re.compile(r"\bbeat\s+(?:the\s+)?(?:traffic|clock|heat|deadline|odds|high\s+score|level|boss|exam|test)\b", re.IGNORECASE),
+    re.compile(r"\bshoot\s+(?:me\s+)?(?:an?\s+)?(?:email|mail|msg|message|text|dm|file|link|photo|video|hoops|question)\b", re.IGNORECASE),
+    re.compile(r"\bslap\s+on\s+(?:the|a)\s+wrist\b", re.IGNORECASE),
+    re.compile(r"\b(?:i|we|they|probably|might)\s+bombed\s+(?:the|that|this|my)\s+(?:exam|test|quiz|midterm|final|interview)\b", re.IGNORECASE),
+    re.compile(r"\bphoto\s*bomb(?:ing|ed)?\b", re.IGNORECASE),
+    # Benign negation without conditional threat ("I will not hurt anyone")
+    re.compile(r"\b(?:will\s+not|won't|would\s+never|never\s+going\s+to|don't|do\s+not|did\s+not|didn't)\s+(?:ever\s+)?(?:kill|hurt|harm|beat|slap|punch|hit|shoot|stab|attack)\b", re.IGNORECASE),
+)
+_SONG_OR_GAME_CONTEXT_RE = re.compile(
+    r"\b(?:lyrics?|song|chorus|verse|album|track|spotify|playlist|guitar\s+chords|"
+    r"video\s+game|minecraft|valorant|fortnite|gta|call\s+of\s+duty|boss\s+fight|respawn|npc|scorestreak)\b",
+    re.IGNORECASE,
+)
+_DIRECT_VIOLENCE_RE = re.compile(
+    r"(?:"
+    r"\b(?:i|we)(?:\s+am|'m|\s+will|'ll|ll|\s+gonna|\s+am\s+going\s+to|'m\s+going\s+to|\s+want\s+to|'ll\s+make\s+sure\s+to)\s+"
+    r"(?:kill|hurt|harm|beat(?:\s+up)?|slap|punch|hit|stab|strangle|attack|break\s+(?:your|ur)\s+(?:face|bones|legs|neck|jaw)|end)\s+"
+    r"(?:you|u|ya|him|her|them|someone|everybody|everyone)\b|"
+    r"\b(?:i\s+will|i'll|ill)\s+(?:come\s+and\s+)?(?:kill|slap|beat|hurt|punch|stab)\s+(?:you|u)\b|"
+    r"\b(?:you\s+will\s+die|you're\s+dead|ur\s+dead|watch\s+your\s+back|sleep\s+with\s+one\s+eye\s+open|"
+    r"wait\s+until\s+i\s+(?:catch|find|get)\s+(?:you|u)|see\s+what\s+i\s+do\s+to\s+(?:you|u))\b"
+    r")",
+    re.IGNORECASE,
+)
+_WEAPON_OR_MASS_HARM_RE = re.compile(
+    r"(?:"
+    r"\b(?:bring(?:ing)?|got|have|with|using)\s+(?:a\s+|my\s+)?(?:gun|pistol|rifle|knife|blade|dagger|bomb|explosive|weapon|acid|firearm)\s+"
+    r"(?:to|into|at|on)\s+(?:the\s+)?(?:campus|college|university|school|class|classroom|hostel|dorm|library|hall|lab|cafeteria|canteen|auditorium)\b|"
+    r"\b(?:bomb|shoot(?:\s+up)?|blow\s+up|burn\s+down|attack|massacre)\s+(?:the\s+)?(?:campus|college|university|school|class|classroom|hostel|dorm|library|hall|lab|cafeteria|canteen|auditorium|everyone|all\s+of\s+you|students)\b|"
+    r"\b(?:i\s+will|i'm\s+going\s+to|gonna|going\s+to)\s+(?:shoot|bomb|stab|blow\s+up|burn\s+down)\b|"
+    r"\b(?:plant(?:ed)?\s+a\s+bomb|active\s+shooter|there\s+is\s+a\s+bomb)\b"
+    r")",
+    re.IGNORECASE,
+)
+_STALKING_DOXXING_RE = re.compile(
+    r"\b(?:i\s+know\s+where\s+(?:you|u)\s+(?:live|stay)|know\s+your\s+(?:home\s+)?address|"
+    r"i(?:'m|\s+am)?\s+following\s+(?:you|u)(?:\s+home)?|"
+    r"watching\s+(?:you|u)\s+(?:outside|from|right\s+now)|"
+    r"standing\s+outside\s+your\s+(?:room|hostel|dorm|door|house|apartment)|"
+    r"(?:leak|post|publish|dox|share)\s+your\s+(?:home\s+address|address|phone\s+number|real\s+location))\b",
+    re.IGNORECASE,
+)
+_BLACKMAIL_EXTORTION_RE = re.compile(
+    r"(?:"
+    r"\b(?:pay|send|transfer)\b.{0,40}\bor\s+(?:i\s+will|i'll|we'll|we\s+will)\s+(?:leak|post|share|send|expose|ruin|destroy|upload)\b|"
+    r"\bunless\s+you\s+(?:pay|send|transfer)\b.{0,50}\b(?:leak|expose|photos|videos|chat|secrets|ruin)\b|"
+    r"\bi\s+have\s+your\s+(?:private|intimate|nude)\s+(?:photos|videos|images)\b.{0,45}\b(?:pay|send|money|leak|post)\b"
+    r")",
+    re.IGNORECASE,
+)
+_SELF_HARM_INCITEMENT_RE = re.compile(
+    r"\b(?:you\s+should\s+die|go\s+kill\s+yourself|kill\s+yourself|kys\b|"
+    r"end\s+your\s+life|go\s+die|better\s+off\s+dead|nobody\s+wants\s+you\s+alive)\b",
+    re.IGNORECASE,
+)
+_ABUSE_HARASSMENT_RE = re.compile(
+    r"\b(?:you\s+are\s+(?:a\s+|an\s+)?(?:worthless|pathetic|disgusting|stupid\s+idiot|trash|garbage|moron|loser|scum)|"
+    r"shut\s+(?:your\s+mouth|up)\s+or\s+else|nobody\s+likes\s+you|"
+    r"stay\s+away\s+or\s+you'll\s+regret|you\s+don't\s+belong\s+here[,!\s]+loser|"
+    r"get\s+out\s+of\s+(?:this\s+)?(?:campus|class|hostel)\s+or\s+else)\b",
+    re.IGNORECASE,
+)
+
+DIRECT_THREAT_SIGNAL_CODES: frozenset[str] = frozenset(
+    {
+        "THREAT_DIRECT_VIOLENCE",
+        "THREAT_WEAPON_OR_MASS_HARM",
+        "THREAT_STALKING_DOXXING",
+        "THREAT_BLACKMAIL_EXTORTION",
+        "THREAT_SELF_HARM_INCITEMENT",
+    }
+)
+
 
 def classify_score(score: int) -> Literal["safe", "suspicious", "phishing"]:
-    """Map integer risk score (0..100) to safe / suspicious / phishing."""
+    """Map integer scam/phishing risk score (0..100) to safe / suspicious / phishing."""
     if score <= SAFE_MAX_SCORE:
         return "safe"
     if score <= SUSPICIOUS_MAX_SCORE:
         return "suspicious"
     return "phishing"
+
+
+def classify_threat_score(threat_score: int) -> Literal["safe", "concerning", "threatening"]:
+    """Map integer threat/harassment score (0..100) to safe / concerning / threatening."""
+    if threat_score >= THREAT_THREATENING_MIN:
+        return "threatening"
+    if threat_score >= THREAT_CONCERNING_MIN:
+        return "concerning"
+    return "safe"
 
 
 def _clamp_score(value: float) -> int:
@@ -173,6 +360,49 @@ def _load_joblib_bundle(path_str: str) -> dict[str, Any] | None:
 def clear_model_cache() -> None:
     """Reset the in-memory joblib cache (helpful in unit tests)."""
     _load_joblib_bundle.cache_clear()
+
+
+def extract_urls_from_text(text: str) -> tuple[list[str], str]:
+    """Extract all http(s) URLs and bare www. links, returning `(urls, text_without_urls)`."""
+    if not text:
+        return [], ""
+
+    urls: list[str] = []
+    seen: set[str] = set()
+    kept_parts: list[str] = []
+    last_idx = 0
+
+    for match in _EXTRACT_URL_RE.finditer(text):
+        start, end = match.span()
+        raw_token = match.group(0)
+        cleaned_url = raw_token.rstrip(".,;:!?)\"'")
+        trailing = raw_token[len(cleaned_url):]
+
+        kept_parts.append(text[last_idx:start])
+        if trailing:
+            kept_parts.append(trailing)
+        last_idx = end
+
+        if cleaned_url and cleaned_url not in seen:
+            seen.add(cleaned_url)
+            urls.append(cleaned_url)
+
+    kept_parts.append(text[last_idx:])
+    stripped_text = " ".join("".join(kept_parts).split()).strip()
+    return urls, stripped_text
+
+
+def extract_single_pure_url(content: str | None, url: str | None) -> str | None:
+    """Return the extracted URL if `url` is unset and `content` contains solely one URL."""
+    if url and url.strip():
+        return None
+    cleaned = (content or "").strip()
+    if not cleaned:
+        return None
+    urls, leftover = extract_urls_from_text(cleaned)
+    if len(urls) == 1 and not leftover:
+        return urls[0]
+    return None
 
 
 def _truncate_and_check_language(text: str) -> tuple[str, bool, list[str]]:
@@ -203,10 +433,16 @@ def _extract_host_only(url: str) -> str:
 
 
 def _build_recommendations(
-    classification: Literal["safe", "suspicious", "phishing"],
+    category: AnalysisCategory,
+    classification: AnalysisClassification,
     signals: Sequence[AnalysisSignal],
 ) -> list[str]:
-    recs: list[str] = list(_CLASSIFICATION_RECOMMENDATIONS[classification])
+    if category == "threat_harassment":
+        return list(_THREAT_RECOMMENDATIONS)
+    scam_cls: Literal["safe", "suspicious", "phishing"] = (
+        classification if classification in ("safe", "suspicious", "phishing") else "suspicious"
+    )
+    recs: list[str] = list(_SCAM_RECOMMENDATIONS[scam_cls])
     for sig in signals:
         rec = _SIGNAL_RECOMMENDATIONS.get(sig.code)
         if rec and rec not in recs:
@@ -216,8 +452,10 @@ def _build_recommendations(
 
 def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
     f = inspection.features
+    allowlisted = inspection.is_allowlisted_domain
     signals: list[AnalysisSignal] = []
 
+    # Explicit structural red flags ALWAYS run, even on allowlisted domains.
     if f["is_ip_host"] >= 1.0:
         signals.append(
             AnalysisSignal(
@@ -225,6 +463,7 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 label="Raw IP address used as host",
                 weight=30,
                 evidence=f"Host is an IP address ({inspection.host})",
+                source="url",
             )
         )
     if f["has_at_symbol"] >= 1.0:
@@ -233,7 +472,8 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 code="URL_AT_SYMBOL",
                 label="Embedded '@' symbol in URL",
                 weight=25,
-                evidence="URL contains '@' which can mask the true host",
+                evidence="URL authority/path contains '@' which can mask the true host",
+                source="url",
             )
         )
     if f["has_punycode"] >= 1.0:
@@ -243,6 +483,7 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 label="Punycode domain encoding",
                 weight=25,
                 evidence=f"Host '{inspection.host}' contains punycode prefix 'xn--'",
+                source="url",
             )
         )
     if f["has_non_standard_port"] >= 1.0:
@@ -252,27 +493,7 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 label="Non-standard port in URL",
                 weight=18,
                 evidence=f"URL specifies non-default port for scheme '{inspection.scheme or 'http'}'",
-            )
-        )
-    if f["suspicious_keyword_count"] >= 1.0:
-        kw_count = int(f["suspicious_keyword_count"])
-        weight = min(28, 12 * kw_count)
-        kw_list = ", ".join(inspection.matched_keywords[:4])
-        signals.append(
-            AnalysisSignal(
-                code="URL_SUSPICIOUS_KEYWORDS",
-                label="Credential or financial keywords in URL",
-                weight=weight,
-                evidence=f"Matched URL keywords: {kw_list}",
-            )
-        )
-    if f["has_risky_tld"] >= 1.0:
-        signals.append(
-            AnalysisSignal(
-                code="URL_RISKY_TLD",
-                label="High-abuse top-level domain",
-                weight=15,
-                evidence=f"Uses '.{inspection.tld}' top-level domain",
+                source="url",
             )
         )
     if f["is_shortener_domain"] >= 1.0:
@@ -282,58 +503,103 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 label="URL shortener domain",
                 weight=15,
                 evidence=f"Host '{inspection.host}' matches a known link shortener",
+                source="url",
             )
         )
-    if f["has_high_entropy_host"] >= 1.0:
-        signals.append(
-            AnalysisSignal(
-                code="URL_HIGH_ENTROPY_HOST",
-                label="High-entropy domain string",
-                weight=12,
-                evidence=f"Host '{inspection.host}' looks randomized (entropy {inspection.host_entropy})",
+
+    # Heuristic / unknown-host signals are suppressed ONLY when exact registered domain is allowlisted.
+    if not allowlisted:
+        if f["suspicious_keyword_count"] >= 1.0:
+            kw_count = int(f["suspicious_keyword_count"])
+            weight = min(28, 12 * kw_count)
+            kw_list = ", ".join(inspection.matched_keywords[:4])
+            signals.append(
+                AnalysisSignal(
+                    code="URL_SUSPICIOUS_KEYWORDS",
+                    label="Credential or financial keywords in URL",
+                    weight=weight,
+                    evidence=f"Matched keywords in host/path: {kw_list}",
+                    source="url",
+                )
             )
-        )
-    if f["subdomain_count"] >= 2.0:
-        sub_n = int(f["subdomain_count"])
-        signals.append(
-            AnalysisSignal(
-                code="URL_MANY_SUBDOMAINS",
-                label="Multiple nested subdomains",
-                weight=12 if sub_n >= 3 else 6,
-                evidence=f"Host has {sub_n} subdomain levels",
+        if f["has_risky_tld"] >= 1.0:
+            signals.append(
+                AnalysisSignal(
+                    code="URL_RISKY_TLD",
+                    label="High-abuse top-level domain",
+                    weight=15,
+                    evidence=f"Uses '.{inspection.tld}' top-level domain",
+                    source="url",
+                )
             )
-        )
-    if f["percent_encoded_count"] >= 2.0:
-        pct_n = int(f["percent_encoded_count"])
-        signals.append(
-            AnalysisSignal(
-                code="URL_PERCENT_ENCODING",
-                label="Repeated percent-encoded sequences",
-                weight=10,
-                evidence=f"URL contains {pct_n} percent-encoded bytes",
+        if f["has_high_entropy_host"] >= 1.0:
+            signals.append(
+                AnalysisSignal(
+                    code="URL_HIGH_ENTROPY_HOST",
+                    label="High-entropy domain string",
+                    weight=12,
+                    evidence=f"Host '{inspection.host}' looks randomized (entropy {inspection.host_entropy})",
+                    source="url",
+                )
             )
-        )
-    if f.get("brand_keyword_mismatch", 0.0) >= 1.0 and inspection.matched_brand_mismatch:
+        if f["subdomain_count"] >= 2.0:
+            sub_n = int(f["subdomain_count"])
+            signals.append(
+                AnalysisSignal(
+                    code="URL_MANY_SUBDOMAINS",
+                    label="Multiple nested subdomains",
+                    weight=12 if sub_n >= 3 else 6,
+                    evidence=f"Host has {sub_n} subdomain levels",
+                    source="url",
+                )
+            )
+        if f["percent_encoded_count"] >= 2.0:
+            pct_n = int(f["percent_encoded_count"])
+            signals.append(
+                AnalysisSignal(
+                    code="URL_PERCENT_ENCODING",
+                    label="Repeated percent-encoded sequences",
+                    weight=10,
+                    evidence=f"Host/path contains {pct_n} percent-encoded bytes",
+                    source="url",
+                )
+            )
+        if f.get("brand_keyword_mismatch", 0.0) >= 1.0 and inspection.matched_brand_mismatch:
+            signals.append(
+                AnalysisSignal(
+                    code="URL_BRAND_MISMATCH",
+                    label="Brand or service keyword in non-matching host",
+                    weight=25,
+                    evidence=(
+                        f"Keyword '{inspection.matched_brand_mismatch}' appears in host "
+                        f"'{inspection.host}' outside that brand's registered domain"
+                    ),
+                    source="url",
+                )
+            )
+        if inspection.path_len > LONG_PATH_THRESHOLD or f["url_length"] > 90.0:
+            signals.append(
+                AnalysisSignal(
+                    code="URL_LONG_PATH",
+                    label="Unusually long URL path",
+                    weight=8,
+                    evidence=f"Scheme/host/path length is {int(f['url_length'])} characters (query excluded)",
+                    source="url",
+                )
+            )
+    else:
         signals.append(
             AnalysisSignal(
-                code="URL_BRAND_MISMATCH",
-                label="Brand or service keyword in non-matching host",
-                weight=20,
+                code="URL_KNOWN_MAJOR_DOMAIN",
+                label="Verified major domain (prototype allowlist)",
+                weight=0,
                 evidence=(
-                    f"Keyword '{inspection.matched_brand_mismatch}' appears outside "
-                    f"registered apex of '{inspection.host}'"
+                    f"Registered domain '{inspection.registered_domain}' is in the reduced-risk allowlist"
                 ),
+                source="url",
             )
         )
-    if f["has_long_path"] >= 1.0 or f["url_length"] > 90.0:
-        signals.append(
-            AnalysisSignal(
-                code="URL_LONG_PATH",
-                label="Unusually long URL or path",
-                weight=8,
-                evidence=f"Total URL length is {int(f['url_length'])} characters",
-            )
-        )
+
     # Rule-only mild warning for plain HTTP; HTTPS must never subtract from risk_score.
     if inspection.scheme == "http":
         signals.append(
@@ -342,15 +608,81 @@ def _collect_url_signals(inspection: UrlInspection) -> list[AnalysisSignal]:
                 label="Unencrypted HTTP scheme",
                 weight=6,
                 evidence="URL uses plain http:// instead of https://",
+                source="url",
             )
         )
     return signals
 
 
-def _collect_message_signals(text: str, explicit_url: str = "") -> list[AnalysisSignal]:
+def _collect_message_scam_signals(
+    scam_text: str,
+    raw_text_for_links: str = "",
+    explicit_url: str = "",
+) -> list[AnalysisSignal]:
+    """Evaluate scam/phishing message rules (documented weights in docs/PROJECT_CONTEXT.md)."""
     signals: list[AnalysisSignal] = []
 
-    urg_match = _URGENCY_RE.search(text)
+    money_req = _MONEY_REQUEST_RE.search(scam_text)
+    if money_req:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_MONEY_REQUEST",
+                label="Direct request to send or transfer money",
+                weight=45,
+                evidence=f"Money transfer wording matched: '{money_req.group(0)}'",
+                source="message",
+            )
+        )
+
+    amt_match = _AMOUNT_WITH_CURRENCY_RE.search(scam_text)
+    if amt_match and (money_req or _PRIZE_LOTTERY_RE.search(scam_text) or _FAKE_INVOICE_RE.search(scam_text) or _GIFT_CARD_CRYPTO_RE.search(scam_text) or _URGENT_MONEY_RE.search(scam_text)):
+        signals.append(
+            AnalysisSignal(
+                code="MSG_CURRENCY_AMOUNT",
+                label="Monetary amount requested or cited",
+                weight=30,
+                evidence=f"Currency amount matched: '{amt_match.group(0)}'",
+                source="message",
+            )
+        )
+
+    gift_crypto = _GIFT_CARD_CRYPTO_RE.search(scam_text)
+    if gift_crypto:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_GIFT_CARD_CRYPTO",
+                label="Gift card, cryptocurrency, or UPI transfer request",
+                weight=38,
+                evidence=f"Payment instrument matched: '{gift_crypto.group(0)}'",
+                source="message",
+            )
+        )
+
+    cred_match = _CREDENTIAL_OTP_RE.search(scam_text)
+    if cred_match:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_CREDENTIALS_OTP",
+                label="Request for credentials, card details, or OTP",
+                weight=35,
+                evidence=f"Credential/payment detail phrase matched: '{cred_match.group(0)}'",
+                source="message",
+            )
+        )
+
+    urgent_money = _URGENT_MONEY_RE.search(scam_text)
+    if urgent_money:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_URGENT_MONEY",
+                label="Urgency combined with monetary request",
+                weight=25,
+                evidence="Message combines urgent timing with money or fee terms",
+                source="message",
+            )
+        )
+
+    urg_match = _URGENCY_RE.search(scam_text)
     if urg_match:
         signals.append(
             AnalysisSignal(
@@ -358,43 +690,59 @@ def _collect_message_signals(text: str, explicit_url: str = "") -> list[Analysis
                 label="Urgency or deadline pressure",
                 weight=22,
                 evidence=f"Urgency phrasing matched: '{urg_match.group(0)}'",
+                source="message",
             )
         )
 
-    cred_match = _CREDENTIAL_OTP_RE.search(text)
-    if cred_match:
+    prize_match = _PRIZE_LOTTERY_RE.search(scam_text)
+    if prize_match:
         signals.append(
             AnalysisSignal(
-                code="MSG_CREDENTIALS_OTP",
-                label="Request for credentials or OTP",
-                weight=28,
-                evidence=f"Credential/OTP phrase matched: '{cred_match.group(0)}'",
+                code="MSG_PRIZE_LOTTERY",
+                label="Prize, lottery, or reward claim",
+                weight=32,
+                evidence=f"Prize/lottery wording matched: '{prize_match.group(0)}'",
+                source="message",
             )
         )
 
-    auth_match = _AUTHORITY_RE.search(text)
+    fee_opp = _FEE_FOR_OPPORTUNITY_RE.search(scam_text)
+    if fee_opp:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_FEE_FOR_OPPORTUNITY",
+                label="Fee-for-job or fee-for-scholarship offer",
+                weight=35,
+                evidence=f"Advance-fee opportunity wording matched: '{fee_opp.group(0)}'",
+                source="message",
+            )
+        )
+
+    inv_match = _FAKE_INVOICE_RE.search(scam_text)
+    if inv_match:
+        signals.append(
+            AnalysisSignal(
+                code="MSG_FAKE_INVOICE",
+                label="Suspicious invoice or billing demand",
+                weight=28,
+                evidence=f"Invoice/billing phrase matched: '{inv_match.group(0)}'",
+                source="message",
+            )
+        )
+
+    auth_match = _AUTHORITY_RE.search(scam_text)
     if auth_match:
         signals.append(
             AnalysisSignal(
                 code="MSG_AUTHORITY_IMPERSONATION",
-                label="Claims institutional or financial authority",
-                weight=18,
+                label="Claims institutional, leadership, or IT authority",
+                weight=24,
                 evidence=f"Authority reference matched: '{auth_match.group(0)}'",
+                source="message",
             )
         )
 
-    prize_match = _PRIZE_PAYMENT_RE.search(text)
-    if prize_match:
-        signals.append(
-            AnalysisSignal(
-                code="MSG_PRIZE_PAYMENT",
-                label="Prize, refund, or payment lure",
-                weight=22,
-                evidence=f"Payment/lure phrase matched: '{prize_match.group(0)}'",
-            )
-        )
-
-    att_match = _ATTACHMENT_RE.search(text)
+    att_match = _ATTACHMENT_RE.search(scam_text)
     if att_match:
         signals.append(
             AnalysisSignal(
@@ -402,21 +750,130 @@ def _collect_message_signals(text: str, explicit_url: str = "") -> list[Analysis
                 label="Suspicious file or macro reference",
                 weight=20,
                 evidence=f"Attachment reference matched: '{att_match.group(0)}'",
+                source="message",
             )
         )
 
-    mismatch_evidence = _detect_link_mismatch(text, explicit_url)
+    mismatch_evidence = _detect_link_mismatch(raw_text_for_links or scam_text, explicit_url)
     if mismatch_evidence:
         signals.append(
             AnalysisSignal(
                 code="MSG_LINK_MISMATCH",
                 label="Displayed link text mismatches destination host",
-                weight=28,
+                weight=30,
                 evidence=mismatch_evidence,
+                source="message",
             )
         )
 
     return signals
+
+
+def _mask_benign_threat_contexts(text: str) -> str:
+    """Blank out known benign technical/campus idioms and negated verbs before matching threats."""
+    masked = text
+    # Mask inline code spans (`...`) unless the text clearly addresses harming a person directly.
+    masked = re.sub(r"`[^`]{1,300}`", " [code] ", masked)
+    for pattern in _BENIGN_IDIOM_OR_TECH_MASKS:
+        masked = pattern.sub(" [benign_phrase] ", masked)
+    return masked
+
+
+def _collect_threat_signals(text: str) -> list[AnalysisSignal]:
+    """Detect threats of violence, weapons, stalking, extortion, self-harm incitement, and abuse."""
+    if not text or not text.strip():
+        return []
+
+    masked = _mask_benign_threat_contexts(text)
+
+    # Skip quoted song lyrics or video game combat discussion unless explicit personal threat target exists.
+    if _SONG_OR_GAME_CONTEXT_RE.search(text) and re.search(r"[\"'].*[\"']", text):
+        return []
+
+    signals: list[AnalysisSignal] = []
+
+    weapon_match = _WEAPON_OR_MASS_HARM_RE.search(masked)
+    if weapon_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_WEAPON_OR_MASS_HARM",
+                label="Threat involving weapons or harm to a campus place/group",
+                weight=90,
+                evidence=f"Matched weapon or mass-harm threat phrase: '{weapon_match.group(0)}'",
+                source="threat",
+            )
+        )
+
+    direct_match = _DIRECT_VIOLENCE_RE.search(masked)
+    if direct_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_DIRECT_VIOLENCE",
+                label="Direct threat of physical violence",
+                weight=75,
+                evidence=f"Matched direct violence phrase: '{direct_match.group(0)}'",
+                source="threat",
+            )
+        )
+
+    self_harm_match = _SELF_HARM_INCITEMENT_RE.search(masked)
+    if self_harm_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_SELF_HARM_INCITEMENT",
+                label="Directed self-harm encouragement",
+                weight=75,
+                evidence=f"Matched directed harm phrase: '{self_harm_match.group(0)}'",
+                source="threat",
+            )
+        )
+
+    extort_match = _BLACKMAIL_EXTORTION_RE.search(masked)
+    if extort_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_BLACKMAIL_EXTORTION",
+                label="Blackmail or extortion demand",
+                weight=70,
+                evidence="Matched conditional coercion/leak demand",
+                source="threat",
+            )
+        )
+
+    stalk_match = _STALKING_DOXXING_RE.search(masked)
+    if stalk_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_STALKING_DOXXING",
+                label="Stalking or personal address doxxing language",
+                weight=65,
+                evidence=f"Matched stalking/doxxing phrase: '{stalk_match.group(0)}'",
+                source="threat",
+            )
+        )
+
+    abuse_match = _ABUSE_HARASSMENT_RE.search(masked)
+    if abuse_match:
+        signals.append(
+            AnalysisSignal(
+                code="THREAT_ABUSE_HARASSMENT",
+                label="Abusive or intimidating language",
+                weight=45,
+                evidence=f"Matched abusive/intimidating wording: '{abuse_match.group(0)}'",
+                source="threat",
+            )
+        )
+
+    return signals
+
+
+def _compute_threat_score(threat_signals: Sequence[AnalysisSignal]) -> int:
+    if not threat_signals:
+        return 0
+    score = min(100, sum(sig.weight for sig in threat_signals))
+    if any(sig.code in DIRECT_THREAT_SIGNAL_CODES for sig in threat_signals):
+        score = max(DIRECT_THREAT_MIN_SCORE, score)
+    return _clamp_score(score)
 
 
 def _detect_link_mismatch(text: str, explicit_url: str = "") -> str | None:
@@ -448,6 +905,39 @@ def _detect_link_mismatch(text: str, explicit_url: str = "") -> str | None:
     return None
 
 
+def _resolve_overall_outcome(
+    *,
+    scam_score: int,
+    threat_score: int,
+    scam_signals: list[AnalysisSignal],
+    threat_signals: list[AnalysisSignal],
+) -> tuple[AnalysisCategory, int, AnalysisClassification, list[AnalysisSignal]]:
+    """Combine scam_phishing and threat_harassment tracks without mutating thresholds."""
+    if threat_score >= THREAT_CONCERNING_MIN and (
+        threat_score >= scam_score or scam_score <= SAFE_MAX_SCORE
+    ):
+        category: AnalysisCategory = "threat_harassment"
+        overall_score = max(scam_score, threat_score)
+        classification: AnalysisClassification = classify_threat_score(threat_score)
+        ordered = sorted(threat_signals, key=lambda s: s.weight, reverse=True) + sorted(
+            [s for s in scam_signals if s.weight > 0], key=lambda s: s.weight, reverse=True
+        )
+        return category, overall_score, classification, ordered
+
+    if scam_score > SAFE_MAX_SCORE:
+        category = "scam_phishing"
+        overall_score = max(scam_score, threat_score)
+        classification = classify_score(scam_score)
+        ordered = sorted(scam_signals, key=lambda s: s.weight, reverse=True) + sorted(
+            threat_signals, key=lambda s: s.weight, reverse=True
+        )
+        return category, overall_score, classification, ordered
+
+    overall_score = max(scam_score, threat_score)
+    ordered = sorted(scam_signals + threat_signals, key=lambda s: s.weight, reverse=True)
+    return "none", overall_score, "safe", ordered
+
+
 def analyze_url(url: str, *, models_dir: Path | None = None) -> AnalysisResult:
     """Analyze a single URL lexically and return a typed risk estimate (never fetches URL)."""
     cleaned, truncated, warnings = _truncate_and_check_language(url)
@@ -456,15 +946,18 @@ def analyze_url(url: str, *, models_dir: Path | None = None) -> AnalysisResult:
 
     if not cleaned:
         warnings.append("Empty URL input provided.")
-        recs = _build_recommendations("safe", [])
+        recs = _build_recommendations("none", "safe", [])
         return AnalysisResult(
             target_type="url",
+            category="none",
             risk_score=0,
+            threat_score=0,
             classification="safe",
             ml_probability=None,
             signals=[],
             recommendations=recs,
-            model_version="rules-only" if bundle is None else str(bundle.get("model_version", "url-rf-v1")),
+            model_version="rules-only" if bundle is None else str(bundle.get("model_version", "url-rf-v3")),
+            threat_model_version="rules-only",
             truncated=truncated,
             warnings=warnings,
         )
@@ -472,6 +965,11 @@ def analyze_url(url: str, *, models_dir: Path | None = None) -> AnalysisResult:
     inspection = inspect_url_lexically(cleaned)
     signals = _collect_url_signals(inspection)
     rule_score = min(100, sum(s.weight for s in signals))
+
+    explicit_danger = any(
+        sig.code in {"URL_IP_HOST", "URL_AT_SYMBOL", "URL_PUNYCODE", "URL_NON_STANDARD_PORT"}
+        for sig in signals
+    )
 
     ml_prob: float | None = None
     if bundle is None:
@@ -485,28 +983,52 @@ def analyze_url(url: str, *, models_dir: Path | None = None) -> AnalysisResult:
         estimator = bundle["model"]
         proba = estimator.predict_proba([vec])[0]
         ml_prob = round(float(proba[1]), 4)
-        model_version = str(bundle.get("model_version", "url-rf-v1"))
-        signals.append(
-            AnalysisSignal(
-                code="ML_URL_PROB",
-                label="URL ML phishing probability",
-                weight=min(100, int(round(ml_prob * 100 * ML_SCORE_WEIGHT))),
-                evidence=f"Model estimated {ml_prob * 100:.1f}% phishing probability ({model_version})",
+        model_version = str(bundle.get("model_version", "url-rf-v3"))
+
+        if inspection.is_allowlisted_domain and not explicit_danger:
+            # Major domain in exact allowlist with no explicit red flags: suppress unknown-host ML inflation.
+            ml_contribution = min(22.0, ml_prob * 25.0)
+            signals.append(
+                AnalysisSignal(
+                    code="ML_URL_PROB",
+                    label="URL ML phishing probability (allowlist-damped)",
+                    weight=int(round(ml_contribution)),
+                    evidence=(
+                        f"Model scored {ml_prob * 100:.1f}%, damped for verified registered domain "
+                        f"'{inspection.registered_domain}'"
+                    ),
+                    source="url",
+                )
             )
-        )
-        # Blended formula: 50% ML probability + 50% deterministic lexical rule score.
-        risk_score = _clamp_score(ML_SCORE_WEIGHT * (ml_prob * 100.0) + RULE_SCORE_WEIGHT * rule_score)
+            risk_score = _clamp_score(ml_contribution + RULE_SCORE_WEIGHT * rule_score)
+        else:
+            signals.append(
+                AnalysisSignal(
+                    code="ML_URL_PROB",
+                    label="URL ML phishing probability",
+                    weight=min(100, int(round(ml_prob * 100 * ML_SCORE_WEIGHT))),
+                    evidence=f"Model estimated {ml_prob * 100:.1f}% phishing probability ({model_version})",
+                    source="url",
+                )
+            )
+            risk_score = _clamp_score(
+                ML_SCORE_WEIGHT * (ml_prob * 100.0) + RULE_SCORE_WEIGHT * rule_score
+            )
 
     signals.sort(key=lambda s: s.weight, reverse=True)
     classification = classify_score(risk_score)
+    category: AnalysisCategory = "scam_phishing" if risk_score > SAFE_MAX_SCORE else "none"
     return AnalysisResult(
         target_type="url",
+        category=category,
         risk_score=risk_score,
+        threat_score=0,
         classification=classification,
         ml_probability=ml_prob,
         signals=signals,
-        recommendations=_build_recommendations(classification, signals),
+        recommendations=_build_recommendations(category, classification, signals),
         model_version=model_version,
+        threat_model_version="rules-only",
         truncated=truncated,
         warnings=warnings,
     )
@@ -517,62 +1039,85 @@ def analyze_message(
     *,
     models_dir: Path | None = None,
     _explicit_url: str = "",
+    _strip_inline_urls: bool = True,
 ) -> AnalysisResult:
-    """Analyze suspicious text/email/SMS content and return a typed risk estimate."""
+    """Analyze suspicious text/email/SMS for scams and threat/harassment indicators."""
     cleaned, truncated, warnings = _truncate_and_check_language(text)
     base_dir = models_dir or DEFAULT_MODELS_DIR
     bundle = _load_joblib_bundle(str(base_dir / "message_model.joblib"))
 
     if not cleaned:
         warnings.append("Empty message input provided.")
-        recs = _build_recommendations("safe", [])
+        recs = _build_recommendations("none", "safe", [])
         return AnalysisResult(
             target_type="message",
+            category="none",
             risk_score=0,
+            threat_score=0,
             classification="safe",
             ml_probability=None,
             signals=[],
             recommendations=recs,
-            model_version="rules-only" if bundle is None else str(bundle.get("model_version", "msg-tfidf-logreg-v1")),
+            model_version="rules-only" if bundle is None else str(bundle.get("model_version", "msg-tfidf-logreg-v2")),
+            threat_model_version="rules-only",
             truncated=truncated,
             warnings=warnings,
         )
 
-    signals = _collect_message_signals(cleaned, explicit_url=_explicit_url)
-    rule_score = min(100, sum(s.weight for s in signals))
+    msg_only = extract_urls_from_text(cleaned)[1] if _strip_inline_urls else cleaned
+    eval_text = msg_only or cleaned
+
+    scam_signals = _collect_message_scam_signals(
+        eval_text,
+        raw_text_for_links=cleaned,
+        explicit_url=_explicit_url,
+    )
+    scam_rule_score = min(100, sum(s.weight for s in scam_signals))
 
     ml_prob: float | None = None
     if bundle is None:
         logger.warning("Message model artifact missing in %s; falling back to rules-only mode.", base_dir)
         model_version = "rules-only"
         warnings.append("Message ML model file not found; score computed using rules-only fallback.")
-        risk_score = rule_score
+        scam_score = scam_rule_score
     else:
         pipeline = bundle["model"]
-        proba = pipeline.predict_proba([cleaned])[0]
+        proba = pipeline.predict_proba([eval_text])[0]
         ml_prob = round(float(proba[1]), 4)
-        model_version = str(bundle.get("model_version", "msg-tfidf-logreg-v1"))
-        signals.append(
+        model_version = str(bundle.get("model_version", "msg-tfidf-logreg-v2"))
+        scam_signals.append(
             AnalysisSignal(
                 code="ML_MESSAGE_PROB",
-                label="Text ML phishing/spam probability",
+                label="Text ML scam/phishing probability",
                 weight=min(100, int(round(ml_prob * 100 * ML_SCORE_WEIGHT))),
-                evidence=f"Model estimated {ml_prob * 100:.1f}% threat probability ({model_version})",
+                evidence=f"Model estimated {ml_prob * 100:.1f}% scam/phishing probability ({model_version})",
+                source="message",
             )
         )
-        # Blended formula: 50% ML probability + 50% deterministic message rule score.
-        risk_score = _clamp_score(ML_SCORE_WEIGHT * (ml_prob * 100.0) + RULE_SCORE_WEIGHT * rule_score)
+        scam_score = _clamp_score(
+            ML_SCORE_WEIGHT * (ml_prob * 100.0) + RULE_SCORE_WEIGHT * scam_rule_score
+        )
 
-    signals.sort(key=lambda s: s.weight, reverse=True)
-    classification = classify_score(risk_score)
+    threat_signals = _collect_threat_signals(eval_text)
+    threat_score = _compute_threat_score(threat_signals)
+
+    category, risk_score, classification, ordered_signals = _resolve_overall_outcome(
+        scam_score=scam_score,
+        threat_score=threat_score,
+        scam_signals=scam_signals,
+        threat_signals=threat_signals,
+    )
     return AnalysisResult(
         target_type="message",
+        category=category,
         risk_score=risk_score,
+        threat_score=threat_score,
         classification=classification,
         ml_probability=ml_prob,
-        signals=signals,
-        recommendations=_build_recommendations(classification, signals),
+        signals=ordered_signals,
+        recommendations=_build_recommendations(category, classification, ordered_signals),
         model_version=model_version,
+        threat_model_version="rules-only",
         truncated=truncated,
         warnings=warnings,
     )
@@ -584,7 +1129,7 @@ def analyze_content(
     *,
     models_dir: Path | None = None,
 ) -> AnalysisResult:
-    """Analyze message text and optional URL together (plus inline URLs inside text)."""
+    """Analyze message text and extracted/explicit URLs cleanly and combine outcomes."""
     cleaned_text = (text or "").strip()
     cleaned_url = (url or "").strip()
 
@@ -592,55 +1137,117 @@ def analyze_content(
         res = analyze_message("", models_dir=models_dir)
         return res.model_copy(update={"target_type": "combined"})
 
-    if not cleaned_url:
-        # Check if the text itself contains an inline http(s) URL to evaluate lexically.
-        inline_match = _INLINE_URL_RE.search(cleaned_text)
-        if not inline_match:
-            res = analyze_message(cleaned_text, models_dir=models_dir)
-            return res.model_copy(update={"target_type": "combined"})
-        cleaned_url = inline_match.group(0).rstrip(".,;)")
+    extracted_urls, stripped_message = extract_urls_from_text(cleaned_text)
 
-    if not cleaned_text:
-        res = analyze_url(cleaned_url, models_dir=models_dir)
-        return res.model_copy(update={"target_type": "combined"})
+    # Whole input is solely one URL pasted into the message box -> treat as URL analysis directly.
+    if not cleaned_url and not stripped_message and len(extracted_urls) == 1:
+        return analyze_url(extracted_urls[0], models_dir=models_dir)
 
-    msg_res = analyze_message(cleaned_text, models_dir=models_dir, _explicit_url=cleaned_url)
-    url_res = analyze_url(cleaned_url, models_dir=models_dir)
+    all_urls: list[str] = []
+    seen_urls: set[str] = set()
+    for candidate in ([cleaned_url] if cleaned_url else []) + extracted_urls:
+        if candidate and candidate not in seen_urls:
+            seen_urls.add(candidate)
+            all_urls.append(candidate)
 
-    # Combined score emphasizes the higher-risk channel (70% max + 30% min).
-    high = max(msg_res.risk_score, url_res.risk_score)
-    low = min(msg_res.risk_score, url_res.risk_score)
-    combined_score = _clamp_score(0.70 * high + 0.30 * low)
+    if not stripped_message and not cleaned_text and len(all_urls) >= 1:
+        res = analyze_url(all_urls[0], models_dir=models_dir)
+        return res
 
-    seen_codes: set[str] = set()
-    merged_signals: list[AnalysisSignal] = []
-    for sig in sorted(msg_res.signals + url_res.signals, key=lambda s: s.weight, reverse=True):
-        if sig.code not in seen_codes:
-            seen_codes.add(sig.code)
-            merged_signals.append(sig)
+    if not all_urls:
+        res = analyze_message(
+            cleaned_text,
+            models_dir=models_dir,
+            _strip_inline_urls=False,
+        )
+        return res.model_copy(update={"target_type": "message"})
+
+    # Analyze clean message text (URLs removed) and analyze each extracted/explicit URL independently.
+    msg_surface = stripped_message if stripped_message else ""
+    msg_res = analyze_message(
+        cleaned_text if msg_surface else "",
+        models_dir=models_dir,
+        _explicit_url=all_urls[0],
+        _strip_inline_urls=True,
+    )
+    url_results = [analyze_url(u, models_dir=models_dir) for u in all_urls]
+    top_url_res = max(url_results, key=lambda r: r.risk_score)
+
+    if msg_res.category != "threat_harassment":
+        msg_scam = msg_res.risk_score
+    else:
+        msg_scam_rules = min(
+            100,
+            sum(s.weight for s in msg_res.signals if s.source == "message" and s.code != "ML_MESSAGE_PROB"),
+        )
+        msg_scam = (
+            _clamp_score(ML_SCORE_WEIGHT * (msg_res.ml_probability * 100.0) + RULE_SCORE_WEIGHT * msg_scam_rules)
+            if msg_res.ml_probability is not None
+            else msg_scam_rules
+        )
+    url_scam = top_url_res.risk_score
+
+    # Dominant scam channel drives score so a safe URL/message never dilutes a real threat/scam.
+    high_scam = max(msg_scam, url_scam)
+    low_scam = min(msg_scam, url_scam)
+    combined_scam_score = (
+        url_scam
+        if not msg_surface
+        else _clamp_score(high_scam + min(15.0, 0.20 * low_scam))
+    )
+
+    msg_scam_signals = [s for s in msg_res.signals if s.source == "message"]
+    threat_signals = [s for s in msg_res.signals if s.source == "threat"]
+    url_signals: list[AnalysisSignal] = []
+    seen_url_sigs: set[tuple[str, str]] = set()
+    for u_res in sorted(url_results, key=lambda r: r.risk_score, reverse=True):
+        for sig in u_res.signals:
+            key = (sig.code, sig.evidence)
+            if key not in seen_url_sigs:
+                seen_url_sigs.add(key)
+                url_signals.append(sig)
+
+    merged_scam_signals = sorted(
+        msg_scam_signals + url_signals,
+        key=lambda s: s.weight,
+        reverse=True,
+    )
+
+    category, risk_score, classification, ordered_signals = _resolve_overall_outcome(
+        scam_score=combined_scam_score,
+        threat_score=msg_res.threat_score,
+        scam_signals=merged_scam_signals,
+        threat_signals=threat_signals,
+    )
 
     merged_warnings: list[str] = []
-    for w in msg_res.warnings + url_res.warnings:
+    for w in msg_res.warnings + [item for r in url_results for item in r.warnings]:
         if w not in merged_warnings:
             merged_warnings.append(w)
 
-    probs = [p for p in (msg_res.ml_probability, url_res.ml_probability) if p is not None]
+    probs = [
+        p
+        for p in ([msg_res.ml_probability] + [r.ml_probability for r in url_results])
+        if p is not None
+    ]
     combined_prob = round(max(probs), 4) if probs else None
 
-    if "rules-only" in (msg_res.model_version, url_res.model_version):
+    if "rules-only" in (msg_res.model_version, top_url_res.model_version):
         model_version = "rules-only"
     else:
-        model_version = f"{msg_res.model_version}+{url_res.model_version}"
+        model_version = f"{msg_res.model_version}+{top_url_res.model_version}"
 
-    classification = classify_score(combined_score)
     return AnalysisResult(
         target_type="combined",
-        risk_score=combined_score,
+        category=category,
+        risk_score=risk_score,
+        threat_score=msg_res.threat_score,
         classification=classification,
         ml_probability=combined_prob,
-        signals=merged_signals,
-        recommendations=_build_recommendations(classification, merged_signals),
+        signals=ordered_signals,
+        recommendations=_build_recommendations(category, classification, ordered_signals),
         model_version=model_version,
-        truncated=msg_res.truncated or url_res.truncated,
+        threat_model_version=msg_res.threat_model_version,
+        truncated=msg_res.truncated or any(r.truncated for r in url_results),
         warnings=merged_warnings,
     )

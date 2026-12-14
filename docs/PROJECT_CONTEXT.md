@@ -63,8 +63,8 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - **`refresh_tokens`** — Belongs to `users.id`; stores SHA-256 `token_hash`, `expires_at`, `revoked_at`.
 - **`login_history`** — Optional `users.id` FK (`SET NULL`), `email_attempted`, `success`, `ip_address`, `user_agent`, `created_at`.
 - **`audit_logs`** — Optional `institutions.id` and `actor_user_id` (`users.id`) FKs, `action`, `entity_type`, `entity_id`, `metadata` (JSON), `ip_address`, `created_at`; indexed on `(institution_id, created_at)` and `action`.
-- **`incidents.ai_*`** — Extended with `ai_risk_score`, `ai_classification`, `ai_signals` (JSON), `ai_summary`, and `ai_model_version` for synchronous AI triage and background explanation generation.
-- **`scan_results`** — Standalone link/message threat scan history scoped to `user_id` and `institutions.id`, storing only a 200-char `input_preview`, `input_sha256` digest, `risk_score`, `classification`, `signals` (JSON), `explanation`, and `model_version` (never full submitted text).
+- **`incidents.ai_*`** — Extended with `category`, `ai_risk_score`, `threat_score`, `ai_classification`, `ai_signals` (JSON), `ai_summary`, and `ai_model_version` for synchronous AI triage and background explanation generation.
+- **`scan_results`** — Standalone link/message threat scan history scoped to `user_id` and `institutions.id`, storing only a 200-char `input_preview`, `input_sha256` digest, `category`, `risk_score`, `threat_score`, `classification`, `signals` (JSON), `explanation`, and `model_version` (never full submitted text).
 - **`login_anomalies`** — Institution-scoped advisory login anomalies (`institution_id`, optional `user_id`, `email_attempted`, `anomaly_score`, `signals` JSON, `status` [`open | reviewed | dismissed`], `detected_at`, `reviewed_by`, `reviewed_at`, `review_note`).
 
 ---
@@ -103,66 +103,102 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ## AI Threat Detection & Explanation Pipeline (M3)
 
-### Text Pipeline Diagram
+### Text & URL Pipeline Diagram
 
 ```text
-  [Raw Input: text / url (<= 10,000 chars)]
+  [Raw Input: message text / URL (<= 10,000 chars)]
                      │
-       ┌─────────────┴─────────────┐
-       ▼                           ▼
-  URL Lexical Features        Message Rules +
-  (`app/ml/features.py`)      TF-IDF + LogReg
-  (ZERO network lookups)      (`app/ml/train.py`)
-       │                           │
-       ▼                           ▼
-  URL RandomForest            Message Rule Signals
-  (`url_model.joblib`)        (urgency, OTP, mismatch,
-       │                       lures, attachments)
-       └─────────────┬─────────────┘
-                     ▼
-        `analysis_service.py`
-        Blended Score (0–100) +
-        Signals + Recommendations
-        (Fallback: `rules-only`)
-                     │
-                     ▼  Trusted signals & score ONLY;
-        `app/ai/explainer.py`  content <= 2,000 chars isolated
-        Gemini API (8s, 1 retry) in `UNTRUSTED DATA` delimiter
-        -> Pydantic `{explanation}` + URL/Markdown Sanitizer
-        -> Fallback: 3-signal plain template
-                     │
-                     ▼
-       Advisory Result Returned
-       (NEVER auto-triggers actions;
-        never alters score/class)
+       extract_urls_from_text()  (http/https & bare www.; pure URL -> input_type="url")
+       ┌─────────────┴──────────────────────────┐
+       ▼                                        ▼
+  Extracted & Explicit URLs              Clean Message Text (URLs removed)
+  (`app/ml/features.py` Set E)           ┌──────┴──────────────────────┐
+  - Scheme+host+path ONLY                ▼                             ▼
+    (query/fragment excluded        Scam / Phishing Track         Threat / Harassment Track
+    from keywords & lengths;        - Message ML (`class_weight   - Benign idiom / tech /
+    log-scaled `query_length`)        ="balanced"`, sigmoid         negation masking
+  - Prototype major-domain            calibrated on 5,158 rows)   - 6 transparent threat rules
+    allowlist (`MAJOR_ALLOWED_DOMAINS`,   - 12 scam & money rules   (`rules-only` model_version)
+    exact registered domain)        └──────┬──────────────────────┘
+       │                                   ▼
+       └───────────────────────► `analysis_service.py`
+                                 - `category`: scam_phishing | threat_harassment | none
+                                 - `risk_score = max(scam_score, threat_score)`
+                                 - `threat_score` (0–100; >=35 concerning, >=60 threatening)
+                                 - Tagged signals (`message` / `url` / `threat`) + recs
+                                           │
+                                           ▼  Trusted signals & scores ONLY;
+                              `app/ai/explainer.py`  content <= 2,000 chars isolated
+                              Gemini API (8s, 1 retry) in `UNTRUSTED DATA` delimiter
+                              -> Pydantic `{explanation}` + URL/Markdown Sanitizer
+                              -> Fallback: plain-language template
+                                           │
+                                           ▼
+                             Advisory Result Returned
+                             (NEVER auto-triggers actions;
+                              human admin approval required)
 ```
 
-### Thresholds & Scoring Formulas
+### Categories, Thresholds & Scoring Formulas
 
-- **Classification Thresholds (`classify_score`):**
-  - `0 – 34`: `safe`
-  - `35 – 69`: `suspicious`
-  - `70 – 100`: `phishing`
-- **Single-Channel Score (`analyze_url`, `analyze_message`):**
-  - When ML model is loaded: `risk_score = round(clamp(0.50 * (ml_probability * 100) + 0.50 * rule_score, 0, 100))` where `rule_score = min(100, sum(rule_signal_weights))`.
-  - When model files are missing (`rules-only` fallback): `risk_score = rule_score` and `model_version = "rules-only"`.
-- **Combined Score (`analyze_content(text, url)`):**
-  - Evaluates both channels independently (plus text-vs-URL link mismatch detection) and sets `risk_score = round(clamp(0.70 * max(text_score, url_score) + 0.30 * min(text_score, url_score), 0, 100))`.
+- **Categories (`category`):** `scam_phishing`, `threat_harassment`, or `none`.
+- **Classification Thresholds (unchanged):**
+  - `scam_phishing` / `none`: `0 – 34` `safe`, `35 – 69` `suspicious`, `70 – 100` `phishing`.
+  - `threat_harassment`: `35 – 59` `concerning`, `60 – 100` `threatening` (with `risk_score = max(scam_score, threat_score)`). Explicit direct-threat rule hits set a minimum `threat_score` of `65`.
+  - Incident Severity Mapping: `threat_harassment` + `threatening` -> `high` (or `critical` when weapons, explosives, shootings, or named campus groups/places match); `concerning` -> `medium`; `scam_phishing` >= `85` -> `critical`, `70–84` -> `high`, `35–69` -> `medium`. Final incident severity takes `max(rule_severity, ai_severity)`.
+- **Single-Channel & Combined Formulas:**
+  - Message/URL scam score: `round(clamp(0.50 * (ml_probability * 100) + 0.50 * rule_score, 0, 100))`. On exact registered major-domain allowlist matches (`google.com`, `microsoft.com`, `moodle.com`, `wikipedia.org`, `github.com`, etc.) with zero explicit red flags (`@`, IP host, punycode, non-standard port), unknown-host heuristic signals are suppressed and ML uncertainty contribution is damped to `<= 22` (`safe`); lookalike domains like `google.com.evil.example.test` or `paypal-google.com` never match.
+  - Combined message + URL scam score: `round(clamp(max(msg_scam, url_scam) + min(15, 0.20 * min(msg_scam, url_scam)), 0, 100))` so a clean second channel never dilutes a real scam or threat.
+
+### Documented Rule Weights (`analysis_service.py`)
+
+| Signal Code | Category / Source | Weight | Trigger Summary |
+| --- | --- | ---: | --- |
+| `MSG_MONEY_REQUEST` | `scam_phishing` (`message`) | 45 | Direct request to send, transfer, pay, wire, or deposit money/currency |
+| `MSG_GIFT_CARD_CRYPTO` | `scam_phishing` (`message`) | 38 | Gift cards, voucher codes, cryptocurrency wallets, or UPI payment demands |
+| `MSG_CREDENTIALS_OTP` | `scam_phishing` (`message`) | 35 | Requests for password, OTP, MFA code, CVV, card number, ATM PIN, bank/IFSC |
+| `MSG_FEE_FOR_OPPORTUNITY` | `scam_phishing` (`message`) | 35 | Processing/registration fee required to claim job, internship, or scholarship |
+| `MSG_PRIZE_LOTTERY` | `scam_phishing` (`message`) | 32 | Lottery, raffle, jackpot, free grant, or "you have won" prize claims |
+| `MSG_CURRENCY_AMOUNT` | `scam_phishing` (`message`) | 30 | Explicit currency amount (`usd`, `inr`, `rs`, `$`, `₹`) paired with payment/lure wording |
+| `MSG_LINK_MISMATCH` | `scam_phishing` (`message`) | 30 | Displayed link/anchor domain differs from actual target URL host |
+| `MSG_FAKE_INVOICE` | `scam_phishing` (`message`) | 28 | Overdue invoice, unauthorized debit, or billing penalty demands |
+| `MSG_URGENT_MONEY` | `scam_phishing` (`message`) | 25 | Urgency phrasing (`urgent`, `immediately`, `asap`) combined with money/fee wording |
+| `MSG_AUTHORITY_IMPERSONATION` | `scam_phishing` (`message`) | 24 | Claims Principal, HOD, Dean, IT Helpdesk, Registrar, or Bank Security authority |
+| `MSG_URGENCY` | `scam_phishing` (`message`) | 22 | Account suspension warnings, short countdowns, or final-warning pressure |
+| `MSG_UNUSUAL_ATTACHMENT` | `scam_phishing` (`message`) | 20 | Executable/archive/macro extensions (`.exe`, `.zip`, `.xlsm`) or macro lures |
+| `URL_IP_HOST` | `scam_phishing` (`url`) | 30 | Raw IPv4/IPv6 host instead of institutional domain |
+| `URL_AT_SYMBOL` | `scam_phishing` (`url`) | 25 | Embedded `@` in authority/path masking real host (never suppressed) |
+| `URL_PUNYCODE` | `scam_phishing` (`url`) | 25 | Punycode `xn--` host label (never suppressed) |
+| `URL_BRAND_MISMATCH` | `scam_phishing` (`url`) | 25 | Brand keyword in host outside brand's own registered domain (query ignored) |
+| `URL_SUSPICIOUS_KEYWORDS` | `scam_phishing` (`url`) | 12–28 | Security/credential keywords in host or path only (query ignored) |
+| `URL_NON_STANDARD_PORT` | `scam_phishing` (`url`) | 18 | Non-standard HTTP/HTTPS port (never suppressed) |
+| `URL_RISKY_TLD` / `URL_SHORTENER` | `scam_phishing` (`url`) | 15 | High-abuse TLD or link shortener domain |
+| `URL_HIGH_ENTROPY_HOST` / `URL_MANY_SUBDOMAINS` | `scam_phishing` (`url`) | 12 / 6–12 | Randomized host entropy >= 3.5 or multiple nested subdomains |
+| `URL_PERCENT_ENCODING` / `URL_LONG_PATH` | `scam_phishing` (`url`) | 10 / 8 | Repeated `%XX` encoding or path > 40 / base URL > 90 (query ignored) |
+| `URL_PLAIN_HTTP` | `scam_phishing` (`url`) | 6 | Unencrypted `http://` warning only (`https` never reduces score) |
+| `THREAT_WEAPON_OR_MASS_HARM` | `threat_harassment` (`threat`) | 90 | Weapons/explosives/shooting targeting campus, class, hostel, or groups |
+| `THREAT_DIRECT_VIOLENCE` | `threat_harassment` (`threat`) | 75 | Direct threats of harm (`I will kill you`, `I will slap you`, `beat you`, `watch your back`) |
+| `THREAT_SELF_HARM_INCITEMENT` | `threat_harassment` (`threat`) | 75 | Directed self-harm encouragement (`you should die`, `kill yourself`, `kys`) |
+| `THREAT_BLACKMAIL_EXTORTION` | `threat_harassment` (`threat`) | 70 | Coercive leak/exposure demands unless paid |
+| `THREAT_STALKING_DOXXING` | `threat_harassment` (`threat`) | 65 | Physical tracking (`I know where you live`, `following you`, standing outside dorm) |
+| `THREAT_ABUSE_HARASSMENT` | `threat_harassment` (`threat`) | 45 | Intimidating/demeaning personal attacks (bands into `concerning`, 35–59) |
+
 - **Explainer Isolation (`app/ai/explainer.py`):**
-  - Calls Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) via `x-goog-api-key` header with an `8.0s` timeout and max `1` retry; wraps user text (`<= 2,000` chars) inside `UNTRUSTED DATA` markers, validates `{explanation}` with Pydantic `extra="forbid"`, strips URLs/markdown, caps output at `<= 4` sentences / `<= 700` chars, falls back cleanly to a 3-signal deterministic template, and **never mutates `risk_score`, `classification`, or `recommendations`**.
+  - Calls Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) via `x-goog-api-key` header with an `8.0s` timeout and max `1` retry; wraps user text (`<= 2,000` chars) inside `UNTRUSTED DATA` markers, validates `{explanation}` with Pydantic `extra="forbid"`, strips URLs/markdown, caps output at `<= 4` sentences / `<= 700` chars, falls back cleanly to category-aware templates (`scam_phishing`, `threat_harassment`, `none`), and **never mutates scores, category, classification, or recommendations**.
 
 ### Scan API, Incident AI Integration & Login Anomaly Detection (P3.2 / M3)
 
-- **Standalone Scan API (`app/api/scan.py`):** Authenticated active users run `POST /api/scan` (`content` `<=10,000` chars and/or `url`; rate-limited `20/hour/user`), persisting only `input_preview` (`200` chars) and `input_sha256` in `scan_results`, auditing `scan.executed` without raw text, and returning `GET /api/scan/history` scoped strictly to the caller. Admins inspect `GET /api/scan/model-info` for active `model_version`, `data_source`, `FEATURE_SET_E`, removed features, and `metrics.json`.
-- **Incident AI Triage & Reanalysis:** `create_incident` runs `analyze_content` synchronously (fail-open inside `try/except`), computes AI severity (`>=85 critical`, `70–84 high`, `35–69 medium`, `<35 low`), applies `max(rule_severity, ai_severity)` while recording a `system-assigned` `severity_changed` event if elevated, triggers admin `critical_alert` notifications using the final severity, and populates `ai_summary` via a FastAPI `BackgroundTask` with safe fallback. `POST /api/admin/incidents/{id}/reanalyze` (admin, institution-scoped) refreshes AI fields, writes an `ai_reanalyzed` event + `audit_log`, and `AdminIncidentDetail` exposes `ai_analysis` (`score`, `classification`, `signals`, `summary`, `model_version`, `disclaimer`), while `ReporterIncidentDetail` omits all scores/signals and surfaces only `priority_notice`.
+- **Standalone Scan API (`app/api/scan.py`):** Authenticated active users run `POST /api/scan` (`content` `<=10,000` chars and/or `url`; pure-URL content classifies as `input_type="url"`; rate-limited `20/hour/user`), persisting `input_preview` (`200` chars), `input_sha256`, `category`, `risk_score`, `threat_score`, and `classification` in `scan_results`, auditing `scan.executed` without raw text, and returning `GET /api/scan/history` scoped strictly to the caller. Admins inspect `GET /api/scan/model-info` for active `model_version`, `threat_model_version` (`rules-only`), `data_source`, `FEATURE_SET_E`, removed features, and `metrics.json`.
+- **Incident AI Triage & Reanalysis:** `create_incident` runs `analyze_content` synchronously (fail-open inside `try/except`), stores `category`, `ai_risk_score`, and `threat_score`, maps `threat_harassment` + `threatening` -> `high` (or `critical` on weapon/group threats), applies `max(rule_severity, ai_severity)` while recording a `system-assigned` `severity_changed` event if elevated, triggers admin `critical_alert` notifications using the final severity, and populates `ai_summary` via a FastAPI `BackgroundTask` with safe fallback. `POST /api/admin/incidents/{id}/reanalyze` (admin, institution-scoped) refreshes AI fields, writes an `ai_reanalyzed` event + `audit_log`, and `AdminIncidentDetail` exposes `ai_analysis` (`category`, `score`, `threat_score`, `classification`, `signals`, `summary`, `model_version`, `threat_model_version`, `disclaimer`), while `ReporterIncidentDetail` omits all scores/categories/signals and surfaces only `priority_notice`.
 - **Login Anomaly Detection (`app/services/login_anomaly_service.py` & `app/api/admin_security.py`):** Evaluates 6 transparent rule detectors on `login_history` (`LOGIN_BRUTE_FORCE_ACCOUNT`, `LOGIN_PASSWORD_SPRAY`, `LOGIN_SUCCESS_AFTER_FAILURES`, `LOGIN_NEW_IP` requiring `>=5` prior successes, `LOGIN_UNUSUAL_HOUR`, `LOGIN_MULTIPLE_IPS_SHORT_WINDOW`) plus an optional `IsolationForest` (`random_state=42`) on per-user per-day aggregates (`failure_rate`, `distinct_ips`, `hour_spread`, `attempts`) when `>=10` user-days exist (`0.80 * rule_score + 0.20 * if_risk`, rules-only below 10). Deduplicates open user/signal alerts within 1 hour, emits admin `critical_alert` notifications + `audit_logs` for scores `>=70` without ever auto-locking accounts, hooks fast rule checks after each login attempt, exposes `/api/admin/security/login-anomalies`, `/scan`, `/{id}/review`, and `/summary`, and ships with idempotent `backend/scripts/seed_demo_logins.py`.
 
-### Known Limitations (Dataset Bias & Ablation)
+### Known Limitations (Dataset Bias, Retraining & Eval Findings)
 
-- **URL Feature Ablation & Set E Selection (`scripts/ablate_urls.py`):** Under an identical `seed=42` `80/20` stratified split of `data/raw/urls.csv` (`100,000` PhiUSIIL rows), the baseline 17-feature model (Set A) reached `accuracy=0.9865`, `precision=0.9943`, `f1=0.9840`, but relied heavily on `is_https` (`0.4173`), `digit_count` (`0.1833`), `url_length` (`0.1613`), and `host_length` (`0.0816`). Removing `is_https`, `url_length`, `digit_count`, and `host_length` (Set D) dropped accuracy to `0.7995` (`F1=0.7240`), while replacing them with scale-invariant Set E lexical ratios and path/brand structure features (`host_digit_ratio`, `special_char_ratio`, `path_segment_count`, `query_param_count`, `brand_keyword_mismatch`, `longest_host_word_length`, `path_entropy`) recovered to honest `accuracy=0.8751`, `precision=0.9493`, `recall=0.7476`, `f1=0.8364` with much flatter importances (top feature `host_digit_ratio` at `0.2624`, followed by `path_entropy` `0.1211` and `path_segment_count` `0.1159`). `is_https` is excluded from ML training and retained strictly as a mild `+6` transparent `URL_PLAIN_HTTP` rule warning (`https` never lowers risk score).
-- **PhiUSIIL Homepage vs Deep-Path Skew:** Because legitimate URLs in PhiUSIIL are predominantly short root homepages (`path_segment_count=0`, `subdomain_count <= 1`), clean multi-subdomain or deep-path campus URLs (`https://portal.campus.example.test/courses`) still receive elevated URL ML probabilities (`0.99+`) and land in the `53–62` suspicious range when paired with rule sub-weights, whereas bare root `.example.test` hosts score `26–32` (`safe`). Enriching training data with authentic deep-path legitimate university/application URLs is needed before production deployment.
-- **SMS-to-Phishing Domain Gap:** Message ML uses UCI SMS Spam Collection (`spam -> phishing`, `ham -> legitimate`), so formal university IT/registrar emails rely heavily on deterministic message rules until authentic labeled campus email corpora are added.
-- **Language & Advisory Scope:** English-trained models warn on predominantly non-ASCII text (`< 50%` ASCII alphabetic ratio). All scores are advisory estimates requiring administrator review.
+- **URL Feature Set E (Query-Isolated) Retraining (`100,000` PhiUSIIL rows):** Query strings & fragments are excluded from length, digit, punctuation, and keyword rules (`query_length` log-compressed). Retrained metrics: `accuracy=0.8760`, `precision=0.9488`, `recall=0.7503`, `f1=0.8379`, top feature `host_digit_ratio` (`0.2430`), `path_segment_count` (`0.1215`), `path_entropy` (`0.1037`).
+- **Message Scam Model Full-Dataset + Calibration (`5,158` unique UCI SMS rows, `class_weight="balanced"`):** Preserving all `642` phishing (`spam`) and `4,516` legitimate (`ham`) messages without 2:1 downsampling yielded `accuracy=0.9806`, `precision=0.9355`, `recall=0.9062`, `f1=0.9206` (`[[896, 8], [12, 116]]`), with sigmoid `CalibratedClassifierCV` improving Brier reliability `0.0295 -> 0.0134`. Campus financial scams (`send me 500 usd`, advance fees) remain rule-weighted because UCI SMS predates UPI/campus fee scams.
+- **Rules-Only Threat Detection & Benign Idioms:** No external toxicity dataset exists in `data/downloads/toxicity/`, so `threat_model_version` is `"rules-only"`. Idiom/tech masks suppress common figurative phrasing (`killing it`, `kill the process`, `beat the traffic`, quoted game/song lyrics), though novel slang or obfuscated spellings can still evade regex patterns.
+- **PhiUSIIL Deep-Path Skew (64/65 Eval Failure on `library.campus.example.test/hours`):** Because PhiUSIIL legitimate rows are predominantly root homepages while non-allowlisted `.example.test` hosts with 2 subdomains + path segments (`library.campus.example.test/hours`, `risk=58`) trigger `URL_HIGH_ENTROPY_HOST`, `URL_MANY_SUBDOMAINS`, and elevated `ML_URL_PROB`, our 65-item offline eval (`python -m app.ml.evaluate_eval_set`) scored `64/65` (`none` P=1.0000 R=0.9667; `scam_phishing` P=0.9524 R=1.0000 FP=1; `threat_harassment` P=1.0000 R=1.0000 FP=0). Enriching real campus deep-path URLs in training data and onboarding institutional domain allowlists per tenant remain planned improvements.
+- **Language & Advisory Scope:** English-trained models warn on predominantly non-ASCII text (`< 50%` ASCII alphabetic ratio). All scores are advisory estimates requiring human review.
 
 ---
 

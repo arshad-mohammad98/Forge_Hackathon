@@ -120,7 +120,9 @@ class Incident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     # AI triage columns populated in P3 (fail-open; never block submission).
+    category: Mapped[str | None] = mapped_column(String(32), nullable=True)
     ai_risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    threat_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_classification: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ai_signals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)

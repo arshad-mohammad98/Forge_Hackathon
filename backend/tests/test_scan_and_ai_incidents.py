@@ -374,3 +374,67 @@ def test_incident_submission_is_fail_open_when_analysis_raises(
     assert saved.ai_risk_score is None
     assert saved.ai_summary == incident_service.FALLBACK_AI_SUMMARY
     assert analysis_service.DISCLAIMER_TEXT  # sanity reference kept intact
+
+
+def test_scan_api_and_incident_threat_harassment_severity_and_redaction(
+    scan_ai_env: tuple,
+) -> None:
+    """Verify URL pasted in message box, threat category scoring, high/critical severity, and reporter redaction."""
+    client, db, _insts, users = scan_ai_env
+    student_hdr = _hdr(users["dit_student"])
+    admin_hdr = _hdr(users["dit_admin"])
+
+    google_url = (
+        "https://www.google.com/search?q=paypal+hackathon&oq=paypal"
+        "&gs_lcrp=EgZjaHJvbWUyBggAEEUYOTIHCAEQIRigATIHCAIQIRig&sourceid=chrome&ie=UTF-8"
+    )
+    g_res = client.post("/api/scan", headers=student_hdr, json={"content": google_url})
+    assert g_res.status_code == 200, g_res.text
+    g_body = g_res.json()
+    assert g_body["input_type"] == "url"
+    assert g_body["category"] == "none"
+    assert g_body["risk_score"] < 35
+    assert g_body["classification"] == "safe"
+
+    money_res = client.post("/api/scan", headers=student_hdr, json={"content": "send me 500 usd"})
+    assert money_res.status_code == 200, money_res.text
+    assert money_res.json()["category"] == "scam_phishing"
+    assert money_res.json()["risk_score"] >= 35
+
+    threat_res = client.post("/api/scan", headers=student_hdr, json={"content": "i will kill you"})
+    assert threat_res.status_code == 200, threat_res.text
+    t_body = threat_res.json()
+    assert t_body["category"] == "threat_harassment"
+    assert t_body["classification"] == "threatening"
+    assert t_body["threat_score"] >= 65
+    assert t_body["threat_model_version"] == "rules-only"
+
+    # Submit direct threat incident -> HIGH severity + priority notice (reporter sees NO scores/category/signals)
+    inc_threat = client.post(
+        "/api/incidents",
+        headers=student_hdr,
+        data={"type": "other", "description": "Sender texted me directly: i will kill you outside hostel."},
+    )
+    assert inc_threat.status_code == 201, inc_threat.text
+    t_inc_id = inc_threat.json()["id"]
+    assert inc_threat.json()["severity"] == "high"
+
+    rep_view = client.get(f"/api/incidents/{t_inc_id}", headers=student_hdr).json()
+    assert rep_view["priority_notice"] == "Our system flagged this report for priority review."
+    for hidden in ("category", "threat_score", "ai_risk_score", "ai_classification", "ai_signals", "signals"):
+        assert hidden not in rep_view
+
+    adm_view = client.get(f"/api/admin/incidents/{t_inc_id}", headers=admin_hdr).json()
+    assert adm_view["category"] == "threat_harassment"
+    assert adm_view["threat_score"] >= 65
+    assert adm_view["ai_classification"] == "threatening"
+
+    # Weapon + named campus group/place threat -> CRITICAL severity
+    inc_weapon = client.post(
+        "/api/incidents",
+        headers=student_hdr,
+        data={"type": "other", "description": "Threat message received: I am bringing a gun to shoot everyone in the auditorium."},
+    )
+    assert inc_weapon.status_code == 201, inc_weapon.text
+    assert inc_weapon.json()["severity"] == "critical"
+

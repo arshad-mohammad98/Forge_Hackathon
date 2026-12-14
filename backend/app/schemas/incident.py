@@ -204,11 +204,14 @@ class PaginatedAdminIncidentsResponse(BaseModel):
 class AdminIncidentAIAnalysis(BaseModel):
     """Advisory AI threat assessment exposed strictly to institution admins."""
 
+    category: str | None = None
     score: int | None = None
+    threat_score: int | None = None
     classification: str | None = None
     signals: list[AnalysisSignal] = Field(default_factory=list)
     summary: str | None = None
     model_version: str | None = None
+    threat_model_version: str | None = None
     disclaimer: str = DISCLAIMER_TEXT
 
 
@@ -235,7 +238,9 @@ class AdminIncidentDetail(BaseModel):
     resolution_outcome: ResolutionOutcome | None
     resolved_at: datetime | None
     closed_at: datetime | None
+    category: str | None = None
     ai_risk_score: int | None
+    threat_score: int | None = None
     ai_classification: str | None
     ai_signals: list[AnalysisSignal] = Field(default_factory=list)
     ai_summary: str | None

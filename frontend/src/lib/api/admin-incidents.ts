@@ -1,6 +1,7 @@
 import type { AuthUser, UserRole } from "../auth";
 import { apiFetch } from "../api";
 import type {
+  AnalysisCategory,
   AnalysisSignal,
   IncidentAttachmentPublic,
   IncidentEventType,
@@ -63,11 +64,14 @@ export interface AdminIncidentListItem {
 }
 
 export interface AdminIncidentAIAnalysis {
+  category?: AnalysisCategory | string | null;
   score: number | null;
+  threat_score?: number | null;
   classification: ThreatClassification | string | null;
   signals: AnalysisSignal[];
   summary: string | null;
   model_version: string | null;
+  threat_model_version?: string | null;
   disclaimer: string;
 }
 
@@ -92,7 +96,9 @@ export interface AdminIncidentDetail {
   resolution_outcome: ResolutionOutcome | null;
   resolved_at: string | null;
   closed_at: string | null;
+  category?: AnalysisCategory | string | null;
   ai_risk_score: number | null;
+  threat_score?: number | null;
   ai_classification: ThreatClassification | string | null;
   ai_signals?: AnalysisSignal[];
   ai_summary: string | null;

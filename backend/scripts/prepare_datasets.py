@@ -268,13 +268,28 @@ def prepare_url_rows(
         seen.add(norm_url)
         cleaned.append((norm_url, label))
 
-    balanced, downsampled_from, capped_from = balance_and_cap_rows(
-        cleaned,
-        seed=seed,
-        max_imbalance_ratio=max_imbalance_ratio,
-        target_ratio=target_ratio,
-        max_rows=max_rows,
-    )
+    if max_imbalance_ratio is not None:
+        balanced, downsampled_from, capped_from = balance_and_cap_rows(
+            cleaned,
+            seed=seed,
+            max_imbalance_ratio=max_imbalance_ratio,
+            target_ratio=target_ratio,
+            max_rows=max_rows,
+        )
+    else:
+        rng = random.Random(seed)
+        balanced = list(cleaned)
+        rng.shuffle(balanced)
+        downsampled_from = None
+        capped_from = None
+        if len(balanced) > max_rows:
+            balanced, _, capped_from = balance_and_cap_rows(
+                balanced,
+                seed=seed,
+                max_imbalance_ratio=float("inf"),
+                target_ratio=target_ratio,
+                max_rows=max_rows,
+            )
     counts = Counter(lbl for _, lbl in balanced)
     return balanced, PrepSummary(
         input_rows=input_rows,
@@ -297,11 +312,15 @@ def prepare_message_rows(
     label_column: str = "label",
     label_map: dict[str, str] | None = None,
     seed: int = DEFAULT_SEED,
-    max_imbalance_ratio: float = MAX_IMBALANCE_RATIO,
+    max_imbalance_ratio: float | None = None,
     target_ratio: float = TARGET_DOWNSAMPLE_RATIO,
     max_rows: int = MAX_ROWS,
 ) -> tuple[list[tuple[str, str]], PrepSummary]:
-    """Normalize, truncate (<=10,000 chars), deduplicate, balance, and cap message rows."""
+    """Normalize, truncate (<=10,000 chars), deduplicate, and cap message rows.
+
+    Keeps ALL deduplicated rows (no majority-class downsampling by default) so the
+    message classifier can use ``class_weight="balanced"`` on the complete corpus.
+    """
     seen: set[str] = set()
     cleaned: list[tuple[str, str]] = []
     input_rows = 0
@@ -330,13 +349,28 @@ def prepare_message_rows(
         seen.add(text)
         cleaned.append((text, label))
 
-    balanced, downsampled_from, capped_from = balance_and_cap_rows(
-        cleaned,
-        seed=seed,
-        max_imbalance_ratio=max_imbalance_ratio,
-        target_ratio=target_ratio,
-        max_rows=max_rows,
-    )
+    if max_imbalance_ratio is not None:
+        balanced, downsampled_from, capped_from = balance_and_cap_rows(
+            cleaned,
+            seed=seed,
+            max_imbalance_ratio=max_imbalance_ratio,
+            target_ratio=target_ratio,
+            max_rows=max_rows,
+        )
+    else:
+        rng = random.Random(seed)
+        balanced = list(cleaned)
+        rng.shuffle(balanced)
+        downsampled_from = None
+        capped_from = None
+        if len(balanced) > max_rows:
+            balanced, _, capped_from = balance_and_cap_rows(
+                balanced,
+                seed=seed,
+                max_imbalance_ratio=float("inf"),
+                target_ratio=target_ratio,
+                max_rows=max_rows,
+            )
     counts = Counter(lbl for _, lbl in balanced)
     return balanced, PrepSummary(
         input_rows=input_rows,

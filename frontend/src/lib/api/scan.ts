@@ -1,5 +1,6 @@
 import { apiFetch } from "../api";
 import type {
+  AnalysisCategory,
   AnalysisSignal,
   PaginatedResponse,
   ScanInputType,
@@ -16,12 +17,15 @@ export interface ScanResultResponse {
   input_type: ScanInputType;
   input_preview: string;
   input_sha256: string;
+  category?: AnalysisCategory;
   risk_score: number;
+  threat_score?: number;
   classification: ThreatClassification;
   signals: AnalysisSignal[];
   recommendations: string[];
   explanation: string;
   model_version: string;
+  threat_model_version?: string;
   disclaimer: string;
   truncated: boolean;
   warnings: string[];
@@ -33,7 +37,9 @@ export interface ScanHistoryItem {
   input_type: ScanInputType;
   input_preview: string;
   input_sha256: string;
+  category?: AnalysisCategory | string | null;
   risk_score: number;
+  threat_score?: number | null;
   classification: ThreatClassification | string;
   signals: AnalysisSignal[];
   explanation: string;
@@ -76,6 +82,7 @@ export interface ModelMetricsPayload {
 
 export interface ModelInfoResponse {
   model_version: string;
+  threat_model_version?: string;
   data_source: string;
   dataset_names: Record<string, string>;
   trained_at: string | null;

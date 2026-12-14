@@ -80,11 +80,21 @@ _SEVERITY_RANK: dict[IncidentSeverity, int] = {
 }
 
 
-def _severity_from_analysis(risk_score: int, classification: str) -> IncidentSeverity:
-    """Map AI risk score/classification to severity tiers without mutating workflow."""
-    if classification == "phishing" or risk_score >= 70:
-        return IncidentSeverity.CRITICAL if risk_score >= 85 else IncidentSeverity.HIGH
-    if risk_score >= 35:
+def _severity_from_analysis(analysis: AnalysisResult) -> IncidentSeverity:
+    """Map AI risk/threat classification & signals to severity tiers without mutating workflow."""
+    if analysis.category == "threat_harassment":
+        if analysis.classification == "threatening":
+            has_weapon_or_group = any(
+                sig.code == "THREAT_WEAPON_OR_MASS_HARM" for sig in analysis.signals
+            )
+            return IncidentSeverity.CRITICAL if has_weapon_or_group else IncidentSeverity.HIGH
+        if analysis.classification == "concerning":
+            return IncidentSeverity.MEDIUM
+        return IncidentSeverity.LOW
+
+    if analysis.classification == "phishing" or analysis.risk_score >= 70:
+        return IncidentSeverity.CRITICAL if analysis.risk_score >= 85 else IncidentSeverity.HIGH
+    if analysis.risk_score >= 35:
         return IncidentSeverity.MEDIUM
     return IncidentSeverity.LOW
 
@@ -94,8 +104,10 @@ def _combined_incident_text(description: str, suspicious_url: str | None) -> str
 
 
 def _build_reporter_priority_notice(incident: Incident) -> str | None:
-    if incident.severity in (IncidentSeverity.HIGH, IncidentSeverity.CRITICAL) or (
-        incident.ai_risk_score is not None and incident.ai_risk_score >= 70
+    if (
+        incident.severity in (IncidentSeverity.HIGH, IncidentSeverity.CRITICAL)
+        or (incident.ai_risk_score is not None and incident.ai_risk_score >= 70)
+        or (incident.threat_score is not None and incident.threat_score >= 60)
     ):
         return PRIORITY_REVIEW_NOTICE
     return None
@@ -293,18 +305,23 @@ def _to_admin_detail(db: Session, incident: Incident) -> AdminIncidentDetail:
         resolution_outcome=incident.resolution_outcome,
         resolved_at=incident.resolved_at,
         closed_at=incident.closed_at,
+        category=incident.category,
         ai_risk_score=incident.ai_risk_score,
+        threat_score=incident.threat_score,
         ai_classification=incident.ai_classification,
         ai_signals=parsed_signals,
         ai_summary=incident.ai_summary,
         ai_model_version=incident.ai_model_version,
         ai_disclaimer=DISCLAIMER_TEXT,
         ai_analysis=AdminIncidentAIAnalysis(
+            category=incident.category,
             score=incident.ai_risk_score,
+            threat_score=incident.threat_score,
             classification=incident.ai_classification,
             signals=parsed_signals,
             summary=incident.ai_summary,
             model_version=incident.ai_model_version,
+            threat_model_version="rules-only",
             disclaimer=DISCLAIMER_TEXT,
         ),
         attachments=[_to_attachment_public(item) for item in incident.attachments],
@@ -397,18 +414,22 @@ def create_incident(
     now = utc_now()
     rule_severity = determine_initial_severity(payload.type, payload.suspicious_url)
     final_severity = rule_severity
+    ai_category: str | None = None
     ai_risk_score: int | None = None
+    ai_threat_score: int | None = None
     ai_classification: str | None = None
     ai_signals: list[dict[str, Any]] | None = None
     ai_model_version: str | None = None
 
     try:
         analysis = analyze_content(payload.description, payload.suspicious_url or "")
+        ai_category = analysis.category
         ai_risk_score = analysis.risk_score
+        ai_threat_score = analysis.threat_score
         ai_classification = analysis.classification
         ai_signals = [sig.model_dump() for sig in analysis.signals]
         ai_model_version = analysis.model_version
-        ai_severity = _severity_from_analysis(analysis.risk_score, analysis.classification)
+        ai_severity = _severity_from_analysis(analysis)
         if _SEVERITY_RANK[ai_severity] > _SEVERITY_RANK[rule_severity]:
             final_severity = ai_severity
     except Exception as exc:
@@ -430,7 +451,9 @@ def create_incident(
             suspicious_url=payload.suspicious_url,
             severity=final_severity,
             status=IncidentStatus.NEW,
+            category=ai_category,
             ai_risk_score=ai_risk_score,
+            threat_score=ai_threat_score,
             ai_classification=ai_classification,
             ai_signals=ai_signals,
             ai_model_version=ai_model_version,
@@ -1116,22 +1139,31 @@ def populate_incident_ai_summary(*, incident_id: str, db_bind: Engine) -> None:
         analysis: AnalysisResult | None = None
 
         try:
+            valid_classes = ("safe", "suspicious", "phishing", "concerning", "threatening")
+            valid_cats = ("scam_phishing", "threat_harassment", "none")
             if (
                 incident.ai_risk_score is not None
-                and incident.ai_classification in ("safe", "suspicious", "phishing")
+                and incident.ai_classification in valid_classes
             ):
                 target_type: Literal["url", "message", "combined"] = (
                     "combined" if incident.suspicious_url else "message"
                 )
                 analysis = AnalysisResult(
                     target_type=target_type,
+                    category=(
+                        incident.category  # type: ignore[arg-type]
+                        if incident.category in valid_cats
+                        else "none"
+                    ),
                     risk_score=incident.ai_risk_score,
+                    threat_score=incident.threat_score or 0,
                     classification=incident.ai_classification,  # type: ignore[arg-type]
                     signals=[
                         AnalysisSignal.model_validate(item)
                         for item in (incident.ai_signals or [])
                     ],
                     model_version=incident.ai_model_version or "rules-only",
+                    threat_model_version="rules-only",
                 )
             else:
                 analysis = analyze_content(
@@ -1193,7 +1225,9 @@ def reanalyze_incident(
         if incident.ai_risk_score is not None
         else None
     )
+    incident.category = analysis.category
     incident.ai_risk_score = analysis.risk_score
+    incident.threat_score = analysis.threat_score
     incident.ai_classification = analysis.classification
     incident.ai_signals = [sig.model_dump() for sig in analysis.signals]
     incident.ai_model_version = analysis.model_version
@@ -1218,7 +1252,9 @@ def reanalyze_incident(
         entity_id=incident.id,
         metadata={
             "reference": incident.reference,
+            "category": analysis.category,
             "risk_score": analysis.risk_score,
+            "threat_score": analysis.threat_score,
             "classification": analysis.classification,
             "model_version": analysis.model_version,
         },
