@@ -9,3 +9,5 @@ python-jose[cryptography]
 python-multipart
 pytest
 httpx
+scikit-learn
+joblib

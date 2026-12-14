@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     SEED_DEFAULT_PASSWORD: str = ""
     EMAIL_BACKEND: str = "console"
     FRONTEND_URL: str = "http://localhost:3000"

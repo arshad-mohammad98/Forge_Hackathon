@@ -1,0 +1,160 @@
+{
+  "trained_at": "2026-12-14T09:34:02.437573+00:00",
+  "random_seed": 42,
+  "data_source": "real",
+  "dataset_names": {
+    "urls": "PhiUSIIL Phishing URL Dataset (UCI #967)",
+    "messages": "SMS Spam Collection (UCI #228)"
+  },
+  "warnings": [
+    "SHORTCUT WARNING: Feature 'is_https' dominates the URL model (importance=0.4173). Verify whether this reflects a dataset collection artifact (e.g., https vs http skew in PhiUSIIL) rather than genuine phishing signal, and consider evaluating/retraining without it.",
+    "HIGH METRIC WARNING: URL precision=0.9943 (> 0.99). Metrics above 99% on a split often indicate strong distribution shortcuts (such as scheme or host-collection skew) rather than guaranteed real-world generalization."
+  ],
+  "urls": {
+    "accuracy": 0.9865,
+    "precision": 0.9943,
+    "recall": 0.9739,
+    "f1": 0.984,
+    "confusion_matrix": [
+      [
+        11411,
+        48
+      ],
+      [
+        223,
+        8318
+      ]
+    ],
+    "labels_order": [
+      "legitimate",
+      "phishing"
+    ],
+    "row_counts": {
+      "total": 100000,
+      "train": 80000,
+      "test": 20000,
+      "phishing": 42704,
+      "legitimate": 57296
+    },
+    "top_feature_importances": [
+      {
+        "feature": "is_https",
+        "importance": 0.4173
+      },
+      {
+        "feature": "digit_count",
+        "importance": 0.1833
+      },
+      {
+        "feature": "url_length",
+        "importance": 0.1613
+      },
+      {
+        "feature": "host_length",
+        "importance": 0.0816
+      },
+      {
+        "feature": "subdomain_count",
+        "importance": 0.0487
+      },
+      {
+        "feature": "hyphen_count",
+        "importance": 0.0405
+      },
+      {
+        "feature": "dot_count",
+        "importance": 0.0261
+      },
+      {
+        "feature": "has_risky_tld",
+        "importance": 0.0151
+      },
+      {
+        "feature": "has_high_entropy_host",
+        "importance": 0.0115
+      },
+      {
+        "feature": "has_long_path",
+        "importance": 0.009
+      }
+    ],
+    "data_source": "real",
+    "dataset_name": "PhiUSIIL Phishing URL Dataset (UCI #967)",
+    "feature_names": [
+      "url_length",
+      "host_length",
+      "dot_count",
+      "hyphen_count",
+      "digit_count",
+      "subdomain_count",
+      "has_at_symbol",
+      "is_ip_host",
+      "is_https",
+      "has_non_standard_port",
+      "has_punycode",
+      "suspicious_keyword_count",
+      "is_shortener_domain",
+      "has_long_path",
+      "has_high_entropy_host",
+      "percent_encoded_count",
+      "has_risky_tld"
+    ],
+    "ablation_without_is_https": {
+      "accuracy": 0.9037,
+      "precision": 0.9819,
+      "recall": 0.789,
+      "f1": 0.875,
+      "top_feature_importances": [
+        {
+          "feature": "url_length",
+          "importance": 0.2741
+        },
+        {
+          "feature": "digit_count",
+          "importance": 0.251
+        },
+        {
+          "feature": "host_length",
+          "importance": 0.171
+        },
+        {
+          "feature": "subdomain_count",
+          "importance": 0.0786
+        },
+        {
+          "feature": "hyphen_count",
+          "importance": 0.0741
+        }
+      ]
+    }
+  },
+  "messages": {
+    "accuracy": 0.9585,
+    "precision": 0.9248,
+    "recall": 0.9535,
+    "f1": 0.9389,
+    "confusion_matrix": [
+      [
+        247,
+        10
+      ],
+      [
+        6,
+        123
+      ]
+    ],
+    "labels_order": [
+      "legitimate",
+      "phishing"
+    ],
+    "row_counts": {
+      "total": 1926,
+      "train": 1540,
+      "test": 386,
+      "phishing": 642,
+      "legitimate": 1284
+    },
+    "data_source": "real",
+    "dataset_name": "SMS Spam Collection (UCI #228)"
+  }
+}

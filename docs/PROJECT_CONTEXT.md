@@ -98,6 +98,64 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
+## AI Threat Detection & Explanation Pipeline (M3)
+
+### Text Pipeline Diagram
+
+```text
+  [Raw Input: text / url (<= 10,000 chars)]
+                     │
+       ┌─────────────┴─────────────┐
+       ▼                           ▼
+  URL Lexical Features        Message Rules +
+  (`app/ml/features.py`)      TF-IDF + LogReg
+  (ZERO network lookups)      (`app/ml/train.py`)
+       │                           │
+       ▼                           ▼
+  URL RandomForest            Message Rule Signals
+  (`url_model.joblib`)        (urgency, OTP, mismatch,
+       │                       lures, attachments)
+       └─────────────┬─────────────┘
+                     ▼
+        `analysis_service.py`
+        Blended Score (0–100) +
+        Signals + Recommendations
+        (Fallback: `rules-only`)
+                     │
+                     ▼  Trusted signals & score ONLY;
+        `app/ai/explainer.py`  content <= 2,000 chars isolated
+        Gemini API (8s, 1 retry) in `UNTRUSTED DATA` delimiter
+        -> Pydantic `{explanation}` + URL/Markdown Sanitizer
+        -> Fallback: 3-signal plain template
+                     │
+                     ▼
+       Advisory Result Returned
+       (NEVER auto-triggers actions;
+        never alters score/class)
+```
+
+### Thresholds & Scoring Formulas
+
+- **Classification Thresholds (`classify_score`):**
+  - `0 – 34`: `safe`
+  - `35 – 69`: `suspicious`
+  - `70 – 100`: `phishing`
+- **Single-Channel Score (`analyze_url`, `analyze_message`):**
+  - When ML model is loaded: `risk_score = round(clamp(0.50 * (ml_probability * 100) + 0.50 * rule_score, 0, 100))` where `rule_score = min(100, sum(rule_signal_weights))`.
+  - When model files are missing (`rules-only` fallback): `risk_score = rule_score` and `model_version = "rules-only"`.
+- **Combined Score (`analyze_content(text, url)`):**
+  - Evaluates both channels independently (plus text-vs-URL link mismatch detection) and sets `risk_score = round(clamp(0.70 * max(text_score, url_score) + 0.30 * min(text_score, url_score), 0, 100))`.
+- **Explainer Isolation (`app/ai/explainer.py`):**
+  - Calls Gemini (`GEMINI_API_KEY`, `GEMINI_MODEL`) via `x-goog-api-key` header with an `8.0s` timeout and max `1` retry; wraps user text (`<= 2,000` chars) inside `UNTRUSTED DATA` markers, validates `{explanation}` with Pydantic `extra="forbid"`, strips URLs/markdown, caps output at `<= 4` sentences / `<= 700` chars, falls back cleanly to a 3-signal deterministic template, and **never mutates `risk_score`, `classification`, or `recommendations`**.
+
+### Documented Model Limitations (Prototype)
+
+- **PhiUSIIL Scheme & Homepage Skew:** The raw PhiUSIIL URL dataset exhibits heavy `https` vs `http` (`is_https` importance `0.4173`, precision `0.9943`) and bare-homepage distribution skew (dropping to `accuracy=0.9037`, `recall=0.7890` in `is_https` ablation). As a result, clean multi-subdomain/path institutional URLs (`portal.campus.example.test/courses`) trigger elevated URL ML probabilities (`0.97+`), placing some safe multi-part URL messages in the `43–50` suspicious range. Retraining without `is_https`, refining per-label host entropy, and adding deep-path legitimate academic URLs is recommended before production rollout.
+- **SMS-to-Phishing Domain Gap:** Message ML uses UCI SMS Spam Collection (`spam -> phishing`, `ham -> legitimate`), so formal university IT/registrar emails rely heavily on deterministic message rules until authentic labeled campus email corpora are added.
+- **Language & Advisory Scope:** English-trained models warn on predominantly non-ASCII text (`< 50%` ASCII alphabetic ratio). All scores are advisory estimates requiring administrator review.
+
+---
+
 ## Design System
 
 - **Brand Constant:** `CampusGuard` defined once in `frontend/src/lib/brand.ts` (`BRAND_NAME`).
@@ -145,8 +203,8 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement admin incident triage, assignment, strict status lifecycle, investigation notes, severity overrides, and resolution workflows
 - [x] Build reporter and administrator notification feeds, announcements, dashboard statistics API, read-only audit log viewer/CSV export, and synthetic demo incident seeder
 - [x] Connect frontend reporter portal, admin triage workspace, Recharts dashboard, live notifications bell, and audit log viewer to P2 backend APIs
-- [ ] Integrate `scikit-learn` threat scoring pipeline
-- [ ] Integrate Gemini API threat explanation layer treating all user content as untrusted data
+- [x] Build offline dataset preparation, lexical URL feature extraction, `scikit-learn` threat scoring engine, and Gemini/template explainer with prompt-injection guards
+- [ ] Wire `analysis_service` and `explainer` into incident/scan API routes and replace mock `/app/scan` UI
 
 ### P3 — Threat Graph & AI Analyst Approval Workflow (M4, M5)
 - [ ] Link related incidents by indicators/patterns within each institution
