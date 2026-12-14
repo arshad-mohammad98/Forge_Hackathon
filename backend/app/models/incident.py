@@ -1,7 +1,7 @@
 """Incident ORM model."""
 
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     DateTime,
@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    JSON,
     String,
     Text,
     UniqueConstraint,
@@ -118,10 +119,12 @@ class Incident(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         DateTime(timezone=True),
         nullable=True,
     )
-    # AI triage columns remain empty on submission; populated in P3.
+    # AI triage columns populated in P3 (fail-open; never block submission).
     ai_risk_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ai_classification: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ai_signals: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_model_version: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     institution: Mapped["Institution"] = relationship(back_populates="incidents")
     reporter: Mapped["User"] = relationship(foreign_keys=[reporter_id])

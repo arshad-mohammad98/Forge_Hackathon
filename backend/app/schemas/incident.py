@@ -15,6 +15,7 @@ from app.models.enums import (
     ResolutionOutcome,
     UserRole,
 )
+from app.services.analysis_service import AnalysisSignal, DISCLAIMER_TEXT
 
 MAX_SUSPICIOUS_URL_LENGTH = 2048
 
@@ -123,6 +124,7 @@ class ReporterIncidentSummary(BaseModel):
 class ReporterIncidentDetail(ReporterIncidentSummary):
     """Reporter-safe incident detail view with visible notes and filtered timeline."""
 
+    priority_notice: str | None = None
     attachments: list[IncidentAttachmentPublic]
     notes: list[ReporterIncidentNote]
     timeline: list[ReporterIncidentEvent]
@@ -199,6 +201,17 @@ class PaginatedAdminIncidentsResponse(BaseModel):
     offset: int
 
 
+class AdminIncidentAIAnalysis(BaseModel):
+    """Advisory AI threat assessment exposed strictly to institution admins."""
+
+    score: int | None = None
+    classification: str | None = None
+    signals: list[AnalysisSignal] = Field(default_factory=list)
+    summary: str | None = None
+    model_version: str | None = None
+    disclaimer: str = DISCLAIMER_TEXT
+
+
 class AdminIncidentDetail(BaseModel):
     """Full institution-admin incident detail including internal notes and events."""
 
@@ -224,7 +237,11 @@ class AdminIncidentDetail(BaseModel):
     closed_at: datetime | None
     ai_risk_score: int | None
     ai_classification: str | None
+    ai_signals: list[AnalysisSignal] = Field(default_factory=list)
     ai_summary: str | None
+    ai_model_version: str | None = None
+    ai_disclaimer: str = DISCLAIMER_TEXT
+    ai_analysis: AdminIncidentAIAnalysis
     attachments: list[IncidentAttachmentPublic]
     notes: list[AdminIncidentNote]
     events: list[AdminIncidentEvent]

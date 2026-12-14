@@ -1,12 +1,16 @@
 """Services for incident submission, reporter access, and admin triage workflows."""
 
+import logging
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import HTTPException, status
 from sqlalchemy import case, func, or_, select, text
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload, selectinload
+
+from app.ai.explainer import build_template_explanation, explain
 
 from app.api.deps import require_institution_record
 from app.models import (
@@ -24,6 +28,7 @@ from app.models import (
     UserRole,
 )
 from app.schemas.incident import (
+    AdminIncidentAIAnalysis,
     AdminIncidentDetail,
     AdminIncidentEvent,
     AdminIncidentListItem,
@@ -44,6 +49,12 @@ from app.schemas.incident import (
     ReporterNoteCreateRequest,
 )
 from app.services import notification_service
+from app.services.analysis_service import (
+    AnalysisResult,
+    AnalysisSignal,
+    DISCLAIMER_TEXT,
+    analyze_content,
+)
 from app.services.common import ensure_utc, utc_now, write_audit_log
 from app.services.file_service import (
     SavedAttachmentFile,
@@ -52,6 +63,42 @@ from app.services.file_service import (
 )
 from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
+
+logger = logging.getLogger(__name__)
+
+PRIORITY_REVIEW_NOTICE = "Our system flagged this report for priority review."
+FALLBACK_AI_SUMMARY = (
+    "Automated threat explanation is temporarily unavailable. "
+    "An administrator can review the incident details directly."
+)
+
+_SEVERITY_RANK: dict[IncidentSeverity, int] = {
+    IncidentSeverity.LOW: 1,
+    IncidentSeverity.MEDIUM: 2,
+    IncidentSeverity.HIGH: 3,
+    IncidentSeverity.CRITICAL: 4,
+}
+
+
+def _severity_from_analysis(risk_score: int, classification: str) -> IncidentSeverity:
+    """Map AI risk score/classification to severity tiers without mutating workflow."""
+    if classification == "phishing" or risk_score >= 70:
+        return IncidentSeverity.CRITICAL if risk_score >= 85 else IncidentSeverity.HIGH
+    if risk_score >= 35:
+        return IncidentSeverity.MEDIUM
+    return IncidentSeverity.LOW
+
+
+def _combined_incident_text(description: str, suspicious_url: str | None) -> str:
+    return f"{description}\n{suspicious_url}".strip() if suspicious_url else description
+
+
+def _build_reporter_priority_notice(incident: Incident) -> str | None:
+    if incident.severity in (IncidentSeverity.HIGH, IncidentSeverity.CRITICAL) or (
+        incident.ai_risk_score is not None and incident.ai_risk_score >= 70
+    ):
+        return PRIORITY_REVIEW_NOTICE
+    return None
 
 REPORTER_TIMELINE_EVENT_TYPES: tuple[IncidentEventType, ...] = (
     IncidentEventType.STATUS_CHANGED,
@@ -132,6 +179,7 @@ def _to_reporter_detail(db: Session, incident: Incident) -> ReporterIncidentDeta
     summary = _to_reporter_summary(incident)
     return ReporterIncidentDetail(
         **summary.model_dump(),
+        priority_notice=_build_reporter_priority_notice(incident),
         attachments=[_to_attachment_public(item) for item in incident.attachments],
         notes=[
             ReporterIncidentNote(
@@ -220,6 +268,10 @@ def _to_admin_detail(db: Session, incident: Incident) -> AdminIncidentDetail:
         ).all()
     )
 
+    parsed_signals = [
+        AnalysisSignal.model_validate(item) for item in (incident.ai_signals or [])
+    ]
+
     return AdminIncidentDetail(
         id=incident.id,
         institution_id=incident.institution_id,
@@ -243,7 +295,18 @@ def _to_admin_detail(db: Session, incident: Incident) -> AdminIncidentDetail:
         closed_at=incident.closed_at,
         ai_risk_score=incident.ai_risk_score,
         ai_classification=incident.ai_classification,
+        ai_signals=parsed_signals,
         ai_summary=incident.ai_summary,
+        ai_model_version=incident.ai_model_version,
+        ai_disclaimer=DISCLAIMER_TEXT,
+        ai_analysis=AdminIncidentAIAnalysis(
+            score=incident.ai_risk_score,
+            classification=incident.ai_classification,
+            signals=parsed_signals,
+            summary=incident.ai_summary,
+            model_version=incident.ai_model_version,
+            disclaimer=DISCLAIMER_TEXT,
+        ),
         attachments=[_to_attachment_public(item) for item in incident.attachments],
         notes=[_to_admin_note(note, note.author) for note in notes],
         events=[
@@ -251,7 +314,15 @@ def _to_admin_detail(db: Session, incident: Incident) -> AdminIncidentDetail:
                 id=evt.id,
                 incident_id=evt.incident_id,
                 actor_id=evt.actor_id,
-                actor_name=evt.actor.full_name if evt.actor else None,
+                actor_name=(
+                    evt.actor.full_name
+                    if evt.actor
+                    else (
+                        "system-assigned"
+                        if evt.event_type == IncidentEventType.SEVERITY_CHANGED
+                        else None
+                    )
+                ),
                 event_type=evt.event_type,
                 from_value=evt.from_value,
                 to_value=evt.to_value,
@@ -324,9 +395,30 @@ def create_incident(
 ) -> IncidentCreateResponse:
     """Persist an incident, its attachments, initial event, atomic reference, and audit log."""
     now = utc_now()
+    rule_severity = determine_initial_severity(payload.type, payload.suspicious_url)
+    final_severity = rule_severity
+    ai_risk_score: int | None = None
+    ai_classification: str | None = None
+    ai_signals: list[dict[str, Any]] | None = None
+    ai_model_version: str | None = None
+
+    try:
+        analysis = analyze_content(payload.description, payload.suspicious_url or "")
+        ai_risk_score = analysis.risk_score
+        ai_classification = analysis.classification
+        ai_signals = [sig.model_dump() for sig in analysis.signals]
+        ai_model_version = analysis.model_version
+        ai_severity = _severity_from_analysis(analysis.risk_score, analysis.classification)
+        if _SEVERITY_RANK[ai_severity] > _SEVERITY_RANK[rule_severity]:
+            final_severity = ai_severity
+    except Exception as exc:
+        logger.warning(
+            "Synchronous AI incident triage failed (%s); falling back to rule severity.",
+            type(exc).__name__,
+        )
+
     try:
         reference = _next_incident_reference(db, institution_id, now.year)
-        severity = determine_initial_severity(payload.type, payload.suspicious_url)
 
         incident = Incident(
             institution_id=institution_id,
@@ -336,8 +428,12 @@ def create_incident(
             type=payload.type,
             description=payload.description,
             suspicious_url=payload.suspicious_url,
-            severity=severity,
+            severity=final_severity,
             status=IncidentStatus.NEW,
+            ai_risk_score=ai_risk_score,
+            ai_classification=ai_classification,
+            ai_signals=ai_signals,
+            ai_model_version=ai_model_version,
         )
         db.add(incident)
         db.flush()
@@ -364,6 +460,17 @@ def create_incident(
                 to_value=IncidentStatus.NEW.value,
             )
         )
+        if final_severity != rule_severity:
+            db.add(
+                IncidentEvent(
+                    incident_id=incident.id,
+                    institution_id=institution_id,
+                    actor_id=None,
+                    event_type=IncidentEventType.SEVERITY_CHANGED,
+                    from_value=rule_severity.value,
+                    to_value=f"{final_severity.value} (system-assigned)",
+                )
+            )
 
         write_audit_log(
             db,
@@ -375,26 +482,29 @@ def create_incident(
             metadata={
                 "type": incident.type.value,
                 "reference": incident.reference,
+                "severity": final_severity.value,
+                "ai_risk_score": ai_risk_score,
             },
             ip_address=ip_address,
         )
         notification_service.notify_incident_submitted(db, incident=incident)
+
+        response_payload = IncidentCreateResponse(
+            id=incident.id,
+            reference=incident.reference,
+            status=incident.status,
+            severity=incident.severity,
+            type=incident.type,
+            attachment_count=len(saved_files),
+            created_at=incident.created_at,
+        )
         db.commit()
-        db.refresh(incident)
     except Exception:
         db.rollback()
         cleanup_saved_files(saved_files)
         raise
 
-    return IncidentCreateResponse(
-        id=incident.id,
-        reference=incident.reference,
-        status=incident.status,
-        severity=incident.severity,
-        type=incident.type,
-        attachment_count=len(saved_files),
-        created_at=incident.created_at,
-    )
+    return response_payload
 
 
 def list_my_incidents(
@@ -991,3 +1101,134 @@ def add_admin_note(
     db.refresh(note)
 
     return _to_admin_note(note, actor)
+
+
+def populate_incident_ai_summary(*, incident_id: str, db_bind: Engine) -> None:
+    """Background task generating ai_summary after HTTP submission returns safely."""
+    bg_db = Session(bind=db_bind)
+    try:
+        incident = bg_db.get(Incident, incident_id)
+        if incident is None:
+            return
+
+        raw_text = _combined_incident_text(incident.description, incident.suspicious_url)
+        summary = FALLBACK_AI_SUMMARY
+        analysis: AnalysisResult | None = None
+
+        try:
+            if (
+                incident.ai_risk_score is not None
+                and incident.ai_classification in ("safe", "suspicious", "phishing")
+            ):
+                target_type: Literal["url", "message", "combined"] = (
+                    "combined" if incident.suspicious_url else "message"
+                )
+                analysis = AnalysisResult(
+                    target_type=target_type,
+                    risk_score=incident.ai_risk_score,
+                    classification=incident.ai_classification,  # type: ignore[arg-type]
+                    signals=[
+                        AnalysisSignal.model_validate(item)
+                        for item in (incident.ai_signals or [])
+                    ],
+                    model_version=incident.ai_model_version or "rules-only",
+                )
+            else:
+                analysis = analyze_content(
+                    incident.description,
+                    incident.suspicious_url or "",
+                )
+        except Exception as exc:
+            logger.warning(
+                "Background AI analysis preparation failed (%s); using fallback summary.",
+                type(exc).__name__,
+            )
+
+        if analysis is not None:
+            try:
+                summary = explain(analysis, raw_text)
+            except Exception as exc:
+                logger.warning(
+                    "Background AI summary generation failed (%s); falling back to template.",
+                    type(exc).__name__,
+                )
+                summary = build_template_explanation(analysis)
+
+        incident.ai_summary = summary
+        bg_db.commit()
+    except Exception as exc:
+        logger.warning("Background AI summary persistence failed (%s).", type(exc).__name__)
+        bg_db.rollback()
+    finally:
+        bg_db.close()
+
+
+def reanalyze_incident(
+    db: Session,
+    *,
+    incident_id: str,
+    actor: User,
+    institution_scope: str | None,
+    ip_address: str | None,
+) -> AdminIncidentDetail:
+    """Re-run threat analysis + explanation for an incident without altering severity/status."""
+    incident = _load_admin_incident(
+        db,
+        incident_id=incident_id,
+        institution_scope=institution_scope,
+    )
+    raw_text = _combined_incident_text(incident.description, incident.suspicious_url)
+    analysis = analyze_content(incident.description, incident.suspicious_url or "")
+    try:
+        summary = explain(analysis, raw_text)
+    except Exception as exc:
+        logger.warning(
+            "Incident reanalyze explanation failed (%s); falling back to template.",
+            type(exc).__name__,
+        )
+        summary = build_template_explanation(analysis)
+
+    previous_value = (
+        f"{incident.ai_classification or 'unknown'} ({incident.ai_risk_score})"
+        if incident.ai_risk_score is not None
+        else None
+    )
+    incident.ai_risk_score = analysis.risk_score
+    incident.ai_classification = analysis.classification
+    incident.ai_signals = [sig.model_dump() for sig in analysis.signals]
+    incident.ai_model_version = analysis.model_version
+    incident.ai_summary = summary
+
+    db.add(
+        IncidentEvent(
+            incident_id=incident.id,
+            institution_id=incident.institution_id,
+            actor_id=actor.id,
+            event_type=IncidentEventType.AI_REANALYZED,
+            from_value=previous_value,
+            to_value=f"{analysis.classification} ({analysis.risk_score})",
+        )
+    )
+    write_audit_log(
+        db,
+        institution_id=incident.institution_id,
+        actor_user_id=actor.id,
+        action="incident.ai_reanalyzed",
+        entity_type="incident",
+        entity_id=incident.id,
+        metadata={
+            "reference": incident.reference,
+            "risk_score": analysis.risk_score,
+            "classification": analysis.classification,
+            "model_version": analysis.model_version,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    refreshed = _load_admin_incident(
+        db,
+        incident_id=incident.id,
+        institution_scope=institution_scope,
+    )
+    return _to_admin_detail(db, refreshed)

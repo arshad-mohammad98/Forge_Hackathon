@@ -242,14 +242,16 @@ def test_student_and_faculty_can_submit_while_admin_and_superadmin_blocked(
 
     saved_inc = db.get(Incident, payload["id"])
     assert saved_inc is not None
+    db.refresh(saved_inc)
     assert saved_inc.institution_id == insts["dit"].id
     assert saved_inc.reporter_id == users["dit_student1"].id
     assert saved_inc.department_id == depts["dit_cse"].id
-    assert saved_inc.ai_risk_score is None
-    assert saved_inc.ai_classification is None
-    assert saved_inc.ai_summary is None
+    assert isinstance(saved_inc.ai_risk_score, int)
+    assert 0 <= saved_inc.ai_risk_score <= 100
+    assert saved_inc.ai_classification in ("safe", "suspicious", "phishing")
+    assert saved_inc.ai_summary is not None and len(saved_inc.ai_summary) >= 10
 
-    # Audit log writes metadata with ONLY type and reference (no description)
+    # Audit log writes metadata without description text
     audit = db.scalar(
         select(AuditLog).where(
             AuditLog.action == "incident.created",
@@ -261,6 +263,8 @@ def test_student_and_faculty_can_submit_while_admin_and_superadmin_blocked(
     assert audit.metadata_json == {
         "type": "phishing",
         "reference": payload["reference"],
+        "severity": payload["severity"],
+        "ai_risk_score": saved_inc.ai_risk_score,
     }
 
     # Stored attachment uses UUID name inside uploads/incidents/<institution_id>/

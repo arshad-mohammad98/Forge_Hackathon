@@ -77,6 +77,7 @@ class IncidentEventType(str, Enum):
     NOTE_ADDED = "note_added"
     RESOLVED = "resolved"
     REOPENED = "reopened"
+    AI_REANALYZED = "ai_reanalyzed"
 
 
 class NotificationType(str, Enum):
@@ -89,3 +90,19 @@ class NotificationType(str, Enum):
     CRITICAL_ALERT = "critical_alert"
     ANNOUNCEMENT = "announcement"
     ACCOUNT = "account"
+
+
+class ScanInputType(str, Enum):
+    """Input channels supported by the standalone threat scanner."""
+
+    URL = "url"
+    MESSAGE = "message"
+    COMBINED = "combined"
+
+
+class AnomalyStatus(str, Enum):
+    """Review lifecycle statuses for detected login anomalies."""
+
+    OPEN = "open"
+    REVIEWED = "reviewed"
+    DISMISSED = "dismissed"

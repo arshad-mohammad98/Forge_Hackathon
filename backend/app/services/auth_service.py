@@ -1,5 +1,6 @@
 """Registration and email verification business logic."""
 
+import logging
 import secrets
 from datetime import datetime, timedelta
 
@@ -46,6 +47,7 @@ from app.schemas.auth import (
     UserSummary,
     VerifyEmailResponse,
 )
+from app.services import login_anomaly_service
 from app.services.common import (
     ensure_utc as _ensure_utc,
     revoke_all_user_refresh_tokens as _revoke_all_user_refresh_tokens,
@@ -53,6 +55,8 @@ from app.services.common import (
     write_audit_log as _write_audit_log,
 )
 from app.services.email_service import EmailService
+
+logger = logging.getLogger(__name__)
 
 VERIFICATION_TOKEN_TTL_HOURS = 24
 _DUPLICATE_ACCOUNT_DETAIL = (
@@ -501,15 +505,15 @@ def _record_failed_login(
     ip_address: str | None,
     user_agent: str | None,
 ) -> None:
-    db.add(
-        LoginHistory(
-            user_id=user.id if user else None,
-            email_attempted=email_attempted,
-            success=False,
-            ip_address=ip_address,
-            user_agent=user_agent[:512] if user_agent else None,
-        )
+    attempt = LoginHistory(
+        user_id=user.id if user else None,
+        email_attempted=email_attempted,
+        success=False,
+        ip_address=ip_address,
+        user_agent=user_agent[:512] if user_agent else None,
     )
+    db.add(attempt)
+    db.flush()
     _write_audit_log(
         db,
         institution_id=user.institution_id if user else None,
@@ -521,6 +525,13 @@ def _record_failed_login(
         ip_address=ip_address,
     )
     db.commit()
+    try:
+        login_anomaly_service.evaluate_recent_login_attempt(
+            db,
+            attempt_id=attempt.id,
+        )
+    except Exception as exc:
+        logger.warning("Failed login anomaly hook failed (%s).", type(exc).__name__)
 
 
 def login_user(
@@ -611,15 +622,15 @@ def login_user(
             expires_at=now + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         )
     )
-    db.add(
-        LoginHistory(
-            user_id=user.id,
-            email_attempted=user.email,
-            success=True,
-            ip_address=ip_address,
-            user_agent=user_agent[:512] if user_agent else None,
-        )
+    success_attempt = LoginHistory(
+        user_id=user.id,
+        email_attempted=user.email,
+        success=True,
+        ip_address=ip_address,
+        user_agent=user_agent[:512] if user_agent else None,
     )
+    db.add(success_attempt)
+    db.flush()
     _write_audit_log(
         db,
         institution_id=user.institution_id,
@@ -631,6 +642,13 @@ def login_user(
         ip_address=ip_address,
     )
     db.commit()
+    try:
+        login_anomaly_service.evaluate_recent_login_attempt(
+            db,
+            attempt_id=success_attempt.id,
+        )
+    except Exception as exc:
+        logger.warning("Login success anomaly hook failed (%s).", type(exc).__name__)
     db.refresh(user)
     clear_login_failures(user.email)
 

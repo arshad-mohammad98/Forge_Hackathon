@@ -1,0 +1,213 @@
+"""Service layer for standalone content/URL threat scans, history, and model metadata."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import HTTPException, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.ai.explainer import explain
+from app.ml.features import FEATURE_NAMES
+from app.models import ScanInputType, ScanResult, User
+from app.schemas.scan import (
+    ModelInfoResponse,
+    PaginatedScanHistoryResponse,
+    ScanHistoryItem,
+    ScanRequest,
+    ScanResultResponse,
+)
+from app.services.analysis_service import (
+    DEFAULT_MODELS_DIR,
+    AnalysisResult,
+    AnalysisSignal,
+    _load_joblib_bundle,
+    analyze_content,
+    analyze_url,
+)
+from app.services.common import write_audit_log
+
+MAX_PREVIEW_CHARS = 200
+
+
+def _build_storage_text(*, content: str | None, url: str | None) -> str:
+    if content and url:
+        return f"URL: {url}\n{content}"
+    if url:
+        return url
+    return content or ""
+
+
+def run_user_scan(
+    db: Session,
+    *,
+    user: User,
+    payload: ScanRequest,
+    ip_address: str | None,
+    models_dir: Path | None = None,
+) -> ScanResultResponse:
+    """Analyze URL/message input, store truncated preview + hash, audit, and explain."""
+    if payload.content is not None and payload.url is not None:
+        input_type = ScanInputType.COMBINED
+        analysis: AnalysisResult = analyze_content(
+            payload.content,
+            payload.url,
+            models_dir=models_dir,
+        )
+    elif payload.url is not None:
+        input_type = ScanInputType.URL
+        analysis = analyze_url(payload.url, models_dir=models_dir)
+    else:
+        input_type = ScanInputType.MESSAGE
+        # Route text-only scans through analyze_content so embedded URLs are also inspected.
+        analysis = analyze_content(payload.content or "", "", models_dir=models_dir)
+
+    raw_text = _build_storage_text(content=payload.content, url=payload.url)
+    preview = raw_text[:MAX_PREVIEW_CHARS]
+    digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
+    explanation = explain(analysis, raw_text)
+    serialized_signals = [sig.model_dump() for sig in analysis.signals]
+
+    record = ScanResult(
+        institution_id=user.institution_id,
+        user_id=user.id,
+        input_type=input_type,
+        input_preview=preview,
+        input_sha256=digest,
+        risk_score=analysis.risk_score,
+        classification=analysis.classification,
+        signals=serialized_signals,
+        explanation=explanation,
+        model_version=analysis.model_version,
+    )
+    db.add(record)
+    db.flush()
+
+    # Record audit entry with identifiers and scores only; never store user-submitted text.
+    write_audit_log(
+        db,
+        institution_id=user.institution_id,
+        actor_user_id=user.id,
+        action="scan.executed",
+        entity_type="scan_result",
+        entity_id=record.id,
+        metadata={
+            "input_type": input_type.value,
+            "classification": analysis.classification,
+            "risk_score": analysis.risk_score,
+            "model_version": analysis.model_version,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+    db.refresh(record)
+
+    return ScanResultResponse(
+        id=record.id,
+        input_type=input_type,
+        input_preview=record.input_preview,
+        input_sha256=record.input_sha256,
+        risk_score=analysis.risk_score,
+        classification=analysis.classification,
+        signals=analysis.signals,
+        recommendations=analysis.recommendations,
+        explanation=explanation,
+        model_version=analysis.model_version,
+        disclaimer=analysis.disclaimer,
+        truncated=analysis.truncated,
+        warnings=analysis.warnings,
+        created_at=record.created_at,
+    )
+
+
+def list_user_scan_history(
+    db: Session,
+    *,
+    user: User,
+    limit: int,
+    offset: int,
+) -> PaginatedScanHistoryResponse:
+    """List paginated scan results scoped strictly to the authenticated user."""
+    filters = [ScanResult.user_id == user.id]
+    if user.institution_id is not None:
+        filters.append(ScanResult.institution_id == user.institution_id)
+
+    total = db.scalar(select(func.count(ScanResult.id)).where(*filters)) or 0
+    rows = list(
+        db.scalars(
+            select(ScanResult)
+            .where(*filters)
+            .order_by(ScanResult.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        ).all()
+    )
+
+    items = [
+        ScanHistoryItem(
+            id=row.id,
+            input_type=row.input_type,
+            input_preview=row.input_preview,
+            input_sha256=row.input_sha256,
+            risk_score=row.risk_score,
+            classification=row.classification,
+            signals=[AnalysisSignal.model_validate(s) for s in (row.signals or [])],
+            explanation=row.explanation,
+            model_version=row.model_version,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+    return PaginatedScanHistoryResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+def get_model_info(models_dir: Path | None = None) -> ModelInfoResponse:
+    """Load ML metrics, feature set, removed features, and active model version."""
+    base_dir = models_dir or DEFAULT_MODELS_DIR
+    metrics_path = base_dir / "metrics.json"
+    if not metrics_path.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Model metadata is currently unavailable.",
+        )
+
+    metrics: dict[str, Any] = json.loads(metrics_path.read_text(encoding="utf-8"))
+    url_bundle = _load_joblib_bundle(str(base_dir / "url_model.joblib"))
+    msg_bundle = _load_joblib_bundle(str(base_dir / "message_model.joblib"))
+
+    versions: list[str] = []
+    if msg_bundle is not None:
+        versions.append(str(msg_bundle.get("model_version", "msg-tfidf-logreg-v1")))
+    if url_bundle is not None:
+        versions.append(str(url_bundle.get("model_version", "url-rf-set-e-v1")))
+    model_version = "+".join(versions) if versions else "rules-only"
+
+    urls_meta = metrics.get("urls", {}) if isinstance(metrics.get("urls"), dict) else {}
+    dataset_names = metrics.get("dataset_names", {})
+    if not isinstance(dataset_names, dict):
+        dataset_names = {}
+
+    return ModelInfoResponse(
+        model_version=model_version,
+        data_source=str(metrics.get("data_source", "unknown")),
+        dataset_names={str(k): str(v) for k, v in dataset_names.items()},
+        trained_at=str(metrics["trained_at"]) if metrics.get("trained_at") else None,
+        feature_set=str(urls_meta["feature_set"]) if urls_meta.get("feature_set") else None,
+        feature_names=[
+            str(f) for f in urls_meta.get("feature_names", list(FEATURE_NAMES))
+        ],
+        removed_features=[str(f) for f in urls_meta.get("removed_features", [])],
+        removal_reason=(
+            str(urls_meta["removal_reason"]) if urls_meta.get("removal_reason") else None
+        ),
+        metrics=metrics,
+    )

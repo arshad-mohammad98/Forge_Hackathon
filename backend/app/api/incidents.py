@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -50,6 +50,7 @@ def _raise_validation_error(exc: ValidationError) -> None:
 )
 async def submit_incident(
     request: Request,
+    background_tasks: BackgroundTasks,
     incident_type: Annotated[IncidentType, Form(alias="type")],
     description: Annotated[str, Form()],
     suspicious_url: Annotated[str | None, Form()] = None,
@@ -85,7 +86,7 @@ async def submit_incident(
         institution_id=institution_scope,
         files=files,
     )
-    return incident_service.create_incident(
+    created = incident_service.create_incident(
         db,
         actor=actor,
         institution_id=institution_scope,
@@ -93,6 +94,12 @@ async def submit_incident(
         saved_files=saved_files,
         ip_address=_client_ip(request),
     )
+    background_tasks.add_task(
+        incident_service.populate_incident_ai_summary,
+        incident_id=created.id,
+        db_bind=db.get_bind(),
+    )
+    return created
 
 
 @router.get("/mine", response_model=PaginatedReporterIncidentsResponse)

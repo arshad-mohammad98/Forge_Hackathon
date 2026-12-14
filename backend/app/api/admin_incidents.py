@@ -160,3 +160,21 @@ def add_note(
         payload=payload,
         ip_address=_client_ip(request),
     )
+
+
+@router.post("/{incident_id}/reanalyze", response_model=AdminIncidentDetail)
+def reanalyze_incident(
+    incident_id: str,
+    request: Request,
+    actor: User = Depends(require_roles(UserRole.ADMIN)),
+    institution_scope: str | None = Depends(get_institution_scope),
+    db: Session = Depends(get_db),
+) -> AdminIncidentDetail:
+    """Re-run threat analysis and summary generation for an incident."""
+    return incident_service.reanalyze_incident(
+        db,
+        incident_id=incident_id,
+        actor=actor,
+        institution_scope=institution_scope,
+        ip_address=_client_ip(request),
+    )
