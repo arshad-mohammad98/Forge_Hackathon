@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { cn } from "cn";
 
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,9 +22,19 @@ const NAV_ANCHORS = [
 export function LandingNavbar() {
   const { user, logout } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
   const prefersReduced = useSafeReducedMotion();
 
   const portalHref = user?.role === "super_admin" ? "/app/users" : "/app";
+
+  useEffect(() => {
+    const onScroll = () => {
+      setScrolled(window.scrollY > 8);
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -37,7 +48,12 @@ export function LandingNavbar() {
   }, [drawerOpen]);
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-border bg-surface shadow-sm">
+    <header
+      className={cn(
+        "sticky top-0 z-40 w-full border-b border-border bg-surface transition-shadow duration-150",
+        scrolled ? "shadow-sm" : "shadow-none",
+      )}
+    >
       <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-4 px-4 sm:px-6">
         <div className="flex items-center gap-8">
           <Link
@@ -55,7 +71,7 @@ export function LandingNavbar() {
               <a
                 key={item.href}
                 href={item.href}
-                className="link-underline rounded-sm text-sm text-muted-foreground transition-colors duration-150 hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                className="link-underline rounded-sm text-sm text-muted-foreground transition-colors duration-150 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               >
                 {item.label}
               </a>
@@ -108,7 +124,7 @@ export function LandingNavbar() {
           onClick={() => setDrawerOpen(true)}
           className="md:hidden"
         >
-          <Menu className="size-4" strokeWidth={1.5} aria-hidden="true" />
+          <Menu className="size-4" strokeWidth={1.75} aria-hidden="true" />
         </Button>
       </div>
 
@@ -147,7 +163,7 @@ export function LandingNavbar() {
                   aria-label="Close navigation menu"
                   onClick={() => setDrawerOpen(false)}
                 >
-                  <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
+                  <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
                 </Button>
               </div>
 
@@ -160,7 +176,7 @@ export function LandingNavbar() {
                     key={item.href}
                     href={item.href}
                     onClick={() => setDrawerOpen(false)}
-                    className="flex h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-primary-tint hover:text-primary-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors duration-150 hover:bg-sky-100 hover:text-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {item.label}
                   </a>

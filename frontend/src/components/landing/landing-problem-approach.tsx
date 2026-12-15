@@ -28,13 +28,13 @@ export function LandingProblemApproach() {
   return (
     <section
       aria-labelledby="problem-approach-heading"
-      className="bg-background py-14 lg:py-24"
+      className="bg-surface py-16 lg:py-24"
     >
       <div className="mx-auto grid max-w-[1200px] items-start gap-10 px-4 sm:px-6 lg:grid-cols-12">
         <MotionReveal className="flex flex-col gap-4 lg:col-span-5">
           <h2
             id="problem-approach-heading"
-            className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl sm:leading-tight"
+            className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl sm:leading-tight"
           >
             Most campuses find out about threats too late
           </h2>
@@ -59,7 +59,7 @@ export function LandingProblemApproach() {
                   <th className="w-1/2 px-5 py-3.5 font-medium text-muted-foreground">
                     Without a shared system
                   </th>
-                  <th className="w-1/2 border-l border-border bg-primary-tint/55 px-5 py-3.5 font-semibold text-primary-dark">
+                  <th className="w-1/2 border-l border-border bg-sky-100 px-5 py-3.5 font-semibold text-primary-hover">
                     With {BRAND_NAME}
                   </th>
                 </tr>
@@ -68,16 +68,16 @@ export function LandingProblemApproach() {
                 {COMPARISON_ROWS.map((row) => (
                   <tr
                     key={row.withBrand}
-                    className="transition-colors duration-150 hover:bg-background/60"
+                    className="transition-colors duration-150 hover:bg-background/70"
                   >
                     <td className="px-5 py-3.5 text-muted-foreground">
                       {row.without}
                     </td>
-                    <td className="border-l border-border bg-primary-tint/25 px-5 py-3.5 text-foreground">
+                    <td className="border-l border-border bg-sky-100/35 px-5 py-3.5 text-ink">
                       <span className="flex items-start gap-2.5">
                         <span
                           aria-hidden="true"
-                          className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-teal-tint text-teal-dark"
+                          className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-sky-100 text-primary-hover"
                         >
                           <Check className="size-3.5" strokeWidth={2} />
                         </span>

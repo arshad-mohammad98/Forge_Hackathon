@@ -10,7 +10,7 @@ export function LandingFooter() {
           <div className="md:col-span-6">
             <Link
               href="/"
-              className="font-serif text-lg font-semibold tracking-tight text-foreground"
+              className="font-serif text-lg font-semibold tracking-tight text-ink transition-colors duration-150 hover:text-primary"
             >
               {BRAND_NAME}
             </Link>
@@ -22,12 +22,12 @@ export function LandingFooter() {
 
           <div className="grid grid-cols-2 gap-8 sm:gap-12 md:col-span-6 md:justify-self-end">
             <div>
-              <h2 className="text-xs font-semibold text-foreground">Product</h2>
+              <h2 className="text-xs font-semibold text-ink">Product</h2>
               <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
                 <li>
                   <a
                     href="#how-it-works"
-                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
                   >
                     How it works
                   </a>
@@ -35,15 +35,23 @@ export function LandingFooter() {
                 <li>
                   <a
                     href="#features"
-                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
                   >
                     Features
                   </a>
                 </li>
                 <li>
                   <a
+                    href="#who-its-for"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
+                  >
+                    Who it&apos;s for
+                  </a>
+                </li>
+                <li>
+                  <a
                     href="#faq"
-                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
                   >
                     FAQ
                   </a>
@@ -52,12 +60,12 @@ export function LandingFooter() {
             </div>
 
             <div>
-              <h2 className="text-xs font-semibold text-foreground">Account</h2>
+              <h2 className="text-xs font-semibold text-ink">Account</h2>
               <ul className="mt-3 space-y-2.5 text-sm text-muted-foreground">
                 <li>
                   <Link
                     href="/login"
-                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
                   >
                     Sign in
                   </Link>
@@ -65,7 +73,7 @@ export function LandingFooter() {
                 <li>
                   <Link
                     href="/register"
-                    className="link-underline transition-colors duration-150 hover:text-primary-dark"
+                    className="link-underline transition-colors duration-150 hover:text-primary-hover"
                   >
                     Create account
                   </Link>

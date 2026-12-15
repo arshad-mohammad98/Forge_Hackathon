@@ -40,7 +40,7 @@ const FAQ_ITEMS = [
   {
     question: "Is this a finished product?",
     answer:
-      "This is a working hackathon prototype built in phases using synthetic demonstration data. Authentication, incident intake, triage workflows, dashboards, and audit logging are live, while advanced analysis modules are scheduled for upcoming phases.",
+      "This is a working hackathon prototype built in phases using synthetic demonstration data. Authentication, incident intake, triage workflows, automated threat checks, login signals, dashboards, and audit logging are live, while additional modules arrive in later phases.",
   },
 ] as const;
 
@@ -56,13 +56,13 @@ export function LandingFaq() {
     <section
       id="faq"
       aria-labelledby="faq-heading"
-      className="scroll-mt-16 bg-background py-14 lg:py-24"
+      className="scroll-mt-16 bg-surface py-16 lg:py-24"
     >
-      <div className="mx-auto max-w-[1200px] px-4 sm:px-6">
-        <MotionReveal className="mb-10 max-w-2xl">
+      <div className="mx-auto grid max-w-[1200px] items-start gap-10 px-4 sm:px-6 lg:grid-cols-12">
+        <MotionReveal className="lg:col-span-4">
           <h2
             id="faq-heading"
-            className="font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl"
+            className="font-serif text-2xl font-semibold tracking-tight text-ink sm:text-3xl"
           >
             Frequently asked questions
           </h2>
@@ -72,7 +72,7 @@ export function LandingFaq() {
           </p>
         </MotionReveal>
 
-        <div className="max-w-3xl divide-y divide-border rounded-lg border border-border bg-surface shadow-sm">
+        <div className="divide-y divide-border rounded-lg border border-border bg-surface shadow-sm lg:col-span-8">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = Boolean(openIndices[idx]);
             const panelId = `faq-panel-${idx}`;
@@ -86,7 +86,7 @@ export function LandingFaq() {
                     aria-expanded={isOpen}
                     aria-controls={panelId}
                     onClick={() => toggleIndex(idx)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-sm py-4 text-left text-base font-medium text-foreground transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                    className="flex w-full cursor-pointer items-center justify-between gap-4 rounded-sm py-4 text-left text-base font-medium text-ink transition-colors duration-150 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
                     <span>{item.question}</span>
                     <ChevronDown

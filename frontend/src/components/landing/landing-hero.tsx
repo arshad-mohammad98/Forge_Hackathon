@@ -2,12 +2,15 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BellRing } from "lucide-react";
+import { BellRing, ShieldAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "cn";
 
 import { BackendHealthPill } from "@/components/backend-health-pill";
-import { useSafeReducedMotion } from "@/components/motion/primitives";
+import {
+  MotionProgressBar,
+  useSafeReducedMotion,
+} from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { BASE_TRANSITION, MOTION_EASE } from "@/lib/motion";
@@ -45,9 +48,9 @@ export function LandingHero() {
   return (
     <section
       aria-labelledby="landing-hero-heading"
-      className="bg-wash-hero py-14 lg:py-24"
+      className="bg-wash-hero relative overflow-x-clip pt-16 lg:pt-24"
     >
-      <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-4 sm:px-6 lg:grid-cols-12">
+      <div className="mx-auto grid max-w-[1200px] items-center gap-12 px-4 pb-16 sm:px-6 lg:grid-cols-12 lg:pb-24">
         <div className="flex flex-col items-start gap-5 lg:col-span-6">
           <motion.div
             data-cg-motion="true"
@@ -59,7 +62,9 @@ export function LandingHero() {
                 : { ...BASE_TRANSITION, delay: 0 }
             }
           >
-            <Badge variant="default">Built for colleges and universities</Badge>
+            <span className="inline-flex items-center rounded-full border border-sky-200 bg-sky-100 px-3 py-1 text-xs font-medium text-primary-hover">
+              Built for colleges and universities
+            </span>
           </motion.div>
 
           <motion.h1
@@ -72,9 +77,36 @@ export function LandingHero() {
                 ? { duration: 0 }
                 : { ...BASE_TRANSITION, delay: 0.08 }
             }
-            className="font-serif text-4xl font-semibold tracking-tight text-foreground sm:text-[46px] sm:leading-[1.12]"
+            className="font-serif text-4xl font-semibold tracking-tight text-ink sm:text-[48px] sm:leading-[1.12]"
           >
-            Report suspicious activity. Get it handled.
+            Report suspicious activity. Get it{" "}
+            <span className="relative inline-block whitespace-nowrap">
+              handled
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 180 14"
+                fill="none"
+                className="pointer-events-none absolute -bottom-1.5 left-0 h-3 w-full"
+                preserveAspectRatio="none"
+              >
+                <motion.path
+                  d="M3 10.5C42 4.5 112 3.2 177 8.5"
+                  stroke="var(--primary)"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                  initial={
+                    prefersReduced ? { pathLength: 1 } : { pathLength: 0 }
+                  }
+                  animate={{ pathLength: 1 }}
+                  transition={
+                    prefersReduced
+                      ? { duration: 0 }
+                      : { duration: 0.55, delay: 0.35, ease: MOTION_EASE }
+                  }
+                />
+              </svg>
+            </span>
+            .
           </motion.h1>
 
           <motion.p
@@ -138,9 +170,9 @@ export function LandingHero() {
           </motion.div>
         </div>
 
-        {/* Layered Product Preview with entrance + single subtle 6s drift */}
+        {/* Layered Product Preview over flat sky-200 offset backdrop */}
         <div
-          aria-label="Sample incident report and notification preview"
+          aria-label="Sample incident report, risk estimate, and notification preview"
           className="lg:col-span-6"
         >
           <motion.div
@@ -152,16 +184,42 @@ export function LandingHero() {
                 ? { duration: 0 }
                 : { duration: 0.45, ease: MOTION_EASE, delay: 0.15 }
             }
-            className="relative"
+            className="relative px-1 pt-4 pb-6 sm:px-4"
           >
-            <div className={cn(!prefersReduced && "hero-drift")}>
+            {/* Flat sky-200 panel offset behind layered preview cards */}
+            <div
+              aria-hidden="true"
+              className="absolute top-0 right-0 bottom-2 left-6 rounded-xl bg-sky-200 sm:left-8"
+            />
+
+            <div className={cn("relative z-10", !prefersReduced && "hero-drift")}>
+              {/* Tiny Risk Estimate Card overlapping top edge */}
+              <div className="mb-3 ml-auto flex w-full max-w-[260px] flex-col gap-2 rounded-lg border border-border bg-surface p-3.5 shadow-lg sm:-mt-3 sm:-mr-2 sm:mb-[-18px] sm:relative sm:z-20">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <ShieldAlert
+                      className="size-4 text-primary"
+                      strokeWidth={1.75}
+                      aria-hidden="true"
+                    />
+                    <span>Risk 82 / 100</span>
+                  </div>
+                  <Badge variant="destructive">Likely phishing</Badge>
+                </div>
+                <MotionProgressBar percent={82} barClassName="bg-danger" />
+                <span className="text-[11px] text-muted-foreground">
+                  Sample data
+                </span>
+              </div>
+
+              {/* Large Incident Card */}
               <div className="rounded-lg border border-border border-t-[3px] border-t-primary bg-surface p-5 shadow-lg sm:p-6">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm font-medium text-primary-dark">
+                    <span className="font-mono text-sm font-medium text-primary-hover">
                       INC-2026-0042
                     </span>
-                    <Badge variant="coral">Phishing</Badge>
+                    <Badge variant="amber">Phishing</Badge>
                     <Badge variant="teal">Active triage</Badge>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
@@ -174,7 +232,7 @@ export function LandingHero() {
                   <p className="mb-2.5 text-xs font-medium text-muted-foreground">
                     Status progression
                   </p>
-                  <ol className="flex flex-wrap items-center gap-y-2 sm:flex-nowrap">
+                  <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 xl:flex-nowrap xl:gap-x-0">
                     {SAMPLE_STEPS.map((label, idx) => {
                       const isDone = idx < activeStep;
                       const isCurrent = idx === activeStep;
@@ -185,7 +243,7 @@ export function LandingHero() {
                           className={cn(
                             "flex items-center",
                             idx < SAMPLE_STEPS.length - 1
-                              ? "mr-3 sm:mr-0 sm:flex-1"
+                              ? "xl:flex-1"
                               : "",
                           )}
                         >
@@ -205,9 +263,9 @@ export function LandingHero() {
                               className={cn(
                                 "whitespace-nowrap text-[11px] transition-colors duration-300 motion-reduce:transition-none",
                                 isCurrent
-                                  ? "font-semibold text-primary-dark"
+                                  ? "font-semibold text-primary-hover"
                                   : isDone
-                                    ? "font-medium text-foreground"
+                                    ? "font-medium text-ink"
                                     : "text-muted-foreground",
                               )}
                             >
@@ -217,7 +275,7 @@ export function LandingHero() {
                           {idx < SAMPLE_STEPS.length - 1 && (
                             <div
                               aria-hidden="true"
-                              className="relative mx-2 hidden h-px flex-1 overflow-hidden bg-border sm:block"
+                              className="relative mx-2 hidden h-px flex-1 overflow-hidden bg-border xl:block"
                             >
                               <div
                                 className="h-full bg-primary transition-all duration-300 motion-reduce:transition-none"
@@ -231,9 +289,9 @@ export function LandingHero() {
                   </ol>
                 </div>
 
-                <p className="rounded-md border border-border bg-background p-3.5 text-sm leading-relaxed text-foreground">
+                <p className="rounded-md border border-border bg-background p-3.5 text-sm leading-relaxed text-ink">
                   Message asks students to confirm financial aid details on{" "}
-                  <span className="font-mono text-xs text-primary-dark">
+                  <span className="font-mono text-xs text-primary-hover">
                     aid-portal.example.test
                   </span>{" "}
                   before end of day.
@@ -245,7 +303,7 @@ export function LandingHero() {
                 </div>
               </div>
 
-              {/* Overlapping Notification Card pops in cleanly right after stepper */}
+              {/* Smaller Overlapping Notification Card */}
               <motion.div
                 data-cg-motion="true"
                 initial={{ opacity: 0, y: 12, scale: 0.96 }}
@@ -259,25 +317,25 @@ export function LandingHero() {
                     ? { duration: 0 }
                     : { duration: 0.25, ease: MOTION_EASE }
                 }
-                className="relative z-10 mt-3 rounded-lg border border-border border-t-[3px] border-t-teal bg-surface p-4 shadow-lg sm:-mt-5 sm:ml-auto sm:w-[350px]"
+                className="relative z-20 mt-3 rounded-lg border border-border border-t-[3px] border-t-teal bg-surface p-4 shadow-lg sm:-mt-5 sm:-ml-3 sm:w-[340px]"
               >
                 <div className="flex items-start gap-3">
                   <span
-                    className="flex size-9 shrink-0 items-center justify-center rounded-md bg-teal-tint text-teal-dark"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-md bg-teal-tint text-teal-dark"
                     aria-hidden="true"
                   >
                     <BellRing className="size-4" strokeWidth={1.75} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-foreground">
+                      <span className="text-xs font-semibold text-ink">
                         Notification
                       </span>
                       <span className="text-[11px] text-muted-foreground">
                         Sample data · 14m ago
                       </span>
                     </div>
-                    <p className="mt-1 text-sm text-foreground">
+                    <p className="mt-1 text-sm text-ink">
                       Your report INC-2026-0042 is now under review.
                     </p>
                   </div>
@@ -286,6 +344,20 @@ export function LandingHero() {
             </div>
           </motion.div>
         </div>
+      </div>
+
+      {/* Curved SVG Divider into solid primary-blue Facts band */}
+      <div aria-hidden="true" className="-mb-px w-full leading-none">
+        <svg
+          viewBox="0 0 1440 56"
+          preserveAspectRatio="none"
+          className="block h-10 w-full sm:h-14"
+        >
+          <path
+            d="M0,18 C360,56 1080,2 1440,34 L1440,56 L0,56 Z"
+            className="fill-primary"
+          />
+        </svg>
       </div>
     </section>
   );

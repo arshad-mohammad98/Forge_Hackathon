@@ -5,48 +5,52 @@
 :root {
   color-scheme: light;
 
-  /* Core Neutral Palette */
-  --background: #F7F6F3;
+  /* Blue Identity & Surface Neutrals */
+  --background: #F3F8FE;
   --surface: #FFFFFF;
-  --foreground: #1F2328;
+  --sky-100: #E6F0FC;
+  --sky-200: #CFE2F8;
+  --sky-300: #A9CBF2;
+  --ink: #14233B;
+  --foreground: #14233B;
   --card: #FFFFFF;
-  --card-foreground: #1F2328;
+  --card-foreground: #14233B;
   --popover: #FFFFFF;
-  --popover-foreground: #1F2328;
-  --border: #E4E2DC;
-  --input: #E4E2DC;
-  --ring: #2457C5;
+  --popover-foreground: #14233B;
+  --border: #D9E4F2;
+  --input: #D9E4F2;
+  --ring: #2B6CD4;
 
   /* Primary Blue */
-  --primary: #2457C5;
-  --primary-dark: #1B449C;
-  --primary-hover: #1B449C;
-  --primary-tint: #E8EFFC;
+  --primary: #2B6CD4;
+  --primary-hover: #2259B0;
+  --primary-dark: #2259B0;
+  --primary-tint: #E6F0FC;
   --primary-foreground: #FFFFFF;
-  --accent-subtle: #E8EFFC;
+  --accent-subtle: #E6F0FC;
   --secondary: #FFFFFF;
-  --secondary-foreground: #1F2328;
-  --muted: #EFEDE8;
-  --muted-foreground: #5F6368;
-  --accent: #E8EFFC;
-  --accent-foreground: #1B449C;
+  --secondary-foreground: #14233B;
+  --muted: #E6F0FC;
+  --muted-foreground: #52627A;
+  --accent: #E6F0FC;
+  --accent-foreground: #2259B0;
 
-  /* Coordinated Supporting Colors (solid, AA-dark text on tint, soft tint) */
-  --teal: #0E8F83;
-  --teal-dark: #0A685F;
-  --teal-tint: #E2F4F1;
+  /* Secondary Teal & Rare Warm Amber (plus secondary app-portal fallback accents) */
+  --teal: #1A9E9E;
+  --teal-dark: #0F6E6E;
+  --teal-tint: #DFF3F3;
 
-  --amber: #D98A0B;
+  --amber: #F2A93B;
   --amber-dark: #8A5300;
   --amber-tint: #FDF1DC;
 
-  --coral: #E0573F;
-  --coral-dark: #B03722;
-  --coral-tint: #FCE9E4;
+  --coral: #D95338;
+  --coral-dark: #A93520;
+  --coral-tint: #FCECE8;
 
-  --violet: #6B4FD8;
-  --violet-dark: #543BB5;
-  --violet-tint: #EEEAFB;
+  --violet: #5B5BD6;
+  --violet-dark: #43419E;
+  --violet-tint: #EEEEFC;
 
   /* Semantic Status & Pill Tokens */
   --danger: #B42318;
@@ -57,48 +61,41 @@
 
   --warning: #9A6700;
   --warning-subtle: #FBF1DC;
-  --warning-foreground: #1F2328;
+  --warning-foreground: #14233B;
 
   --success: #2F6B3C;
   --success-subtle: #E7F1E8;
   --success-foreground: #FFFFFF;
 
-  --neutral: #4A4A45;
-  --neutral-subtle: #EFEDE8;
+  --neutral: #42536A;
+  --neutral-subtle: #E8EFF8;
 
-  /* Charts (Palette Order: Blue, Teal, Amber, Coral, Violet) */
-  --chart-1: #2457C5;
-  --chart-2: #0E8F83;
-  --chart-3: #D98A0B;
-  --chart-4: #E0573F;
-  --chart-5: #6B4FD8;
+  /* Charts */
+  --chart-1: #2B6CD4;
+  --chart-2: #1A9E9E;
+  --chart-3: #F2A93B;
+  --chart-4: #5C8CE0;
+  --chart-5: #0F6E6E;
 
   /* Sidebar */
   --sidebar: #FFFFFF;
-  --sidebar-foreground: #1F2328;
-  --sidebar-primary: #2457C5;
+  --sidebar-foreground: #14233B;
+  --sidebar-primary: #2B6CD4;
   --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #E8EFFC;
-  --sidebar-accent-foreground: #1B449C;
-  --sidebar-border: #E4E2DC;
-  --sidebar-ring: #2457C5;
+  --sidebar-accent: #E6F0FC;
+  --sidebar-accent-foreground: #2259B0;
+  --sidebar-border: #D9E4F2;
+  --sidebar-ring: #2B6CD4;
 
   /* Neutral-Blue Tinted Soft Shadows */
-  --shadow-sm: 0 1px 2px rgb(31 35 40 / 0.05), 0 1px 3px rgb(36 87 197 / 0.05);
-  --shadow-md: 0 6px 16px rgb(31 35 40 / 0.07), 0 2px 6px rgb(36 87 197 / 0.08);
-  --shadow-lg: 0 14px 32px rgb(31 35 40 / 0.10), 0 4px 12px rgb(36 87 197 / 0.09);
+  --shadow-sm: 0 1px 2px rgb(20 35 59 / 0.05), 0 1px 3px rgb(43 108 212 / 0.06);
+  --shadow-md: 0 6px 16px rgb(20 35 59 / 0.08), 0 2px 6px rgb(43 108 212 / 0.09);
+  --shadow-lg: 0 16px 36px rgb(20 35 59 / 0.12), 0 6px 14px rgb(43 108 212 / 0.10);
   --shadow-popover: var(--shadow-lg);
 
-  /* Soft Low-Contrast Pastel Light Washes (40-60% tint opacity) */
-  --wash-hero: radial-gradient(75% 70% at 82% 18%, rgb(232 239 252 / 0.60) 0%, transparent 68%),
-    radial-gradient(55% 60% at 15% 85%, rgb(226 244 241 / 0.50) 0%, transparent 72%),
-    var(--background);
-  --wash-cta: radial-gradient(70% 80% at 18% 20%, rgb(232 239 252 / 0.58) 0%, transparent 65%),
-    radial-gradient(60% 75% at 88% 82%, rgb(238 234 251 / 0.45) 0%, transparent 68%),
-    var(--surface);
-  --wash-auth: radial-gradient(65% 65% at 20% 18%, rgb(232 239 252 / 0.55) 0%, transparent 70%),
-    radial-gradient(60% 60% at 84% 78%, rgb(226 244 241 / 0.48) 0%, transparent 72%),
-    var(--background);
+  /* Pale Sky Low-Contrast Linear Washes (Hero & Auth Pages Only) */
+  --wash-hero: linear-gradient(180deg, var(--sky-100) 0%, var(--background) 100%);
+  --wash-auth: linear-gradient(180deg, var(--sky-100) 0%, var(--background) 100%);
 
   /* Shape & Radii */
   --radius: 0.375rem;
@@ -108,6 +105,10 @@
 @theme inline {
   --color-background: var(--background);
   --color-surface: var(--surface);
+  --color-sky-100: var(--sky-100);
+  --color-sky-200: var(--sky-200);
+  --color-sky-300: var(--sky-300);
+  --color-ink: var(--ink);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -224,10 +225,6 @@
 
 .bg-wash-hero {
   background: var(--wash-hero);
-}
-
-.bg-wash-cta {
-  background: var(--wash-cta);
 }
 
 .bg-wash-auth {

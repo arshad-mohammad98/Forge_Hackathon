@@ -34,7 +34,7 @@ const ROLE_OPTIONS: readonly RoleCardConfig[] = [
     role: "admin",
     title: "Administrator",
     description: "Manage institution triage queues with an invitation code.",
-    tone: "violet",
+    tone: "amber",
     icon: ShieldCheck,
   },
 ];

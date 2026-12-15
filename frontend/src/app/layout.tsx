@@ -23,6 +23,12 @@ export const metadata: Metadata = {
   title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
   description:
     "Multi-institution cybersecurity reporting, investigation, and audit platform for colleges and universities.",
+  openGraph: {
+    title: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
+    description:
+      "Multi-institution cybersecurity reporting, investigation, and audit platform for colleges and universities.",
+    type: "website",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
