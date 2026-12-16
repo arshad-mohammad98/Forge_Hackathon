@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app.api.deps import require_institution_record
-from app.core.config import PLACEHOLDER_SECRET_KEY, Settings, validate_runtime_security
+from app.core.config import (
+    PLACEHOLDER_SECRET_KEY,
+    Settings,
+    settings as live_settings,
+    validate_runtime_security,
+)
 from app.core.database import Base, get_db
 from app.core.rate_limit import login_attempt_limiter, rate_limiter
 from app.core.security import (
@@ -42,8 +47,11 @@ class DummyRecord:
 
 
 @pytest.fixture()
-def auth_env() -> Generator[tuple[TestClient, Session, dict[str, User]], None, None]:
+def auth_env(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Generator[tuple[TestClient, Session, dict[str, User]], None, None]:
     """Create an in-memory SQLite DB seeded with active and restricted users."""
+    monkeypatch.setattr(live_settings, "COOKIE_SECURE", False)
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},

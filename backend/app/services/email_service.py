@@ -222,7 +222,14 @@ class NoopEmailService:
 def get_email_service() -> EmailService:
     """Return configured EmailService instance based on EMAIL_BACKEND."""
     backend = settings.EMAIL_BACKEND.strip().lower()
+    is_prod = settings.ENV.strip().lower() == "production"
     if backend == "console":
+        if is_prod:
+            # Fail safely in production so verification tokens never print to stdout/logs.
+            logger.warning(
+                "Refusing ConsoleEmailService in production; falling back to NoopEmailService."
+            )
+            return NoopEmailService()
         return ConsoleEmailService(
             frontend_base_url=settings.FRONTEND_BASE_URL,
             app_env=settings.APP_ENV,

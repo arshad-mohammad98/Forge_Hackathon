@@ -47,6 +47,15 @@ export function formatApiError(
   }
 
   if (error instanceof Error && error.message) {
+    const lower = error.message.toLowerCase();
+    if (
+      lower.includes("failed to fetch") ||
+      lower.includes("networkerror") ||
+      lower.includes("load failed") ||
+      lower.includes("network request failed")
+    ) {
+      return fallback;
+    }
     return error.message;
   }
   return fallback;

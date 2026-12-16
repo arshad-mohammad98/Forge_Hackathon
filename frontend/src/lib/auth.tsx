@@ -61,6 +61,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const accessTokenRef = useRef<string | null>(null);
   const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
   const bootstrapInFlightRef = useRef<Promise<void> | null>(null);
+  const sessionEpochRef = useRef(0);
+  const authRedirectingRef = useRef(false);
 
   const clearAuthState = useCallback(() => {
     accessTokenRef.current = null;
@@ -73,6 +75,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return refreshInFlightRef.current;
     }
 
+    const requestEpoch = sessionEpochRef.current;
     const promise = (async () => {
       try {
         const res = await apiFetch<LoginResponse>("/api/auth/refresh", {
@@ -80,12 +83,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           skipAuth: true,
           skipAuthRedirect: true,
         });
+        if (sessionEpochRef.current !== requestEpoch) {
+          return accessTokenRef.current;
+        }
         accessTokenRef.current = res.access_token;
         setAccessToken(res.access_token);
         setUser(res.user);
+        authRedirectingRef.current = false;
         return res.access_token;
       } catch {
-        clearAuthState();
+        if (sessionEpochRef.current === requestEpoch) {
+          clearAuthState();
+        }
         return null;
       } finally {
         refreshInFlightRef.current = null;
@@ -97,8 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [clearAuthState]);
 
   const handleAuthFailure = useCallback(() => {
+    sessionEpochRef.current += 1;
     clearAuthState();
-    router.replace("/login");
+    if (!authRedirectingRef.current) {
+      authRedirectingRef.current = true;
+      router.replace("/login");
+    }
   }, [clearAuthState, router]);
 
   useEffect(() => {
@@ -109,16 +122,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (!bootstrapInFlightRef.current) {
+      const startEpoch = sessionEpochRef.current;
       bootstrapInFlightRef.current = (async () => {
         const token = await refreshAccessToken();
-        if (token) {
+        if (token && sessionEpochRef.current === startEpoch) {
           try {
             const me = await apiFetch<AuthUser>("/api/auth/me", {
               skipAuthRedirect: true,
             });
-            setUser(me);
+            if (sessionEpochRef.current === startEpoch) {
+              setUser(me);
+            }
           } catch {
-            clearAuthState();
+            if (sessionEpochRef.current === startEpoch) {
+              clearAuthState();
+            }
           }
         }
       })();
@@ -144,6 +162,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         skipAuth: true,
         skipAuthRedirect: true,
       });
+      sessionEpochRef.current += 1;
+      authRedirectingRef.current = false;
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
       setUser(res.user);
@@ -153,6 +173,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async (): Promise<void> => {
+    sessionEpochRef.current += 1;
     try {
       await apiFetch<{ message: string }>("/api/auth/logout", {
         method: "POST",
@@ -162,6 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Clear local session even if the refresh cookie was already revoked or expired.
     } finally {
       clearAuthState();
+      authRedirectingRef.current = false;
       router.replace("/login");
     }
   }, [clearAuthState, router]);

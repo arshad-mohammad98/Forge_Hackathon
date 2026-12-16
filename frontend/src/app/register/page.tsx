@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { ApiError, apiFetch } from "@/lib/api";
+import { formatApiError } from "@/lib/api/error-messages";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import {
@@ -152,12 +153,16 @@ export default function RegisterPage() {
 
   const [departments, setDepartments] = useState<DepartmentOption[]>([]);
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
+  const [departmentsError, setDepartmentsError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] =
     useState<RegisterApiResponse | null>(null);
   const [submittedEmail, setSubmittedEmail] = useState<string>("");
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendNotice, setResendNotice] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
 
   const fetchInstitutions = () =>
     apiFetch<InstitutionOption[]>("/api/institutions", {
@@ -173,12 +178,39 @@ export default function RegisterPage() {
       setInstitutions(data);
     } catch (err) {
       setInstitutionsError(
-        err instanceof ApiError
-          ? err.detail
-          : "Failed to load institutions directory from backend.",
+        formatApiError(
+          err,
+          "Unable to load active institutions right now. Please try again.",
+        ),
       );
     } finally {
       setInstitutionsLoading(false);
+    }
+  };
+
+  const handleRetryDepartments = async () => {
+    if (!form.institutionId) return;
+    setDepartmentsLoading(true);
+    setDepartmentsError(null);
+    try {
+      const data = await apiFetch<DepartmentOption[]>(
+        `/api/institutions/${form.institutionId}/departments`,
+        {
+          skipAuth: true,
+          skipAuthRedirect: true,
+        },
+      );
+      setDepartments(data);
+    } catch (err) {
+      setDepartments([]);
+      setDepartmentsError(
+        formatApiError(
+          err,
+          "Unable to load departments for this institution. Please retry.",
+        ),
+      );
+    } finally {
+      setDepartmentsLoading(false);
     }
   };
 
@@ -194,9 +226,10 @@ export default function RegisterPage() {
       .catch((err) => {
         if (!cancelled) {
           setInstitutionsError(
-            err instanceof ApiError
-              ? err.detail
-              : "Failed to load institutions directory from backend.",
+            formatApiError(
+              err,
+              "Unable to load active institutions right now. Please try again.",
+            ),
           );
         }
       })
@@ -226,11 +259,18 @@ export default function RegisterPage() {
       .then((data) => {
         if (!cancelled) {
           setDepartments(data);
+          setDepartmentsError(null);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!cancelled) {
           setDepartments([]);
+          setDepartmentsError(
+            formatApiError(
+              err,
+              "Unable to load departments for this institution. Please retry.",
+            ),
+          );
         }
       })
       .finally(() => {
@@ -293,17 +333,23 @@ export default function RegisterPage() {
       return next;
     });
     if (key === "institutionId") {
+      setDepartments([]);
+      setDepartmentsError(null);
       setDepartmentsLoading(Boolean(value));
+      setErrors((prev) => ({ ...prev, departmentId: undefined }));
     }
     setErrors((prev) => ({ ...prev, [key]: undefined }));
     setServerError(null);
   };
 
   const handleRoleChange = (role: RegistrationRole) => {
+    if (submitting) return;
     setSelectedRole(role);
     setErrors({});
     setServerError(null);
     setSubmittedResult(null);
+    setResendNotice(null);
+    setResendError(null);
   };
 
   const validateForm = (role: RegistrationRole): FormErrors => {
@@ -396,7 +442,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!selectedRole) return;
+    if (!selectedRole || submitting) return;
 
     const nextErrors = validateForm(selectedRole);
     setErrors(nextErrors);
@@ -474,9 +520,10 @@ export default function RegisterPage() {
         setServerError(err.detail);
       } else {
         setServerError(
-          err instanceof Error
-            ? err.message
-            : "Registration failed due to a network error.",
+          formatApiError(
+            err,
+            "Unable to complete registration right now. Check your connection and try again.",
+          ),
         );
       }
     } finally {
@@ -484,10 +531,45 @@ export default function RegisterPage() {
     }
   };
 
+  const handleResendAfterRegister = async () => {
+    if (!submittedEmail || resendingVerification) return;
+    setResendingVerification(true);
+    setResendNotice(null);
+    setResendError(null);
+    try {
+      const res = await apiFetch<{ message: string }>(
+        "/api/auth/resend-verification",
+        {
+          method: "POST",
+          body: JSON.stringify({ email: submittedEmail }),
+          skipAuth: true,
+          skipAuthRedirect: true,
+        },
+      );
+      setResendNotice(
+        res.message ||
+          "If an unverified account exists, a fresh verification email has been sent.",
+      );
+    } catch (err) {
+      setResendError(
+        formatApiError(
+          err,
+          "Unable to resend verification email right now. Try again shortly.",
+        ),
+      );
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
   const resetRegistration = () => {
     setSubmittedResult(null);
     setSubmittedEmail("");
+    setResendNotice(null);
+    setResendError(null);
     setForm(INITIAL_FORM_STATE);
+    setDepartments([]);
+    setDepartmentsError(null);
     setErrors({});
     setServerError(null);
     setProfilePictureError(null);
@@ -609,11 +691,18 @@ export default function RegisterPage() {
                       platform review.
                     </p>
                   )}
-                  <p className="mt-2 text-primary">
-                    Local development tip: with <code>EMAIL_BACKEND=console</code>,
-                    copy the verification link printed in the backend terminal.
+                  <p className="mt-2">
+                    Did not receive the email? Check your spam folder or request
+                    another verification email below.
                   </p>
                 </div>
+
+                {resendNotice && (
+                  <p className="text-xs text-success">{resendNotice}</p>
+                )}
+                {resendError && (
+                  <p className="text-xs text-danger">{resendError}</p>
+                )}
 
                 <div className="flex flex-wrap items-center gap-3">
                   <Link
@@ -625,6 +714,16 @@ export default function RegisterPage() {
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={resendingVerification}
+                    onClick={() => void handleResendAfterRegister()}
+                  >
+                    {resendingVerification
+                      ? "Sending link..."
+                      : "Resend verification email"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
                     onClick={resetRegistration}
                   >
                     Register another account
@@ -729,9 +828,13 @@ export default function RegisterPage() {
                     hint={
                       institutionsLoading
                         ? "Loading active institutions..."
-                        : selectedInstitution
-                          ? `Institution code: ${selectedInstitution.code}`
-                          : "Select an active institution from the directory."
+                        : institutionsError
+                          ? "Retry loading the institution list above."
+                          : institutions.length === 0
+                            ? "No active institutions are available yet."
+                            : selectedInstitution
+                              ? `Code: ${selectedInstitution.code} · Email domain must match this institution.`
+                              : "Select an active institution from the directory."
                     }
                   >
                     <ControlledSelect
@@ -739,7 +842,9 @@ export default function RegisterPage() {
                       placeholder={
                         institutionsLoading
                           ? "Loading institutions..."
-                          : "Select institution"
+                          : institutions.length === 0
+                            ? "No institutions available"
+                            : "Select institution"
                       }
                       value={form.institutionId}
                       options={institutionOptions}
@@ -786,13 +891,15 @@ export default function RegisterPage() {
                     id="reg-department"
                     label="Department"
                     optional={selectedRole === "admin"}
-                    error={errors.departmentId}
+                    error={errors.departmentId || departmentsError || undefined}
                     hint={
                       !form.institutionId
                         ? "Select an institution first."
                         : departmentsLoading
                           ? "Loading departments..."
-                          : undefined
+                          : departments.length === 0
+                            ? "No departments found for this institution yet."
+                            : undefined
                     }
                   >
                     <ControlledSelect
@@ -802,13 +909,26 @@ export default function RegisterPage() {
                           ? "Select institution first"
                           : departmentsLoading
                             ? "Loading departments..."
-                            : "Select department"
+                            : departments.length === 0
+                              ? "No departments available"
+                              : "Select department"
                       }
                       value={form.departmentId}
                       options={departmentOptions}
-                      invalid={Boolean(errors.departmentId)}
+                      invalid={Boolean(errors.departmentId || departmentsError)}
                       onChange={(val) => updateField("departmentId", val)}
                     />
+                    {departmentsError && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => void handleRetryDepartments()}
+                        className="mt-1 w-fit"
+                      >
+                        Retry loading departments
+                      </Button>
+                    )}
                   </FieldWrapper>
 
                   {selectedRole === "student" && (
@@ -978,6 +1098,7 @@ export default function RegisterPage() {
                     id="reg-password"
                     label="Password"
                     error={errors.password}
+                    hint="At least 10 characters with at least one letter and one number."
                   >
                     <Input
                       id="reg-password"
@@ -1027,7 +1148,8 @@ export default function RegisterPage() {
                       <span className="font-medium text-foreground">
                         {BRAND_NAME} Terms of Use and Privacy Policy
                       </span>{" "}
-                      for institutional security monitoring and reporting.
+                      for institutional security monitoring and reporting
+                      {selectedRole === "student" ? " (required)." : " (optional)."}
                     </span>
                   </label>
                   {errors.acceptedTerms && (

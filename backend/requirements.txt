@@ -2,6 +2,7 @@ fastapi
 uvicorn[standard]
 sqlalchemy
 alembic
+psycopg[binary]
 pydantic-settings
 python-dotenv
 passlib[argon2,bcrypt]

@@ -6,7 +6,6 @@ import { BellRing, ShieldAlert } from "lucide-react";
 import { motion } from "motion/react";
 import { cn } from "cn";
 
-import { BackendHealthPill } from "@/components/backend-health-pill";
 import {
   MotionProgressBar,
   useSafeReducedMotion,
@@ -160,13 +159,12 @@ export function LandingHero() {
                 ? { duration: 0 }
                 : { ...BASE_TRANSITION, delay: 0.32 }
             }
-            className="flex flex-wrap items-center gap-3 pt-1"
+            className="pt-1"
           >
             <p className="text-xs text-muted-foreground">
               Every action is recorded. Important actions need administrator
               approval.
             </p>
-            <BackendHealthPill />
           </motion.div>
         </div>
 

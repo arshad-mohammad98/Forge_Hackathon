@@ -140,7 +140,12 @@ def get_dashboard_timeseries(
         tzinfo=timezone.utc,
     )
 
-    day_expr = func.date(Incident.created_at)
+    dialect_name = db.get_bind().dialect.name
+    day_expr = (
+        func.date(func.timezone("UTC", Incident.created_at))
+        if dialect_name == "postgresql"
+        else func.date(Incident.created_at)
+    )
     rows = db.execute(
         select(day_expr.label("day"), func.count(Incident.id).label("cnt"))
         .where(

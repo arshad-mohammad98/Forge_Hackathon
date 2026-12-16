@@ -8,9 +8,19 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile
 
+from app.core.config import settings
+
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB per file
 MAX_ATTACHMENTS_PER_INCIDENT = 3
 UPLOADS_ROOT = Path(__file__).resolve().parents[2] / "uploads"
+
+
+def get_uploads_root() -> Path:
+    """Resolve persistent attachment storage directory (UPLOAD_DIR override when set)."""
+    configured = settings.UPLOAD_DIR.strip()
+    if configured:
+        return Path(configured).resolve()
+    return UPLOADS_ROOT.resolve()
 
 _ASCII_FILENAME_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -66,8 +76,8 @@ def _institution_upload_dir(institution_id: str) -> Path:
     safe_inst_id = re.sub(r"[^A-Za-z0-9_-]", "", institution_id)
     if not safe_inst_id or safe_inst_id != institution_id:
         raise HTTPException(status_code=400, detail="Invalid institution scope.")
-    base_dir = (UPLOADS_ROOT / "incidents" / safe_inst_id).resolve()
-    root_dir = UPLOADS_ROOT.resolve()
+    root_dir = get_uploads_root()
+    base_dir = (root_dir / "incidents" / safe_inst_id).resolve()
     if not base_dir.is_relative_to(root_dir):
         raise HTTPException(status_code=400, detail="Invalid storage path.")
     return base_dir
