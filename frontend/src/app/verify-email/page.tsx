@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
+import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
@@ -18,8 +19,13 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
+import {
+  INITIAL_WAKE_STATE,
+  waitForBackendReady,
+  type BackendWakeState,
+} from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import { isValidEmail } from "@/lib/validation";
@@ -46,9 +52,21 @@ function VerifyEmailInner() {
   const [resending, setResending] = useState(false);
   const [resendFeedback, setResendFeedback] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
+  const [wakeState, setWakeState] =
+    useState<BackendWakeState>(INITIAL_WAKE_STATE);
 
   // Guard against React StrictMode running verify twice for the single-use token.
   const attemptedTokenRef = useRef<string | null>(null);
+
+  const wakeForVerification = async () => {
+    const ready = await waitForBackendReady({ onProgress: setWakeState });
+    if (ready) {
+      setWakeState(INITIAL_WAKE_STATE);
+      setErrorMessage(
+        "The security service finished starting up. Click Verify email token below to finish.",
+      );
+    }
+  };
 
   const verifyToken = async (tokenValue: string) => {
     if (state === "verifying") return;
@@ -65,16 +83,25 @@ function VerifyEmailInner() {
           skipAuthRedirect: true,
         },
       );
+      setWakeState(INITIAL_WAKE_STATE);
       setResult(response);
       setState("success");
     } catch (err) {
-      setErrorMessage(
-        formatApiError(
-          err,
-          "Verification could not be completed. The link may have expired or already been used.",
-        ),
-      );
-      setState("error");
+      if (isTransientError(err)) {
+        setErrorMessage(
+          "The security service is starting up. Your verification token was preserved; wait a moment and click Verify email token below.",
+        );
+        setState("error");
+        void wakeForVerification();
+      } else {
+        setErrorMessage(
+          formatApiError(
+            err,
+            "Verification could not be completed. The link may have expired or already been used.",
+          ),
+        );
+        setState("error");
+      }
     }
   };
 
@@ -102,13 +129,21 @@ function VerifyEmailInner() {
       })
       .catch((err) => {
         if (!cancelled) {
-          setErrorMessage(
-            formatApiError(
-              err,
-              "Verification could not be completed. The link may have expired or already been used.",
-            ),
-          );
-          setState("error");
+          if (isTransientError(err)) {
+            setErrorMessage(
+              "The security service is starting up. Your verification token was preserved; wait a moment and click Verify email token below.",
+            );
+            setState("error");
+            void wakeForVerification();
+          } else {
+            setErrorMessage(
+              formatApiError(
+                err,
+                "Verification could not be completed. The link may have expired or already been used.",
+              ),
+            );
+            setState("error");
+          }
         }
       });
 
@@ -266,6 +301,11 @@ function VerifyEmailInner() {
                   </motion.div>
                 )}
               </AnimatePresence>
+
+              <BackendStartupBanner
+                wakeState={wakeState}
+                onRetry={() => void wakeForVerification()}
+              />
 
               <form
                 onSubmit={handleManualSubmit}

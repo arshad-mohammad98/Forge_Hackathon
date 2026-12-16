@@ -1,4 +1,4 @@
-"""Secure file validation and disk storage for incident image attachments."""
+"""Secure file validation and attachment persistence via active storage backend."""
 
 import re
 import uuid
@@ -9,31 +9,39 @@ from urllib.parse import quote
 from fastapi import HTTPException, UploadFile
 
 from app.core.config import settings
+from app.services.storage_service import (
+    LocalAttachmentStorage,
+    UPLOADS_ROOT as _DEFAULT_UPLOADS_ROOT,
+    build_incident_object_key,
+    get_attachment_storage,
+)
 
 MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024  # 5 MB per file
 MAX_ATTACHMENTS_PER_INCIDENT = 3
-UPLOADS_ROOT = Path(__file__).resolve().parents[2] / "uploads"
+UPLOADS_ROOT = _DEFAULT_UPLOADS_ROOT
+
+_ASCII_FILENAME_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def get_uploads_root() -> Path:
-    """Resolve persistent attachment storage directory (UPLOAD_DIR override when set)."""
+    """Resolve persistent local attachment root (UPLOAD_DIR override when set)."""
     configured = settings.UPLOAD_DIR.strip()
     if configured:
         return Path(configured).resolve()
     return UPLOADS_ROOT.resolve()
 
-_ASCII_FILENAME_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
-
 
 @dataclass(frozen=True)
 class SavedAttachmentFile:
-    """Metadata and disk location for a validated, persisted attachment."""
+    """Metadata and storage reference for a validated, persisted attachment."""
 
+    institution_id: str
     original_filename: str
     stored_filename: str
     content_type: str
     size_bytes: int
-    disk_path: Path
+    object_key: str
+    disk_path: Path | None = None
 
 
 def detect_allowed_image_type(data: bytes) -> tuple[str, str]:
@@ -72,33 +80,23 @@ def build_safe_content_disposition(original_filename: str) -> str:
     return f'attachment; filename="{ascii_fallback}"; filename*=UTF-8\'\'{encoded_utf8}'
 
 
-def _institution_upload_dir(institution_id: str) -> Path:
-    safe_inst_id = re.sub(r"[^A-Za-z0-9_-]", "", institution_id)
-    if not safe_inst_id or safe_inst_id != institution_id:
-        raise HTTPException(status_code=400, detail="Invalid institution scope.")
-    root_dir = get_uploads_root()
-    base_dir = (root_dir / "incidents" / safe_inst_id).resolve()
-    if not base_dir.is_relative_to(root_dir):
-        raise HTTPException(status_code=400, detail="Invalid storage path.")
-    return base_dir
-
-
 def resolve_attachment_path(institution_id: str, stored_filename: str) -> Path:
-    """Resolve an existing attachment disk path while blocking path traversal."""
-    inst_dir = _institution_upload_dir(institution_id)
-    candidate = (inst_dir / stored_filename).resolve()
-    if candidate.parent != inst_dir or not candidate.is_file():
-        raise HTTPException(status_code=404, detail="Attachment not found.")
-    return candidate
+    """Resolve an existing local attachment disk path while blocking path traversal."""
+    return LocalAttachmentStorage(root_dir=get_uploads_root()).resolve_path(
+        institution_id, stored_filename
+    )
 
 
 def cleanup_saved_files(saved_files: list[SavedAttachmentFile]) -> None:
-    """Best-effort cleanup of written files when a database transaction fails."""
+    """Best-effort cleanup of stored objects when a database transaction fails."""
+    if not saved_files:
+        return
+    storage = get_attachment_storage(local_root=get_uploads_root())
     for item in saved_files:
-        try:
-            item.disk_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        storage.delete_object(
+            institution_id=item.institution_id,
+            stored_filename=item.stored_filename,
+        )
 
 
 async def _read_bounded_upload(upload: UploadFile) -> bytes:
@@ -125,7 +123,7 @@ async def validate_and_save_incident_attachments(
     institution_id: str,
     files: list[UploadFile],
 ) -> list[SavedAttachmentFile]:
-    """Validate count, size, and magic bytes, then persist files using UUID names."""
+    """Validate count, size, and magic bytes, then persist files via active storage backend."""
     # Swagger UI can emit a single unnamed 0-byte UploadFile placeholder when left blank.
     effective_files: list[UploadFile] = []
     for upload in files:
@@ -145,7 +143,7 @@ async def validate_and_save_incident_attachments(
     if not effective_files:
         return []
 
-    target_dir = _institution_upload_dir(institution_id)
+    storage = get_attachment_storage(local_root=get_uploads_root())
     saved: list[SavedAttachmentFile] = []
 
     try:
@@ -160,19 +158,22 @@ async def validate_and_save_incident_attachments(
             content_type, ext = detect_allowed_image_type(data)
             safe_original = sanitize_original_filename(upload.filename, ext)
             stored_name = f"{uuid.uuid4()}{ext}"
+            object_key = build_incident_object_key(institution_id, stored_name)
 
-            target_dir.mkdir(parents=True, exist_ok=True)
-            disk_path = (target_dir / stored_name).resolve()
-            if disk_path.parent != target_dir:
-                raise HTTPException(status_code=400, detail="Invalid file storage path.")
-
-            disk_path.write_bytes(data)
+            disk_path = storage.save_bytes(
+                institution_id=institution_id,
+                stored_filename=stored_name,
+                data=data,
+                content_type=content_type,
+            )
             saved.append(
                 SavedAttachmentFile(
+                    institution_id=institution_id,
                     original_filename=safe_original,
                     stored_filename=stored_name,
                     content_type=content_type,
                     size_bytes=len(data),
+                    object_key=object_key,
                     disk_path=disk_path,
                 )
             )
@@ -181,3 +182,18 @@ async def validate_and_save_incident_attachments(
         raise
 
     return saved
+
+
+__all__ = [
+    "MAX_ATTACHMENTS_PER_INCIDENT",
+    "MAX_ATTACHMENT_BYTES",
+    "SavedAttachmentFile",
+    "UPLOADS_ROOT",
+    "build_safe_content_disposition",
+    "cleanup_saved_files",
+    "detect_allowed_image_type",
+    "get_uploads_root",
+    "resolve_attachment_path",
+    "sanitize_original_filename",
+    "validate_and_save_incident_attachments",
+]

@@ -1,4 +1,4 @@
-import { ApiError } from "../api";
+import { ApiError, isTransientError } from "../api";
 
 export interface ErrorMessageOverrides {
   unauthorized?: string;
@@ -6,15 +6,23 @@ export interface ErrorMessageOverrides {
   notFound?: string;
   validation?: string;
   rateLimit?: string;
+  serviceUnavailable?: string;
 }
 
-/** Map HTTP status codes (401, 403, 404, 422, 429) to calm, plain-language UI messages. */
+/** Map HTTP status codes and transient cold-start errors to calm plain-language messages. */
 export function formatApiError(
   error: unknown,
   fallback = "An unexpected error occurred while contacting the server.",
   overrides: ErrorMessageOverrides = {},
 ): string {
   if (error instanceof ApiError) {
+    if (error.isTransient || error.status >= 500 || error.status === 408) {
+      return (
+        overrides.serviceUnavailable ??
+        "The security service is starting up or temporarily unavailable. Please wait a moment and try again."
+      );
+    }
+
     switch (error.status) {
       case 401:
         return (
@@ -46,13 +54,19 @@ export function formatApiError(
     }
   }
 
+  if (isTransientError(error)) {
+    return (
+      overrides.serviceUnavailable ??
+      "The security service could not be reached. It may still be starting up; please try again shortly."
+    );
+  }
+
   if (error instanceof Error && error.message) {
     const lower = error.message.toLowerCase();
     if (
-      lower.includes("failed to fetch") ||
-      lower.includes("networkerror") ||
-      lower.includes("load failed") ||
-      lower.includes("network request failed")
+      lower.includes("<html") ||
+      lower.includes("<!doctype") ||
+      lower.includes("internal server error")
     ) {
       return fallback;
     }

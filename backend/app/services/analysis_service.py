@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any, Literal, Sequence
 from urllib.parse import urlsplit
 
-import joblib
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import settings
@@ -397,6 +396,8 @@ def _load_joblib_bundle(path_str: str) -> dict[str, Any] | None:
     path = Path(path_str)
     if not path.exists():
         return None
+    import joblib
+
     loaded = joblib.load(path)
     if isinstance(loaded, dict) and "model" in loaded:
         return loaded

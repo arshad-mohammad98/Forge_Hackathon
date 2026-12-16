@@ -110,6 +110,9 @@ class ModelInfoResponse(BaseModel):
     model_version: str
     threat_model_version: str = "rules-only"
     data_source: str
+    models_loaded: dict[str, bool] = Field(default_factory=dict)
+    degraded_mode: bool = False
+    degraded_reason: str | None = None
     dataset_names: dict[str, str]
     trained_at: str | None = None
     feature_set: str | None = None

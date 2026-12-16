@@ -11,7 +11,12 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, setApiAuthHandlers } from "@/lib/api";
+import { apiFetch, isTransientError, setApiAuthHandlers } from "@/lib/api";
+import {
+  INITIAL_WAKE_STATE,
+  waitForBackendReady,
+  type BackendWakeState,
+} from "@/lib/api/readiness";
 
 export type UserRole = "student" | "faculty" | "admin" | "super_admin";
 export type AccountStatus =
@@ -19,6 +24,8 @@ export type AccountStatus =
   | "pending_approval"
   | "active"
   | "suspended";
+
+export type AuthBootstrapStatus = "checking" | "waking" | "ready" | "unavailable";
 
 export interface AuthUser {
   id: string;
@@ -44,9 +51,12 @@ interface AuthContextValue {
   user: AuthUser | null;
   accessToken: string | null;
   isLoading: boolean;
+  bootstrapStatus: AuthBootstrapStatus;
+  wakeState: BackendWakeState;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;
+  retryBootstrap: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -57,9 +67,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [bootstrapStatus, setBootstrapStatus] =
+    useState<AuthBootstrapStatus>("checking");
+  const [wakeState, setWakeState] =
+    useState<BackendWakeState>(INITIAL_WAKE_STATE);
 
   const accessTokenRef = useRef<string | null>(null);
-  const refreshInFlightRef = useRef<Promise<string | null> | null>(null);
+  const refreshInFlightRef = useRef<Promise<{
+    token: string | null;
+    transientError: boolean;
+  }> | null>(null);
   const bootstrapInFlightRef = useRef<Promise<void> | null>(null);
   const sessionEpochRef = useRef(0);
   const authRedirectingRef = useRef(false);
@@ -70,7 +87,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const refreshAccessToken = useCallback(async (): Promise<string | null> => {
+  const attemptRefreshOnce = useCallback(async (): Promise<{
+    token: string | null;
+    transientError: boolean;
+  }> => {
     if (refreshInFlightRef.current) {
       return refreshInFlightRef.current;
     }
@@ -84,18 +104,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           skipAuthRedirect: true,
         });
         if (sessionEpochRef.current !== requestEpoch) {
-          return accessTokenRef.current;
+          return { token: accessTokenRef.current, transientError: false };
         }
         accessTokenRef.current = res.access_token;
         setAccessToken(res.access_token);
         setUser(res.user);
         authRedirectingRef.current = false;
-        return res.access_token;
-      } catch {
-        if (sessionEpochRef.current === requestEpoch) {
+        return { token: res.access_token, transientError: false };
+      } catch (err) {
+        const transient = isTransientError(err);
+        if (!transient && sessionEpochRef.current === requestEpoch) {
           clearAuthState();
         }
-        return null;
+        return { token: null, transientError: transient };
       } finally {
         refreshInFlightRef.current = null;
       }
@@ -104,6 +125,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshInFlightRef.current = promise;
     return promise;
   }, [clearAuthState]);
+
+  const refreshAccessToken = useCallback(async (): Promise<string | null> => {
+    const res = await attemptRefreshOnce();
+    return res.token;
+  }, [attemptRefreshOnce]);
 
   const handleAuthFailure = useCallback(() => {
     sessionEpochRef.current += 1;
@@ -114,6 +140,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [clearAuthState, router]);
 
+  const runBootstrapSession = useCallback(async (): Promise<void> => {
+    const startEpoch = sessionEpochRef.current;
+    setBootstrapStatus("checking");
+    setWakeState(INITIAL_WAKE_STATE);
+
+    let result = await attemptRefreshOnce();
+    if (result.transientError && sessionEpochRef.current === startEpoch) {
+      setBootstrapStatus("waking");
+      const ready = await waitForBackendReady({
+        onProgress: (state) => {
+          if (sessionEpochRef.current === startEpoch) {
+            setWakeState(state);
+          }
+        },
+      });
+      if (!ready) {
+        if (sessionEpochRef.current === startEpoch) {
+          setBootstrapStatus("unavailable");
+        }
+        return;
+      }
+      result = await attemptRefreshOnce();
+      if (result.transientError) {
+        if (sessionEpochRef.current === startEpoch) {
+          setBootstrapStatus("unavailable");
+        }
+        return;
+      }
+    }
+
+    if (result.token && sessionEpochRef.current === startEpoch) {
+      try {
+        const me = await apiFetch<AuthUser>("/api/auth/me", {
+          skipAuthRedirect: true,
+        });
+        if (sessionEpochRef.current === startEpoch) {
+          setUser(me);
+        }
+      } catch (err) {
+        if (sessionEpochRef.current === startEpoch && !isTransientError(err)) {
+          clearAuthState();
+        }
+      }
+    }
+
+    if (sessionEpochRef.current === startEpoch) {
+      setBootstrapStatus("ready");
+      setWakeState(INITIAL_WAKE_STATE);
+    }
+  }, [attemptRefreshOnce, clearAuthState]);
+
+  const retryBootstrap = useCallback(async (): Promise<void> => {
+    setIsLoading(true);
+    try {
+      await runBootstrapSession();
+    } finally {
+      setIsLoading(false);
+    }
+  }, [runBootstrapSession]);
+
   useEffect(() => {
     setApiAuthHandlers({
       getAccessToken: () => accessTokenRef.current,
@@ -122,24 +208,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     if (!bootstrapInFlightRef.current) {
-      const startEpoch = sessionEpochRef.current;
-      bootstrapInFlightRef.current = (async () => {
-        const token = await refreshAccessToken();
-        if (token && sessionEpochRef.current === startEpoch) {
-          try {
-            const me = await apiFetch<AuthUser>("/api/auth/me", {
-              skipAuthRedirect: true,
-            });
-            if (sessionEpochRef.current === startEpoch) {
-              setUser(me);
-            }
-          } catch {
-            if (sessionEpochRef.current === startEpoch) {
-              clearAuthState();
-            }
-          }
-        }
-      })();
+      bootstrapInFlightRef.current = runBootstrapSession();
     }
 
     let cancelled = false;
@@ -152,7 +221,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [clearAuthState, handleAuthFailure, refreshAccessToken]);
+  }, [handleAuthFailure, refreshAccessToken, runBootstrapSession]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<AuthUser> => {
@@ -167,6 +236,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
       setUser(res.user);
+      setBootstrapStatus("ready");
+      setWakeState(INITIAL_WAKE_STATE);
       return res.user;
     },
     []
@@ -203,11 +274,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       accessToken,
       isLoading,
+      bootstrapStatus,
+      wakeState,
       login,
       logout,
       refreshUser,
+      retryBootstrap,
     }),
-    [user, accessToken, isLoading, login, logout, refreshUser]
+    [
+      user,
+      accessToken,
+      isLoading,
+      bootstrapStatus,
+      wakeState,
+      login,
+      logout,
+      refreshUser,
+      retryBootstrap,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

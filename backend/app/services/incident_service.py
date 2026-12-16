@@ -59,8 +59,9 @@ from app.services.common import ensure_utc, utc_now, write_audit_log
 from app.services.file_service import (
     SavedAttachmentFile,
     cleanup_saved_files,
-    resolve_attachment_path,
+    get_uploads_root,
 )
+from app.services.storage_service import AttachmentDownload, get_attachment_storage
 from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
 
@@ -598,8 +599,8 @@ def get_accessible_attachment(
     attachment_id: str,
     actor: User,
     institution_scope: str | None,
-) -> tuple[IncidentAttachment, Path]:
-    """Verify incident & institution ownership and resolve the attachment file on disk."""
+) -> tuple[IncidentAttachment, AttachmentDownload]:
+    """Verify incident & institution ownership and retrieve attachment privately."""
     incident = _load_accessible_incident(
         db,
         incident_id=incident_id,
@@ -619,11 +620,12 @@ def get_accessible_attachment(
             detail="Attachment not found.",
         )
 
-    disk_path = resolve_attachment_path(
-        incident.institution_id,
-        attachment.stored_filename,
+    download = get_attachment_storage(local_root=get_uploads_root()).read_for_download(
+        institution_id=incident.institution_id,
+        stored_filename=attachment.stored_filename,
+        content_type=attachment.content_type,
     )
-    return attachment, disk_path
+    return attachment, download
 
 
 def add_reporter_note(

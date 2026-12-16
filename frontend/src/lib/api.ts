@@ -1,4 +1,5 @@
 const DEFAULT_API_URL = "";
+const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
 
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
@@ -7,6 +8,17 @@ export const API_BASE_URL = (
 export interface HealthStatus {
   status: string;
   service: string;
+}
+
+export interface ReadinessStatus {
+  status: string;
+  service: string;
+  database: string;
+  active_institutions: number;
+  ml_models: string;
+  email_backend: string;
+  storage_backend?: string;
+  gemini_configured: boolean;
 }
 
 export interface ValidationIssue {
@@ -20,12 +32,14 @@ export class ApiError extends Error {
   detail: string;
   fieldErrors: Record<string, string>;
   rawDetail: unknown;
+  isTransient: boolean;
 
   constructor(
     status: number,
     detail: string,
     fieldErrors: Record<string, string> = {},
-    rawDetail?: unknown
+    rawDetail?: unknown,
+    isTransient = false
   ) {
     super(detail);
     this.name = "ApiError";
@@ -33,7 +47,32 @@ export class ApiError extends Error {
     this.detail = detail;
     this.fieldErrors = fieldErrors;
     this.rawDetail = rawDetail;
+    this.isTransient = isTransient;
   }
+}
+
+export function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 502 || status === 503 || status === 504;
+}
+
+export function isTransientError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.isTransient || isTransientStatus(error.status);
+  }
+  if (error instanceof Error) {
+    if (error.name === "AbortError") {
+      return true;
+    }
+    const lower = error.message.toLowerCase();
+    return (
+      lower.includes("failed to fetch") ||
+      lower.includes("networkerror") ||
+      lower.includes("load failed") ||
+      lower.includes("network request failed") ||
+      lower.includes("timed out")
+    );
+  }
+  return false;
 }
 
 export interface ApiAuthHandlers {
@@ -53,6 +92,8 @@ export interface ApiFetchOptions extends RequestInit {
   skipAuth?: boolean;
   /** Skip calling onAuthFailure redirect when refresh fails. */
   skipAuthRedirect?: boolean;
+  /** Optional request timeout in milliseconds before aborting. */
+  timeoutMs?: number;
 }
 
 const NO_REFRESH_PREFIXES = [
@@ -126,8 +167,27 @@ function parseErrorPayload(
   };
 }
 
+const CALM_TRANSIENT_MESSAGE =
+  "The security service is starting up or temporarily unavailable. Please try again in a moment.";
+
 async function buildApiError(response: Response): Promise<ApiError> {
+  const transient = isTransientStatus(response.status);
   const contentType = response.headers.get("content-type") || "";
+
+  if (response.status >= 500) {
+    // Never expose raw server/gateway HTML or tracebacks to end users.
+    const rawBody = contentType.includes("application/json")
+      ? await response.json().catch(() => null)
+      : null;
+    return new ApiError(
+      response.status,
+      CALM_TRANSIENT_MESSAGE,
+      {},
+      rawBody,
+      transient || response.status >= 500
+    );
+  }
+
   if (contentType.includes("application/json")) {
     try {
       const payload = (await response.json()) as unknown;
@@ -136,28 +196,46 @@ async function buildApiError(response: Response): Promise<ApiError> {
         response.status,
         parsed.detail,
         parsed.fieldErrors,
-        parsed.rawDetail
+        parsed.rawDetail,
+        transient
       );
     } catch {
       return new ApiError(
         response.status,
-        response.statusText || `Request failed with status ${response.status}`
+        transient
+          ? CALM_TRANSIENT_MESSAGE
+          : response.statusText || `Request failed with status ${response.status}`,
+        {},
+        undefined,
+        transient
       );
     }
   }
 
   const text = await response.text().catch(() => "");
+  const trimmed = text.trim();
+  const looksLikeHtml =
+    trimmed.startsWith("<") || trimmed.toLowerCase().includes("<!doctype");
+
   return new ApiError(
     response.status,
-    text.trim() ||
-      response.statusText ||
-      `Request failed with status ${response.status}`
+    looksLikeHtml || transient
+      ? CALM_TRANSIENT_MESSAGE
+      : trimmed ||
+          response.statusText ||
+          `Request failed with status ${response.status}`,
+    {},
+    undefined,
+    transient
   );
 }
 
 /**
  * Internal fetch wrapper sending credentials, attaching the in-memory Bearer token,
  * and retrying once on HTTP 401 via POST /api/auth/refresh before clearing auth.
+ *
+ * NOTE: Never auto-retries state-changing mutations on 5xx/network errors so duplicate
+ * submissions cannot occur.
  */
 async function apiFetchRaw(
   path: string,
@@ -166,7 +244,9 @@ async function apiFetchRaw(
   const {
     skipAuth = false,
     skipAuthRedirect = false,
+    timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
     headers: initHeaders,
+    signal: callerSignal,
     ...init
   } = options;
 
@@ -195,11 +275,32 @@ async function apiFetchRaw(
       headers.set("Authorization", `Bearer ${token}`);
     }
 
-    return fetch(url, {
-      ...init,
-      headers,
-      credentials: "include",
-    });
+    const controller = new AbortController();
+    const onCallerAbort = () => controller.abort();
+    if (callerSignal) {
+      if (callerSignal.aborted) {
+        controller.abort();
+      } else {
+        callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+
+    const timeoutId =
+      timeoutMs > 0
+        ? setTimeout(() => controller.abort(), timeoutMs)
+        : undefined;
+
+    try {
+      return await fetch(url, {
+        ...init,
+        headers,
+        credentials: "include",
+        signal: controller.signal,
+      });
+    } finally {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      callerSignal?.removeEventListener("abort", onCallerAbort);
+    }
   };
 
   let response = await execute();
@@ -267,5 +368,18 @@ export async function getBackendHealth(): Promise<HealthStatus> {
     cache: "no-store",
     skipAuth: true,
     skipAuthRedirect: true,
+    timeoutMs: 12_000,
+  });
+}
+
+export async function getBackendReadiness(
+  signal?: AbortSignal
+): Promise<ReadinessStatus> {
+  return apiFetch<ReadinessStatus>("/api/ready", {
+    cache: "no-store",
+    skipAuth: true,
+    skipAuthRedirect: true,
+    timeoutMs: 12_000,
+    signal,
   });
 }
