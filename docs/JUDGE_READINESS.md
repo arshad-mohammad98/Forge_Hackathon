@@ -1,171 +1,59 @@
-# CampusGuard — Judge & Deployment Readiness Guide
+# CampusGuard — Judge & Free Deployment Readiness Guide
 
-> **Platform:** AI-Powered Intelligent Cybersecurity Platform for Educational Institutions  
-> **Scope:** Current verified capabilities (`P0`–`P2` + `M3` Threat Analysis / Login Anomaly Signals + Single-Origin Proxy), plus Vercel + Railway + PostgreSQL readiness checklist.
-
----
-
-## 1. Current Working Features
-
-- **Landing & Public Pages (`/`):** 11-section institutional landing page, theme-tokenized light blue design (`CampusGuard`), keyboard-accessible tabs/accordion/mobile drawer, reduced-motion support, and SEO/Open Graph tags. Developer health pills are removed from public UI (infrastructure probes remain available on `/api/health` and `/api/ready`).
-- **Role-Based Registration & Verification (`/register`, `/verify-email`):**
-  - Role cards for **Student**, **Faculty**, and invitation-only **Administrator** loading active institutions (`GET /api/institutions`) and scoped departments (`GET /api/institutions/{id}/departments`), clearing departments cleanly on institution switch, with loading/empty/retry states and visible password rules (`>= 10` characters, at least 1 letter and 1 number).
-  - Enforces matching institution `email_domain`, single-use `AdminInvitation` code verification, single-use hashed email verification tokens (`24h` TTL), and inline verification-link resend on both post-signup and expired/invalid link screens.
-- **Session Management & RBAC (`/login`, `/app/*`):**
-  - Short-lived HS256 JWT access token in React memory only + rotating opaque `httpOnly` `SameSite=lax` refresh cookie scoped to `/api/auth` (`COOKIE_SECURE=true` over HTTPS).
-  - Reuse detection revoking all active sessions on token replay, per-IP and per-email brute-force lockout (`5` failures / `15` min -> `429`), real client IP tracking behind trusted loopback proxy headers (`--proxy-headers --forwarded-allow-ips 127.0.0.1`), concurrent refresh deduplication/epoch protection, role-gated sidebars (`student`, `faculty`, `admin`, `super_admin`), protected route redirects (`?next=/app/...`), and `404` cross-institution isolation.
-- **Governance, Incident Triage & AI/ML Modules (`M1`–`M3`, `M6` baseline):**
-  - `/app/users` admin faculty approvals, super-admin institution onboarding & admin invitations, suspensions, and audit logs.
-  - Incident submission (`/app/report`) with magic-byte validated PNG/JPEG/WEBP uploads (`<= 5 MB`, max 3 files, UUID filenames), reporter tracking (`/app/reports`, `/app/reports/[id]`), admin triage workflow (`/app/incidents`, `/app/incidents/[id]`), notifications/announcements (`/app/alerts`), Recharts dashboard (`/app`), and formula-injection-safe CSV audit export (`/app/audit-logs`).
-  - Threat scanner (`/app/scan`) and synchronous incident AI scoring using query-isolated `FEATURE_SET_E` Random Forest (URLs), calibrated TF-IDF + Logistic Regression (messages), documented scam rules, `rules-only` physical-threat/harassment detection, optional Gemini explanation (`x-goog-api-key` with `UNTRUSTED DATA` prompt delimiter + template fallback), and login anomaly detection (`/app/security`).
+> **Platform:** AI-Powered Intelligent Cybersecurity Platform for Educational Institutions (`CampusGuard`)  
+> **Confirmed Budget & Milestones:** **INR 0** total hosting budget | Feature target **28 December 2026** | Hackathon deadline **31 December 2026**  
+> **Target Stack:** GitHub · Vercel Hobby (Next.js) · Render Free Web Service (FastAPI) · Supabase PostgreSQL · Supabase Private Storage · Brevo Transactional Email HTTPS API · Scikit-learn + Gemini fallback
 
 ---
 
-## 2. Remaining Blockers & Scope Boundaries
+## 1. Current Verified Working Features (`P0`–`P2` + `M3`)
 
-1. **Planned Feature Modules (`M4`–`M5`, `M7`–`M9`):** `/app/threat-graph`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions`, and `/app/awareness` remain UI placeholders reserved for Phases 2+ (`P3`–`P6`).
-2. **Ephemeral Container Filesystem on PaaS (Railway):**
-   - Incident image attachments write to disk (`UPLOAD_DIR`, default `backend/uploads`) and trained ML `*.joblib` artifacts are gitignored (`ML_MODELS_DIR`, default `backend/app/ml/models`). Without mounting persistent volumes or regenerating models during image build/start, uploads disappear across container restarts and threat scans fall back to `rules-only` mode.
-3. **Production Email Delivery:** `EMAIL_BACKEND=console` is disabled automatically when `ENV=production` so tokens never log in production. Configure `EMAIL_BACKEND=smtp` (e.g., Gmail App Password, Brevo, or Resend) before public signups in production.
-4. **Process-Local Rate Limiter:** `backend/app/core/rate_limit.py` uses in-memory sliding windows (sufficient for single-worker Railway/demo instances; multi-worker horizontal scaling requires Redis later).
-5. **External PostgreSQL Live Smoke & Desktop DevTools Inspection:** PostgreSQL SQLAlchemy/DDL compatibility, Alembic normalization, and UTC queries have been verified cleanly offline; before live judging on Railway PostgreSQL, run `alembic upgrade head` and `GET /api/ready` against the target Postgres instance. Chrome remote debugging (`DevToolsActivePort`) was inactive in this environment, so manual visual verification in Chrome across `1440px`, `1024px`, and `390px` is recommended after startup.
-
----
-
-## 3. Local Startup Commands (Windows PowerShell)
-
-Run each service in a separate PowerShell terminal from the repository root.
-
-### Terminal 1 — Backend (`http://127.0.0.1:8000`)
-
-```powershell
-cd backend
-.\venv\Scripts\Activate.ps1
-# First time or after pulls:
-alembic upgrade head
-.\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
-```
-
-### Terminal 2 — Frontend (`http://localhost:3000`, proxying `/api/*`)
-
-```powershell
-cd frontend
-npm run build
-npm run start
-```
-
-*(For active frontend development with hot reload, run `npm run dev` instead of `npm run build; npm run start`.)*
-
-### Optional Terminal 3 — Public HTTPS Sharing Tunnel
-
-```powershell
-cloudflared tunnel --url http://localhost:3000
-# Alternative:
-ngrok http 3000
-```
-
-Set `FRONTEND_BASE_URL`, `CORS_ORIGINS`, `COOKIE_SECURE=true`, `SHARE_MODE=true` in `backend/.env` and `ALLOWED_DEV_ORIGINS=<tunnel-host>` in `frontend/.env.local` (leave `NEXT_PUBLIC_API_URL` unset so all browser requests use same-origin `/api/*`), then restart Terminals 1 and 2.
+- **Public Institutional Landing & Navigation (`/`):** Light-blue institutional design (`src/app/globals.css`), keyboard-accessible tabs/accordion/drawer, reduced-motion support, zero developer health pills leaked on the public hero, and runtime same-origin `/api/:path*` proxying via [src/proxy.ts](file:///c:/Users/mdars/OneDrive/Desktop/Forge%20Hacktathon%202/Forge_Hackathon/frontend/src/proxy.ts).
+- **Role-Gated Registration & Email Verification (`/register`, `/verify-email`):**
+  - **Student**, **Faculty**, and invitation-only **Administrator** cards reading live active institutions (`GET /api/institutions`) and scoped departments (`GET /api/institutions/{id}/departments`), clearing departments cleanly on institution switch, displaying visible password rules (`>= 10` characters, at least 1 letter and 1 number), enforcing institutional `email_domain` + single-use `AdminInvitation` codes, and providing inline verification resend (including on expired links).
+- **Session Reliability, Cold-Start Recovery & RBAC (`/login`, `/app/*`):**
+  - In-memory short-lived HS256 JWT access token + rotating opaque `httpOnly` `SameSite=Lax` refresh cookie (`/api/auth`, `COOKIE_SECURE=true` on HTTPS), token replay detection, brute-force lockout (`5` failures / `15` min -> `429`), real client IP resolution behind trusted reverse-proxy headers, epoch-protected session restore, separate `SUPER_ADMIN_NAV` vs `ADMIN_NAV`, and `404` cross-institution isolation.
+  - **Render Free Cold-Start Handling:** Frontend `/app` session bootstrap, `/login`, `/register`, and `/verify-email` distinguish `401` session expiration from `502`/`503`/`504`/network wake-up states, show a calm startup notice with bounded exponential backoff (`GET /api/ready`, max 5 attempts) plus a manual **Retry connection** button, sanitize HTML gateway pages, emit zero idle keep-alive traffic, and never auto-repeat `POST` mutations so duplicate records cannot occur.
+- **Email & Private File Storage Portability:**
+  - **Email (`EMAIL_BACKEND`):** Supports local `console` (automatically disabled when `ENV=production`), `brevo` (**Brevo HTTPS Transactional Email API** over port 443), `smtp`, and `noop`, executing delivery without logging API keys, tokens, or verification links.
+  - **Attachments (`STORAGE_BACKEND`):** Supports `local` (`UPLOAD_DIR`) and `supabase` (**Supabase Private Storage**, zero public URLs), enforcing FastAPI RBAC + `institution_id` scoping (`404` across institutions) on every upload and download.
+- **Incident Workflows & AI/ML (`M2`, `M3`, `M6` baseline):**
+  - Magic-byte validated image uploads (`PNG`/`JPEG`/`WEBP <= 5 MB`, max 3 files), atomic `INC-YYYY-NNNN` counters, strict admin lifecycle workflow, notifications, Recharts metrics, CSV-injection-hardened audit export, login anomaly detection (`/app/security`), Gemini/template explanations, and honest ML `degraded_mode` reporting when `.joblib` artifacts are missing.
 
 ---
 
-## 4. Database Initialization & Seeding Instructions
+## 2. Remaining Scope, Constraints & Blockers
 
-From `backend/` with virtual environment activated:
-
-1. **Apply Schema Migrations (SQLite or PostgreSQL):**
-   ```powershell
-   alembic upgrade head
-   ```
-   *(Both `postgres://` and `postgresql://` URLs automatically normalize to `postgresql+psycopg://` via `psycopg[binary]`.)*
-
-2. **Seed Institutions & Departments:**
-   - **Recommended for production / clean environments (no passworded test accounts created):**
-     ```powershell
-     .\venv\Scripts\python.exe -m scripts.seed_dev --institutions-only
-     ```
-   - **Local / Hackathon Demo Full Seed (requires non-placeholder `SEED_DEFAULT_PASSWORD` when `ENV=production`):**
-     ```powershell
-     .\venv\Scripts\python.exe -m scripts.seed_dev
-     .\venv\Scripts\python.exe -m scripts.seed_demo_incidents
-     .\venv\Scripts\python.exe -m scripts.seed_demo_logins
-     ```
-     `seed_dev` idempotently creates **Demo Institute of Technology (`DIT`, `@demo-it.edu`)**, **Sample University (`SU`, `@sample-uni.edu`)**, baseline accounts (`superadmin@cyberplatform.local`, `admin@demo-it.edu`, `faculty@demo-it.edu`, `student@demo-it.edu`), and prints a one-time `DIT` admin invitation code on first creation.
+1. **Planned Modules (`M4`–`M5`, `M7`–`M9`):** `/app/threat-graph`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions`, and `/app/awareness` remain intentional UI placeholders for Phases 2+ (feature completion target **28 December 2026**).
+2. **External PostgreSQL & Private Bucket Provisioning:** PostgreSQL URL normalization (`sslmode=require`, `prepare_threshold=None`), conservative connection pooling, DDL compilation, and Supabase Storage HTTPS client logic are tested offline; final `alembic upgrade head`, live `Supabase` connection, `Brevo` live email delivery, and `Render` + `Vercel` end-to-end checks require creating the free accounts and configuring environment variables manually.
+3. **Render Free Operational Bounds (`512 MB` RAM / 15-min Sleep):**
+   - Run strictly single worker (`--workers 1`) with `OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1` so ML runtime stays ~`217–227 MB` (within `512 MB` RAM).
+   - Trained `*.joblib` files are excluded from Git (`.gitignore`). Without running `scripts/provision_ml_models.py` (with SHA-256 verification) or training at build time, the backend boots in honest deterministic `rules-only` fallback mode (`degraded_mode=true`) rather than faking ML scores.
+4. **In-Memory Rate Limiting:** `backend/app/core/rate_limit.py` is process-local (sufficient for single-worker `--workers 1` free demo hosting; horizontal multi-worker scaling later requires Redis).
+5. **Browser Visual Inspection:** Chrome remote debugging (`DevToolsActivePort`) was inactive in this environment; verify desktop (`1440px`), tablet (`1024px`), and mobile (`390px`) layouts manually in Chrome after starting locally.
 
 ---
 
-## 5. ML Model Provisioning Instructions
+## 3. Measured ML Artifact Sizes & Runtime Memory Footprint
 
-Trained `.joblib` model binaries are excluded from Git via `.gitignore`, so provision them on any fresh host/build before serving traffic:
+Measured directly on Windows inside `backend/venv`:
 
-```powershell
-cd backend
-# Option A (real datasets if placed under ../data/downloads/ as described in data/README.md):
-.\venv\Scripts\python.exe -m scripts.prepare_datasets
-.\venv\Scripts\python.exe -m app.ml.train
-
-# Option B (fresh container / cloud build without raw CSVs — generates synthetic baseline + metrics.json):
-.\venv\Scripts\python.exe -m app.ml.train
-```
-
-To persist models on a mounted volume (e.g. Railway), set `ML_MODELS_DIR=/data/ml-models` before running `python -m app.ml.train` and starting Uvicorn. If model files are absent at runtime, `analysis_service` degrades safely to `rules-only` scoring without crashing requests.
-
----
-
-## 6. Registration & Login Guide
-
-1. **Student Onboarding:**
-   - Visit `/register`, choose **Student**, select an institution (e.g. `Demo Institute of Technology`), pick a department, enter an institutional email (`*@demo-it.edu`), enrollment ID, course/year/semester, password (`>= 10` chars with letter + number), and accept Terms.
-   - Open the `/verify-email?token=...` link (delivered via SMTP inbox, or backend terminal when `EMAIL_BACKEND=console` in local dev). Verification moves the student directly to `active` -> sign in at `/login`.
-2. **Faculty Onboarding:**
-   - Choose **Faculty** on `/register`, verify email -> status becomes `pending_approval`.
-   - An **active `admin` of the same institution** signs in -> opens `/app/users` -> approves the faculty account -> faculty signs in at `/login`.
-3. **Administrator Onboarding (Invitation Only):**
-   - A `super_admin` opens `/app/users` -> **Admin invitations** -> generates a single-use code for the target institution.
-   - Register via `/register` -> **Administrator** with that invitation code, verify email (`pending_approval`), then have `super_admin` approve the administrator on `/app/users`.
-4. **Expired Verification Links:**
-   - Opening an expired token on `/verify-email` shows an error banner and an inline **"Resend link"** form (`POST /api/auth/resend-verification`) to request a fresh 24-hour token.
+- **`url_model.joblib`** (gitignored): `23,620,126` bytes (`22.53 MiB`)  
+  `sha256`: `375b7b5af26c055cbbed5ecfa95b3fdf035bff6d14dce7072a534b559015461a`
+- **`message_model.joblib`** (gitignored): `1,179,568` bytes (`1.12 MiB`)  
+  `sha256`: `e9f53090eaaee155952ca032d458774a7c43bee11a6179817b72a25ec271478f`
+- **`metrics.json`** (tracked in Git): `4,050` bytes  
+  `sha256`: `9062cd74f801dd64de862fad0a3ff886a99b5c770d38a34504ce9dbd22bd7c3a`
+- **Process Working Set (RAM) Measurements:**
+  - Base Python interpreter: `14.66 MB`
+  - Eager `import app.main` *(before optimization)*: `180.66 MB` working set in `4.94s`
+  - Lazy `import app.main` *(after moving `joblib`/`numpy`/`IsolationForest` imports off startup)*: **`93.77 MB`** working set in `3.43s`
+  - After loading both `.joblib` models once (`@lru_cache`) + first scan inference: **`217.09 MB`** working set (**`226.98 MB`** peak)
 
 ---
 
-## 7. Required Environment Variable Names (No Secret Values Stored)
+## 4. Exact Free-Stack Documentation Map
 
-### Backend (`backend/.env` / Railway Variables)
-
-| Variable | Purpose | Production Requirement |
-| :--- | :--- | :--- |
-| `ENV` | `development` or `production` | Set `production` publicly |
-| `DATABASE_URL` | SQLite path or PostgreSQL URI (`psycopg[binary]`) | Railway PostgreSQL URL |
-| `SECRET_KEY` | HS256 JWT signing secret | Required random string (startup fails if empty/placeholder in `production`) |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | JWT access TTL (default `15`) | Recommended `15` |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | Refresh session TTL (default `7`) | Recommended `7` |
-| `SEED_DEFAULT_PASSWORD` | Password for dev seed accounts | Never leave placeholder; use `--institutions-only` in prod if dev users aren't needed |
-| `CORS_ORIGINS` | Comma-separated allowed browser origins (`*` forbidden) | Exact Vercel/frontend HTTPS URL(s) |
-| `COOKIE_SECURE` | Sets `Secure` attribute on `refresh_token` cookie | `true` on HTTPS (`false` on local `http://localhost:3000`) |
-| `FRONTEND_BASE_URL` | Base URL for verification and approval email links | Exact public HTTPS frontend URL |
-| `UPLOAD_DIR` | Persistent root directory for incident image uploads | Mount persistent Railway volume (optional locally) |
-| `ML_MODELS_DIR` | Directory for `.joblib` artifacts & `metrics.json` | Set if storing models on persistent volume |
-| `EMAIL_BACKEND` | `console` (dev only), `smtp`, or `noop` | Set `smtp` (`console` auto-disabled in `production`) |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS` | SMTP server credentials and sender identity | Required when `EMAIL_BACKEND=smtp` |
-| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional Gemini API key and model name | Optional (falls back cleanly to templates) |
-| `ENABLE_TEST_ROUTES` | Enables `/api/_test/*` when `ENV=development` | `false` |
-| `SHARE_MODE` | Disables `/docs`, `/redoc`, `/openapi.json` | `true` when publicly shared |
-
-### Frontend (`frontend/.env.local` / Vercel Variables)
-
-| Variable | Purpose | Production Requirement |
-| :--- | :--- | :--- |
-| `BACKEND_INTERNAL_URL` | Runtime Next.js proxy rewrite target (`src/proxy.ts`) for `/api/:path*` (never exposed client-side) | Railway backend internal/public HTTPS URL |
-| `ALLOWED_DEV_ORIGINS` | Comma-separated hostnames allowed in `next dev` | Unneeded for `next start` / Vercel; set tunnel host in `dev` |
-| `NEXT_PUBLIC_API_URL` | Optional browser direct-API override | Leave **unset** so all browser traffic uses same-origin `/api/*` proxy |
-
----
-
-## 8. Vercel + Railway + PostgreSQL Deployment Readiness Checklist
-
-- [ ] Provision **PostgreSQL** on Railway (`DATABASE_URL`) and confirm `psycopg[binary]` installs from `backend/requirements.txt`.
-- [ ] Mount persistent **Railway Volumes** (or object storage in later phases) for `UPLOAD_DIR` and `ML_MODELS_DIR`.
-- [ ] Set all required Railway backend env vars (`ENV=production`, strong `SECRET_KEY`, `COOKIE_SECURE=true`, `SHARE_MODE=true`, `ENABLE_TEST_ROUTES=false`, `CORS_ORIGINS=https://<vercel-app>`, `FRONTEND_BASE_URL=https://<vercel-app>`, `EMAIL_BACKEND=smtp` + SMTP credentials).
-- [ ] Run backend release/bootstrap commands on Railway: `alembic upgrade head`, `python -m app.ml.train`, and `python -m scripts.seed_dev --institutions-only` (plus manually invite/seed initial admin cleanly without default passwords).
-- [ ] Verify Railway `GET /api/health` (`200 ok`) and `GET /api/ready` (`200 ready`, `database="ok"`, `active_institutions >= 1`, `ml_models="loaded"`).
-- [ ] Deploy `frontend/` on **Vercel** with `BACKEND_INTERNAL_URL=https://<railway-backend-domain>` and `NEXT_PUBLIC_API_URL` **unset** so `src/proxy.ts` rewrites `/api/:path*` at runtime cleanly over same origin (note: changing `BACKEND_INTERNAL_URL` takes effect at runtime without rebuilding `.next`).
-- [ ] Smoke-test end-to-end on the deployed Vercel URL: `/register` (institutions + departments dropdowns, student registration & verification, faculty pending flow), `/login`, page reload session persistence (`/api/auth/refresh`), role redirect guards, and `/app/scan`.
+- Full step-by-step free deployment walkthrough (GitHub, Supabase DB + Private Storage, Brevo HTTPS, Render Free, Vercel Hobby): [docs/FREE_DEPLOYMENT.md](file:///c:/Users/mdars/OneDrive/Desktop/Forge%20Hacktathon%202/Forge_Hackathon/docs/FREE_DEPLOYMENT.md)
+- Complete environment variable reference (without secret values): [docs/ENVIRONMENT_SETUP.md](file:///c:/Users/mdars/OneDrive/Desktop/Forge%20Hacktathon%202/Forge_Hackathon/docs/ENVIRONMENT_SETUP.md)
+- Project architecture, rule weights, and module plan: [docs/PROJECT_CONTEXT.md](file:///c:/Users/mdars/OneDrive/Desktop/Forge%20Hacktathon%202/Forge_Hackathon/docs/PROJECT_CONTEXT.md)

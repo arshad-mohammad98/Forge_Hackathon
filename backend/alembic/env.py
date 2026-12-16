@@ -64,10 +64,16 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
+    connect_args = (
+        {"prepare_threshold": None}
+        if _normalized_db_url.startswith("postgresql+psycopg")
+        else {}
+    )
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     with connectable.connect() as connection:

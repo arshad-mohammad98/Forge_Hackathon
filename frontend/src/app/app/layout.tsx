@@ -1,31 +1,66 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { AppShell } from "@/components/app/app-shell";
+import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import { buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 
 /**
  * Route protection guard for /app/*.
  * Redirects unauthenticated sessions to /login after cookie/token bootstrap finishes.
+ * Preserves session view when backend is only waking from free-tier sleep.
  * The backend remains the authoritative source of truth for authorization.
  */
 function AppAuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, bootstrapStatus, wakeState, retryBootstrap } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && !user) {
+    if (!isLoading && bootstrapStatus === "ready" && !user) {
       const nextTarget =
         pathname && pathname.startsWith("/app") && !pathname.startsWith("//")
           ? `/login?next=${encodeURIComponent(pathname)}`
           : "/login";
       router.replace(nextTarget);
     }
-  }, [isLoading, user, pathname, router]);
+  }, [isLoading, bootstrapStatus, user, pathname, router]);
+
+  if (bootstrapStatus === "waking" || bootstrapStatus === "unavailable") {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
+        <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface p-6 shadow-sm">
+          <div className="space-y-1 text-center">
+            <p className="font-serif text-lg font-semibold text-foreground">
+              {BRAND_NAME}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Preparing your institutional portal session
+            </p>
+          </div>
+          <BackendStartupBanner
+            wakeState={wakeState}
+            onRetry={() => void retryBootstrap()}
+          />
+          {bootstrapStatus === "unavailable" && (
+            <div className="flex justify-center pt-1">
+              <Link
+                href="/login"
+                className={buttonVariants({ variant: "ghost", size: "sm" })}
+              >
+                Go to sign in
+              </Link>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (isLoading) {
     return (

@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 import logging
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 import warnings
 
 from pydantic import AliasChoices, Field
@@ -13,14 +14,43 @@ PLACEHOLDER_SECRET_KEY = "replace-with-a-secure-random-secret-key"
 PLACEHOLDER_SEED_PASSWORD = "replace-with-dev-seed-password"
 
 
-def normalize_database_url(raw_url: str) -> str:
-    """Normalize PostgreSQL URLs for SQLAlchemy + psycopg v3 portability."""
+def normalize_database_url(raw_url: str, *, ssl_mode: str = "") -> str:
+    """Normalize PostgreSQL URLs for SQLAlchemy + psycopg v3 portability and TLS."""
     url = raw_url.strip()
     if url.startswith("postgres://"):
-        return "postgresql+psycopg://" + url[len("postgres://") :]
-    if url.startswith("postgresql://"):
-        return "postgresql+psycopg://" + url[len("postgresql://") :]
-    return url
+        url = "postgresql+psycopg://" + url[len("postgres://") :]
+    elif url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://") :]
+
+    if not url.startswith("postgresql+psycopg://"):
+        return url
+
+    parsed = urlsplit(url)
+    query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
+    has_sslmode = any(k.lower() == "sslmode" for k, _ in query_pairs)
+    if has_sslmode:
+        return url
+
+    hostname = (parsed.hostname or "").lower()
+    requested_mode = ssl_mode.strip()
+    if not requested_mode and (
+        hostname.endswith(".supabase.co") or hostname.endswith(".supabase.com")
+    ):
+        requested_mode = "require"
+
+    if not requested_mode:
+        return url
+
+    query_pairs.append(("sslmode", requested_mode))
+    return urlunsplit(
+        (
+            parsed.scheme,
+            parsed.netloc,
+            parsed.path,
+            urlencode(query_pairs),
+            parsed.fragment,
+        )
+    )
 
 
 def parse_cors_origins(raw: str) -> list[str]:
@@ -50,6 +80,11 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("ENV", "APP_ENV"),
     )
     DATABASE_URL: str = "sqlite:///./cyber_platform.db"
+    DB_SSL_MODE: str = ""
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 5
+    DB_POOL_RECYCLE: int = 300
+
     SECRET_KEY: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -69,8 +104,26 @@ class Settings(BaseSettings):
     ENABLE_TEST_ROUTES: bool = False
     SHARE_MODE: bool = False
 
-    # Email delivery backend ("console", "smtp", or "noop")
+    # Attachment storage backend ("local" for dev, "supabase" for private cloud bucket)
+    STORAGE_BACKEND: str = "local"
+    SUPABASE_URL: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "incident-attachments"
+
+    # Trusted ML artifact provisioning URLs & SHA-256 checksums (optional)
+    ML_URL_MODEL_URL: str = ""
+    ML_URL_MODEL_SHA256: str = ""
+    ML_MESSAGE_MODEL_URL: str = ""
+    ML_MESSAGE_MODEL_SHA256: str = ""
+    ML_METRICS_URL: str = ""
+
+    # Email delivery backend ("console", "brevo", "smtp", or "noop")
     EMAIL_BACKEND: str = "console"
+    BREVO_API_KEY: str = ""
+    BREVO_SENDER_EMAIL: str = ""
+    BREVO_SENDER_NAME: str = "CampusGuard"
+    BREVO_API_URL: str = "https://api.brevo.com/v3/smtp/email"
+
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587
     SMTP_USER: str = ""
@@ -90,8 +143,12 @@ class Settings(BaseSettings):
 
     @property
     def normalized_database_url(self) -> str:
-        """Database URL normalized for SQLite or PostgreSQL (psycopg)."""
-        return normalize_database_url(self.DATABASE_URL)
+        """Database URL normalized for SQLite or PostgreSQL (psycopg + SSL)."""
+        effective_ssl = self.DB_SSL_MODE.strip()
+        if not effective_ssl and self.ENV.strip().lower() == "production":
+            # Default to TLS in production unless explicitly overridden in DATABASE_URL.
+            effective_ssl = "require"
+        return normalize_database_url(self.DATABASE_URL, ssl_mode=effective_ssl)
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -106,22 +163,49 @@ class Settings(BaseSettings):
 
 
 def validate_runtime_security(cfg: Settings) -> None:
-    """Validate security-critical startup settings and warn on unsafe sharing defaults."""
+    """Validate security-critical startup settings and warn on unsafe defaults."""
     parse_cors_origins(cfg.CORS_ORIGINS)
 
-    if cfg.ENV.strip().lower() == "production":
+    is_prod = cfg.ENV.strip().lower() == "production"
+    email_backend = cfg.EMAIL_BACKEND.strip().lower()
+    storage_backend = cfg.STORAGE_BACKEND.strip().lower()
+
+    if is_prod:
         key = cfg.SECRET_KEY.strip()
         if not key or key == PLACEHOLDER_SECRET_KEY:
             raise RuntimeError(
                 "SECRET_KEY must be configured with a secure non-placeholder value "
                 "when ENV=production."
             )
-        if cfg.EMAIL_BACKEND.strip().lower() == "console":
-            msg = (
+        if email_backend == "console":
+            logger.warning(
                 "EMAIL_BACKEND=console is disabled when ENV=production so "
-                "verification tokens cannot appear in logs; configure SMTP."
+                "verification tokens cannot appear in logs; configure brevo or smtp."
             )
-            logger.warning(msg)
+        elif email_backend == "smtp":
+            logger.warning(
+                "EMAIL_BACKEND=smtp may fail on Render Free outbound ports; "
+                "EMAIL_BACKEND=brevo HTTPS API is recommended."
+            )
+        if storage_backend == "local":
+            logger.warning(
+                "STORAGE_BACKEND=local writes to ephemeral container disk; "
+                "configure STORAGE_BACKEND=supabase for persistent attachments."
+            )
+
+    if email_backend == "brevo" and (
+        not cfg.BREVO_API_KEY.strip() or not cfg.BREVO_SENDER_EMAIL.strip()
+    ):
+        logger.warning(
+            "EMAIL_BACKEND=brevo requires BREVO_API_KEY and BREVO_SENDER_EMAIL."
+        )
+
+    if storage_backend == "supabase" and (
+        not cfg.SUPABASE_URL.strip() or not cfg.SUPABASE_SERVICE_ROLE_KEY.strip()
+    ):
+        logger.warning(
+            "STORAGE_BACKEND=supabase requires SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY."
+        )
 
     if cfg.SHARE_MODE:
         seed_pw = cfg.SEED_DEFAULT_PASSWORD.strip()

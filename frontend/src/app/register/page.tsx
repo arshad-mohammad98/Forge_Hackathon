@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 
+import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import {
@@ -26,8 +27,14 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
+import {
+  fetchWithColdStartRecovery,
+  INITIAL_WAKE_STATE,
+  waitForBackendReady,
+  type BackendWakeState,
+} from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import {
@@ -163,6 +170,15 @@ export default function RegisterPage() {
   const [resendingVerification, setResendingVerification] = useState(false);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
+  const [wakeState, setWakeState] =
+    useState<BackendWakeState>(INITIAL_WAKE_STATE);
+  const wakeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      wakeAbortRef.current?.abort();
+    };
+  }, []);
 
   const fetchInstitutions = () =>
     apiFetch<InstitutionOption[]>("/api/institutions", {
@@ -171,11 +187,19 @@ export default function RegisterPage() {
     });
 
   const handleRetryInstitutions = async () => {
+    wakeAbortRef.current?.abort();
+    const controller = new AbortController();
+    wakeAbortRef.current = controller;
     setInstitutionsLoading(true);
     setInstitutionsError(null);
+    setWakeState(INITIAL_WAKE_STATE);
     try {
-      const data = await fetchInstitutions();
+      const data = await fetchWithColdStartRecovery(fetchInstitutions, {
+        onProgress: setWakeState,
+        signal: controller.signal,
+      });
       setInstitutions(data);
+      setWakeState(INITIAL_WAKE_STATE);
     } catch (err) {
       setInstitutionsError(
         formatApiError(
@@ -193,14 +217,19 @@ export default function RegisterPage() {
     setDepartmentsLoading(true);
     setDepartmentsError(null);
     try {
-      const data = await apiFetch<DepartmentOption[]>(
-        `/api/institutions/${form.institutionId}/departments`,
-        {
-          skipAuth: true,
-          skipAuthRedirect: true,
-        },
+      const data = await fetchWithColdStartRecovery(
+        () =>
+          apiFetch<DepartmentOption[]>(
+            `/api/institutions/${form.institutionId}/departments`,
+            {
+              skipAuth: true,
+              skipAuthRedirect: true,
+            },
+          ),
+        { onProgress: setWakeState },
       );
       setDepartments(data);
+      setWakeState(INITIAL_WAKE_STATE);
     } catch (err) {
       setDepartments([]);
       setDepartmentsError(
@@ -215,16 +244,24 @@ export default function RegisterPage() {
   };
 
   useEffect(() => {
-    let cancelled = false;
-    fetchInstitutions()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(fetchInstitutions, {
+      onProgress: (state) => {
+        if (!controller.signal.aborted) {
+          setWakeState(state);
+        }
+      },
+      signal: controller.signal,
+    })
       .then((data) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setInstitutions(data);
           setInstitutionsError(null);
+          setWakeState(INITIAL_WAKE_STATE);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setInstitutionsError(
             formatApiError(
               err,
@@ -234,12 +271,12 @@ export default function RegisterPage() {
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setInstitutionsLoading(false);
         }
       });
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -248,22 +285,35 @@ export default function RegisterPage() {
       return;
     }
 
-    let cancelled = false;
-    apiFetch<DepartmentOption[]>(
-      `/api/institutions/${form.institutionId}/departments`,
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () =>
+        apiFetch<DepartmentOption[]>(
+          `/api/institutions/${form.institutionId}/departments`,
+          {
+            skipAuth: true,
+            skipAuthRedirect: true,
+            signal: controller.signal,
+          },
+        ),
       {
-        skipAuth: true,
-        skipAuthRedirect: true,
+        onProgress: (state) => {
+          if (!controller.signal.aborted) {
+            setWakeState(state);
+          }
+        },
+        signal: controller.signal,
       },
     )
       .then((data) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDepartments(data);
           setDepartmentsError(null);
+          setWakeState(INITIAL_WAKE_STATE);
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDepartments([]);
           setDepartmentsError(
             formatApiError(
@@ -274,13 +324,13 @@ export default function RegisterPage() {
         }
       })
       .finally(() => {
-        if (!cancelled) {
+        if (!controller.signal.aborted) {
           setDepartmentsLoading(false);
         }
       });
 
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [form.institutionId]);
 
@@ -512,7 +562,22 @@ export default function RegisterPage() {
         adminInvitationCode: "",
       }));
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (isTransientError(err)) {
+        setServerError(
+          "The security service is waking up from inactivity and your registration was not repeated automatically. Wait for readiness below, then submit again.",
+        );
+        wakeAbortRef.current?.abort();
+        const controller = new AbortController();
+        wakeAbortRef.current = controller;
+        void waitForBackendReady({
+          onProgress: (state) => {
+            if (!controller.signal.aborted) {
+              setWakeState(state);
+            }
+          },
+          signal: controller.signal,
+        });
+      } else if (err instanceof ApiError) {
         const mapped = mapBackendFieldErrors(err.fieldErrors, selectedRole);
         if (Object.keys(mapped).length > 0) {
           setErrors((prev) => ({ ...prev, ...mapped }));
@@ -615,6 +680,11 @@ export default function RegisterPage() {
                 onSelectRole={handleRoleChange}
               />
             </div>
+
+            <BackendStartupBanner
+              wakeState={wakeState}
+              onRetry={() => void handleRetryInstitutions()}
+            />
 
             {institutionsError && (
               <div

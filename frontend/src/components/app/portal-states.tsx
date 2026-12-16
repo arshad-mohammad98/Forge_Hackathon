@@ -11,7 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ApiError } from "@/lib/api";
+import { ApiError, isTransientError } from "@/lib/api";
+import { formatApiError } from "@/lib/api/error-messages";
 
 export function formatPortalDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -71,27 +72,37 @@ export function PortalErrorState({
   const status = error instanceof ApiError ? error.status : null;
   const isForbidden = status === 403;
   const isNotFound = status === 404;
+  const transient = isTransientError(error);
 
   const title = isForbidden
     ? "Not authorized"
     : isNotFound
       ? "Record not found"
-      : "Unable to load data";
+      : transient
+        ? "Service temporarily unavailable"
+        : "Unable to load data";
   const description = isForbidden
     ? "You do not have permission to access this resource."
     : isNotFound
       ? "The requested record does not exist or belongs to another institution."
-      : error instanceof Error
-        ? error.message
-        : "An unexpected error occurred while contacting the backend.";
+      : formatApiError(
+          error,
+          "An unexpected error occurred while contacting the backend.",
+        );
 
   return (
     <div className="mx-auto max-w-xl py-8">
       <Card>
         <CardHeader className="border-b border-border">
           <div className="flex items-center justify-between gap-2">
-            <CardTitle className="text-lg text-danger">{title}</CardTitle>
-            {status && <Badge variant="destructive">HTTP {status}</Badge>}
+            <CardTitle
+              className={transient ? "text-lg text-warning" : "text-lg text-danger"}
+            >
+              {title}
+            </CardTitle>
+            {status && !transient && (
+              <Badge variant="destructive">HTTP {status}</Badge>
+            )}
           </div>
           <CardDescription>{description}</CardDescription>
         </CardHeader>

@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -174,7 +174,7 @@ def add_reporter_note(
     )
 
 
-@router.get("/{incident_id}/attachments/{attachment_id}")
+@router.get("/{incident_id}/attachments/{attachment_id}", response_model=None)
 def download_incident_attachment(
     incident_id: str,
     attachment_id: str,
@@ -183,22 +183,30 @@ def download_incident_attachment(
     ),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     """Stream an incident image attachment after checking reporter/admin scoping."""
-    attachment, disk_path = incident_service.get_accessible_attachment(
+    attachment, download = incident_service.get_accessible_attachment(
         db,
         incident_id=incident_id,
         attachment_id=attachment_id,
         actor=actor,
         institution_scope=institution_scope,
     )
-    return FileResponse(
-        path=disk_path,
+    headers = {
+        "Content-Disposition": build_safe_content_disposition(
+            attachment.original_filename
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    if download.local_path is not None:
+        return FileResponse(
+            path=download.local_path,
+            media_type=attachment.content_type,
+            headers=headers,
+        )
+    return Response(
+        content=download.content_bytes or b"",
         media_type=attachment.content_type,
-        headers={
-            "Content-Disposition": build_safe_content_disposition(
-                attachment.original_filename
-            ),
-            "X-Content-Type-Options": "nosniff",
-        },
+        headers=headers,
     )

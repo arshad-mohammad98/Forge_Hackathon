@@ -889,7 +889,12 @@ function SecuritySignalsContent() {
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Badge
                   variant={
-                    modelInfo.data_source === "synthetic" ? "warning" : "success"
+                    modelInfo.degraded_mode ||
+                    modelInfo.data_source === "synthetic" ||
+                    modelInfo.data_source === "rules-only" ||
+                    modelInfo.data_source === "partial"
+                      ? "warning"
+                      : "success"
                   }
                 >
                   Data source: {modelInfo.data_source}
@@ -910,7 +915,13 @@ function SecuritySignalsContent() {
             <TableRowsSkeleton rows={3} />
           ) : (
             <>
-              {modelInfo.data_source === "synthetic" && (
+              {modelInfo.degraded_mode && (
+                <div className="rounded-md border border-warning/30 bg-warning-subtle px-4 py-3 text-xs text-warning">
+                  {modelInfo.degraded_reason ??
+                    "One or more ML classifier artifacts are currently unavailable; threat analysis is running in degraded rules-only fallback mode. Any offline evaluation metrics shown below are archived reference figures and not currently serving ML scores."}
+                </div>
+              )}
+              {modelInfo.data_source === "synthetic" && !modelInfo.degraded_mode && (
                 <div className="rounded-md border border-border bg-warning-subtle px-4 py-3 text-xs text-warning">
                   Models are currently trained on synthetic fallback data rather than real external datasets. Metrics shown below reflect synthetic evaluation only.
                 </div>

@@ -84,6 +84,9 @@ export interface ModelInfoResponse {
   model_version: string;
   threat_model_version?: string;
   data_source: string;
+  models_loaded?: Record<string, boolean>;
+  degraded_mode?: boolean;
+  degraded_reason?: string | null;
   dataset_names: Record<string, string>;
   trained_at: string | null;
   feature_set: string | null;

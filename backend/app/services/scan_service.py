@@ -186,25 +186,53 @@ def list_user_scan_history(
 
 
 def get_model_info(models_dir: Path | None = None) -> ModelInfoResponse:
-    """Load ML metrics, feature set, removed features, and active model version."""
+    """Load ML metrics, loaded artifact status, feature set, and degraded mode flags."""
     base_dir = models_dir or get_models_dir()
     metrics_path = base_dir / "metrics.json"
-    if not metrics_path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Model metadata is currently unavailable.",
-        )
+    metrics: dict[str, Any] = {}
+    if metrics_path.is_file():
+        metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
 
-    metrics: dict[str, Any] = json.loads(metrics_path.read_text(encoding="utf-8"))
     url_bundle = _load_joblib_bundle(str(base_dir / "url_model.joblib"))
     msg_bundle = _load_joblib_bundle(str(base_dir / "message_model.joblib"))
 
+    models_loaded = {
+        "url_classifier": url_bundle is not None,
+        "message_classifier": msg_bundle is not None,
+    }
+
     versions: list[str] = []
     if msg_bundle is not None:
-        versions.append(str(msg_bundle.get("model_version", "msg-tfidf-logreg-v1")))
+        versions.append(str(msg_bundle.get("model_version", "msg-tfidf-logreg-v2")))
     if url_bundle is not None:
-        versions.append(str(url_bundle.get("model_version", "url-rf-set-e-v1")))
+        versions.append(str(url_bundle.get("model_version", "url-rf-set-e-v3")))
     model_version = "+".join(versions) if versions else "rules-only"
+
+    missing_files: list[str] = []
+    if url_bundle is None:
+        missing_files.append("url_model.joblib")
+    if msg_bundle is None:
+        missing_files.append("message_model.joblib")
+
+    degraded_mode = len(missing_files) > 0
+    degraded_reason: str | None = None
+    if len(missing_files) == 2:
+        degraded_reason = (
+            "Trained ML model artifacts (url_model.joblib, message_model.joblib) are unavailable; "
+            "scans use deterministic rules-only fallback scoring without ML probabilities."
+        )
+    elif len(missing_files) == 1:
+        degraded_reason = (
+            f"ML artifact {missing_files[0]} is unavailable; affected scans fall back "
+            "to deterministic rules only."
+        )
+
+    if len(missing_files) == 2:
+        data_source = "rules-only"
+    elif len(missing_files) == 1:
+        data_source = "partial"
+    else:
+        data_source = str(metrics.get("data_source", "unknown"))
 
     urls_meta = metrics.get("urls", {}) if isinstance(metrics.get("urls"), dict) else {}
     dataset_names = metrics.get("dataset_names", {})
@@ -214,7 +242,10 @@ def get_model_info(models_dir: Path | None = None) -> ModelInfoResponse:
     return ModelInfoResponse(
         model_version=model_version,
         threat_model_version=str(metrics.get("threat_model_version", "rules-only")),
-        data_source=str(metrics.get("data_source", "unknown")),
+        data_source=data_source,
+        models_loaded=models_loaded,
+        degraded_mode=degraded_mode,
+        degraded_reason=degraded_reason,
         dataset_names={str(k): str(v) for k, v in dataset_names.items()},
         trained_at=str(metrics["trained_at"]) if metrics.get("trained_at") else None,
         feature_set=str(urls_meta["feature_set"]) if urls_meta.get("feature_set") else None,

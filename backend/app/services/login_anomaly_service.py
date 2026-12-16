@@ -29,8 +29,6 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
-import numpy as np
-from sklearn.ensemble import IsolationForest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
@@ -263,6 +261,9 @@ def _compute_daily_isolation_forest_scores(
 
     if len(grouped) < MIN_IF_SAMPLE_DAYS:
         return {}, False
+
+    import numpy as np
+    from sklearn.ensemble import IsolationForest
 
     keys = sorted(grouped.keys(), key=lambda item: (item[0], item[1]))
     features: list[list[float]] = []
