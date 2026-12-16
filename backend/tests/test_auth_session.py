@@ -22,7 +22,7 @@ from app.core.security import (
     hash_password,
     hash_token,
 )
-from app.main import app
+from app.main import app, create_app
 from app.models import (
     AccountStatus,
     AuditLog,
@@ -357,16 +357,36 @@ def test_rbac_routes_expired_tampered_tokens_and_suspended_db_check(
     admin_token = _login(client, users["admin"].email).json()["access_token"]
     super_token = _login(client, users["super_admin"].email).json()["access_token"]
 
-    # Student allowed on student-only, forbidden on admin-only.
+    # Default development app keeps /api/_test/* disabled unless ENABLE_TEST_ROUTES=true.
     assert (
         client.get(
+            "/api/_test/student-only",
+            headers={"Authorization": f"Bearer {student_token}"},
+        ).status_code
+        == 404
+    )
+
+    test_routes_app = create_app(Settings(ENV="development", ENABLE_TEST_ROUTES=True))
+
+    def _override_get_db() -> Generator[Session, None, None]:
+        try:
+            yield db
+        finally:
+            pass
+
+    test_routes_app.dependency_overrides[get_db] = _override_get_db
+    test_client = TestClient(test_routes_app)
+
+    # Student allowed on student-only, forbidden on admin-only when test routes are enabled.
+    assert (
+        test_client.get(
             "/api/_test/student-only",
             headers={"Authorization": f"Bearer {student_token}"},
         ).status_code
         == 200
     )
     assert (
-        client.get(
+        test_client.get(
             "/api/_test/admin-only",
             headers={"Authorization": f"Bearer {student_token}"},
         ).status_code
@@ -375,14 +395,14 @@ def test_rbac_routes_expired_tampered_tokens_and_suspended_db_check(
 
     # Admin allowed on admin-only, forbidden on super-admin-only.
     assert (
-        client.get(
+        test_client.get(
             "/api/_test/admin-only",
             headers={"Authorization": f"Bearer {admin_token}"},
         ).status_code
         == 200
     )
     assert (
-        client.get(
+        test_client.get(
             "/api/_test/super-admin-only",
             headers={"Authorization": f"Bearer {admin_token}"},
         ).status_code
@@ -390,7 +410,7 @@ def test_rbac_routes_expired_tampered_tokens_and_suspended_db_check(
     )
 
     # Super admin allowed on super-admin-only with institution_id None.
-    sa_resp = client.get(
+    sa_resp = test_client.get(
         "/api/_test/super-admin-only",
         headers={"Authorization": f"Bearer {super_token}"},
     )

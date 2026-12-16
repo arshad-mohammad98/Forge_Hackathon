@@ -1,9 +1,22 @@
-"""Email delivery abstraction with a dev-only console backend."""
+"""Email delivery abstraction supporting dev console, SMTP, and noop backends."""
 
+from email.message import EmailMessage
+import logging
+import smtplib
+import ssl
 from typing import Protocol
 from urllib.parse import quote
 
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+def _recipient_domain(recipient_email: str) -> str:
+    """Extract only the domain portion for safe logging without PII/tokens."""
+    if "@" in recipient_email:
+        return recipient_email.rsplit("@", 1)[-1].strip().lower()
+    return "unknown"
 
 
 class EmailService(Protocol):
@@ -26,19 +39,19 @@ class EmailService(Protocol):
 class ConsoleEmailService:
     """Development email backend writing verification links and alerts to stdout."""
 
-    def __init__(self, frontend_url: str, app_env: str) -> None:
-        self.frontend_url = frontend_url.rstrip("/")
+    def __init__(self, frontend_base_url: str, app_env: str) -> None:
+        self.frontend_base_url = frontend_base_url.rstrip("/")
         self.app_env = app_env.lower()
 
     def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
         """Print verification link to server console in non-production dev mode."""
         if self.app_env == "production":
             raise RuntimeError(
-                "ConsoleEmailService cannot print tokens when APP_ENV=production."
+                "ConsoleEmailService cannot print tokens when ENV=production."
             )
 
         verification_link = (
-            f"{self.frontend_url}/verify-email?token={quote(raw_token, safe='')}"
+            f"{self.frontend_base_url}/verify-email?token={quote(raw_token, safe='')}"
         )
 
         # DEV-ONLY EXCEPTION to the "never log tokens" rule:
@@ -64,14 +77,127 @@ class ConsoleEmailService:
         """Print approval/rejection notification email to console in dev mode."""
         decision = "Approved" if approved else "Rejected"
         reason_line = f"\nReason: {reason}" if reason else ""
+        sign_in_line = (
+            f"\nSign in Link: {self.frontend_base_url}/login" if approved else ""
+        )
         print(
             f"\n--- [DEV EMAIL] Account {decision} ---\n"
             f"To: {recipient_email}\n"
-            f"Hello {full_name}, your CyberShield Campus account has been {decision.lower()}."
-            f"{reason_line}\n"
+            f"Hello {full_name}, your CampusGuard account has been {decision.lower()}."
+            f"{sign_in_line}{reason_line}\n"
             "----------------------------------------",
             flush=True,
         )
+
+
+class SMTPEmailService:
+    """Real transactional email delivery backend using Python stdlib smtplib."""
+
+    def __init__(
+        self,
+        *,
+        frontend_base_url: str,
+        host: str,
+        port: int,
+        user: str,
+        password: str,
+        from_address: str,
+        starttls: bool = True,
+        timeout_seconds: float = 15.0,
+    ) -> None:
+        self.frontend_base_url = frontend_base_url.rstrip("/")
+        self.host = host.strip()
+        self.port = port
+        self.user = user.strip()
+        self.password = password
+        self.from_address = (from_address or self.user).strip()
+        self.starttls = starttls
+        self.timeout_seconds = timeout_seconds
+
+        if not self.host:
+            raise RuntimeError("SMTP_HOST must be configured when EMAIL_BACKEND=smtp.")
+        if not self.from_address:
+            raise RuntimeError("SMTP_FROM must be configured when EMAIL_BACKEND=smtp.")
+
+    def _deliver_message(self, message: EmailMessage, email_kind: str) -> None:
+        recipient = str(message.get("To", ""))
+        domain = _recipient_domain(recipient)
+        context = ssl.create_default_context()
+        try:
+            if self.port == 465 and not self.starttls:
+                with smtplib.SMTP_SSL(
+                    self.host,
+                    self.port,
+                    timeout=self.timeout_seconds,
+                    context=context,
+                ) as server:
+                    if self.user and self.password:
+                        server.login(self.user, self.password)
+                    server.send_message(message)
+            else:
+                with smtplib.SMTP(
+                    self.host,
+                    self.port,
+                    timeout=self.timeout_seconds,
+                ) as server:
+                    server.ehlo()
+                    if self.starttls:
+                        server.starttls(context=context)
+                        server.ehlo()
+                    if self.user and self.password:
+                        server.login(self.user, self.password)
+                    server.send_message(message)
+        except (smtplib.SMTPException, OSError) as exc:
+            # Never log SMTP_PASSWORD, tokens, or verification URLs on delivery errors.
+            logger.warning(
+                "SMTP delivery failed for %s email to domain '%s' (%s).",
+                email_kind,
+                domain,
+                type(exc).__name__,
+            )
+
+    def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
+        """Send an account verification link generated from FRONTEND_BASE_URL."""
+        verification_link = (
+            f"{self.frontend_base_url}/verify-email?token={quote(raw_token, safe='')}"
+        )
+        msg = EmailMessage()
+        msg["Subject"] = "Verify your CampusGuard email address"
+        msg["From"] = self.from_address
+        msg["To"] = recipient_email
+        msg.set_content(
+            "Verify your email address to activate or advance your CampusGuard account:\n\n"
+            f"{verification_link}\n\n"
+            "This link expires in 24 hours. If you did not create an account, ignore this email."
+        )
+        self._deliver_message(msg, "verification")
+
+    def send_account_status_email(
+        self,
+        recipient_email: str,
+        *,
+        full_name: str,
+        approved: bool,
+        reason: str | None = None,
+    ) -> None:
+        """Send account approval or rejection notice with a FRONTEND_BASE_URL login link."""
+        decision = "approved" if approved else "rejected"
+        msg = EmailMessage()
+        msg["Subject"] = f"CampusGuard account {decision}"
+        msg["From"] = self.from_address
+        msg["To"] = recipient_email
+
+        lines = [
+            f"Hello {full_name},",
+            "",
+            f"Your CampusGuard institutional account has been {decision}.",
+        ]
+        if approved:
+            lines.append(f"Sign in here: {self.frontend_base_url}/login")
+        if reason:
+            lines.append(f"Reason: {reason}")
+        msg.set_content("\n".join(lines))
+        self._deliver_message(msg, f"account_{decision}")
 
 
 class NoopEmailService:
@@ -95,9 +221,20 @@ class NoopEmailService:
 
 def get_email_service() -> EmailService:
     """Return configured EmailService instance based on EMAIL_BACKEND."""
-    if settings.EMAIL_BACKEND.lower() == "console":
+    backend = settings.EMAIL_BACKEND.strip().lower()
+    if backend == "console":
         return ConsoleEmailService(
-            frontend_url=settings.FRONTEND_URL,
+            frontend_base_url=settings.FRONTEND_BASE_URL,
             app_env=settings.APP_ENV,
+        )
+    if backend == "smtp":
+        return SMTPEmailService(
+            frontend_base_url=settings.FRONTEND_BASE_URL,
+            host=settings.SMTP_HOST,
+            port=settings.SMTP_PORT,
+            user=settings.SMTP_USER,
+            password=settings.SMTP_PASSWORD,
+            from_address=settings.SMTP_FROM,
+            starttls=settings.SMTP_STARTTLS,
         )
     return NoopEmailService()

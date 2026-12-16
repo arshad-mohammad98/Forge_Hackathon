@@ -1,6 +1,14 @@
 """Admin user lifecycle, invitation management, and super-admin institution routes."""
 
-from fastapi import APIRouter, Body, Depends, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Body,
+    Depends,
+    Query,
+    Request,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_institution_scope, require_roles
@@ -77,6 +85,7 @@ def list_users(
 def approve_user(
     user_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
     institution_scope: str | None = Depends(get_institution_scope),
@@ -93,6 +102,7 @@ def approve_user(
         reason=payload.reason if payload else None,
         email_service=email_service,
         ip_address=_client_ip(request),
+        background_tasks=background_tasks,
     )
 
 
@@ -100,6 +110,7 @@ def approve_user(
 def reject_user(
     user_id: str,
     request: Request,
+    background_tasks: BackgroundTasks,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
     institution_scope: str | None = Depends(get_institution_scope),
@@ -116,6 +127,7 @@ def reject_user(
         reason=payload.reason if payload else None,
         email_service=email_service,
         ip_address=_client_ip(request),
+        background_tasks=background_tasks,
     )
 
 

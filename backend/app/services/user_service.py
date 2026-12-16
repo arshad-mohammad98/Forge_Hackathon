@@ -4,7 +4,7 @@ import secrets
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -94,6 +94,7 @@ def review_pending_user(
     reason: str | None,
     email_service: EmailService,
     ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> UserActionResponse:
     """Approve or reject a pending_approval user within strict role and tenant bounds."""
     target = require_institution_record(
@@ -151,12 +152,21 @@ def review_pending_user(
     db.commit()
     db.refresh(target)
 
-    email_service.send_account_status_email(
-        target.email,
-        full_name=target.full_name,
-        approved=approve,
-        reason=reason,
-    )
+    if background_tasks is not None:
+        background_tasks.add_task(
+            email_service.send_account_status_email,
+            target.email,
+            full_name=target.full_name,
+            approved=approve,
+            reason=reason,
+        )
+    else:
+        email_service.send_account_status_email(
+            target.email,
+            full_name=target.full_name,
+            approved=approve,
+            reason=reason,
+        )
     verb = "approved" if approve else "rejected"
     return UserActionResponse(
         message=f"User account {verb}.",

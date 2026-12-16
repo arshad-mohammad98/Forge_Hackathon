@@ -214,6 +214,15 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
+## Deployment and Sharing
+
+- **Single-Origin Next.js API Proxy:** `frontend/next.config.ts` rewrites `/api/:path*` server-side to `BACKEND_INTERNAL_URL` (default `http://127.0.0.1:8000`), and `frontend/src/lib/api.ts` defaults `API_BASE_URL` to `""` (relative same-origin paths, with `NEXT_PUBLIC_API_URL` kept strictly as an optional override). Multipart uploads, binary attachment downloads, CSV exports, and `httpOnly` refresh cookies (`Path=/api/auth`) flow over the single frontend host without exposing port `8000`. `ALLOWED_DEV_ORIGINS` populates Next.js `allowedDevOrigins` for tunnel dev sessions.
+- **Trusted Proxy IPs & CORS:** Uvicorn runs on loopback with `--host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1` so `login_history`, per-IP rate limits, and brute-force lockouts inspect each remote client's real IP via `X-Forwarded-For` without trusting spoofed headers from non-loopback peers. `CORS_ORIGINS` parses explicit comma-separated origins and forbids `"*"` when `allow_credentials=True`.
+- **HTTPS Cookies, Email Links & Background SMTP:** `COOKIE_SECURE` controls the `Secure` attribute on `refresh_token` cookies (`true` behind HTTPS tunnels/deployments) alongside `HttpOnly`, `SameSite=Lax`, and `Path=/api/auth`. `FRONTEND_BASE_URL` sets the base URL for all verification and account approval links across `ConsoleEmailService` (`EMAIL_BACKEND=console`, default) and `SMTPEmailService` (`EMAIL_BACKEND=smtp`, running via FastAPI `BackgroundTasks` without logging passwords or tokens).
+- **Sharing Safeguards:** `/api/_test/*` remains unmounted in development unless `ENABLE_TEST_ROUTES=true`. Setting `SHARE_MODE=true` disables `/docs`, `/redoc`, and `/openapi.json` and emits a startup warning if `SEED_DEFAULT_PASSWORD` still equals the placeholder value.
+
+---
+
 ## Modules (M1–M9)
 
 - **M1 — Auth, Roles, and Institutions:** Multi-institution tenancy, user registration/verification/approval lifecycle, JWT + refresh token authentication, and backend RBAC enforcement.

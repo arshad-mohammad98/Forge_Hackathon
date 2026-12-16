@@ -4,7 +4,7 @@ import logging
 import secrets
 from datetime import datetime, timedelta
 
-from fastapi import HTTPException, status
+from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -224,6 +224,7 @@ def _finalize_registration(
     now: datetime,
     ip_address: str | None,
     email_service: EmailService,
+    background_tasks: BackgroundTasks | None = None,
 ) -> RegisterResponse:
     """Issue verification token, log registration audit event, commit, and email user."""
     raw_token = _issue_verification_token(db, user.id, now)
@@ -238,7 +239,14 @@ def _finalize_registration(
         ip_address=ip_address,
     )
     db.commit()
-    email_service.send_verification_email(user.email, raw_token)
+    if background_tasks is not None:
+        background_tasks.add_task(
+            email_service.send_verification_email,
+            user.email,
+            raw_token,
+        )
+    else:
+        email_service.send_verification_email(user.email, raw_token)
     return RegisterResponse(
         message="Registration successful. Please verify your email address.",
         status=user.status,
@@ -251,6 +259,7 @@ def register_student(
     payload: StudentRegister,
     email_service: EmailService,
     ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> RegisterResponse:
     """Register a student user in pending_verification status and send verification link."""
     institution = _get_active_institution_and_verify_domain(
@@ -289,6 +298,7 @@ def register_student(
         now=now,
         ip_address=ip_address,
         email_service=email_service,
+        background_tasks=background_tasks,
     )
 
 
@@ -297,6 +307,7 @@ def register_faculty(
     payload: FacultyRegister,
     email_service: EmailService,
     ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> RegisterResponse:
     """Register a faculty user in pending_verification status and send verification link."""
     institution = _get_active_institution_and_verify_domain(
@@ -333,6 +344,7 @@ def register_faculty(
         now=now,
         ip_address=ip_address,
         email_service=email_service,
+        background_tasks=background_tasks,
     )
 
 
@@ -341,6 +353,7 @@ def register_admin(
     payload: AdminRegister,
     email_service: EmailService,
     ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
 ) -> RegisterResponse:
     """Register an invitation-only institution administrator in pending_verification status."""
     institution = _get_active_institution_and_verify_domain(
@@ -409,6 +422,7 @@ def register_admin(
         now=now,
         ip_address=ip_address,
         email_service=email_service,
+        background_tasks=background_tasks,
     )
 
 
@@ -471,6 +485,7 @@ def resend_verification(
     db: Session,
     email: str,
     email_service: EmailService,
+    background_tasks: BackgroundTasks | None = None,
 ) -> MessageResponse:
     """Issue a new verification token if an unverified account exists without leaking existence."""
     user = db.scalar(select(User).where(User.email == email))
@@ -491,7 +506,14 @@ def resend_verification(
         )
         raw_token = _issue_verification_token(db, user.id, now)
         db.commit()
-        email_service.send_verification_email(user.email, raw_token)
+        if background_tasks is not None:
+            background_tasks.add_task(
+                email_service.send_verification_email,
+                user.email,
+                raw_token,
+            )
+        else:
+            email_service.send_verification_email(user.email, raw_token)
 
     return MessageResponse(message=_GENERIC_RESEND_MESSAGE)
 

@@ -1,6 +1,14 @@
 """Authentication registration, verification, login, refresh, logout, and profile routes."""
 
-from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -46,7 +54,7 @@ def _set_refresh_cookie(response: Response, raw_refresh_token: str) -> None:
         value=raw_refresh_token,
         httponly=True,
         samesite="lax",
-        secure=settings.ENV.strip().lower() == "production",
+        secure=settings.COOKIE_SECURE,
         path=REFRESH_COOKIE_PATH,
         max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
     )
@@ -58,7 +66,7 @@ def _clear_refresh_cookie(response: Response) -> None:
         path=REFRESH_COOKIE_PATH,
         httponly=True,
         samesite="lax",
-        secure=settings.ENV.strip().lower() == "production",
+        secure=settings.COOKIE_SECURE,
     )
 
 
@@ -71,11 +79,18 @@ def _clear_refresh_cookie(response: Response) -> None:
 def register_student(
     payload: StudentRegister,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
 ) -> RegisterResponse:
     """Register a student account and trigger email verification."""
-    return auth_service.register_student(db, payload, email_service, _client_ip(request))
+    return auth_service.register_student(
+        db,
+        payload,
+        email_service,
+        _client_ip(request),
+        background_tasks=background_tasks,
+    )
 
 
 @router.post(
@@ -87,11 +102,18 @@ def register_student(
 def register_faculty(
     payload: FacultyRegister,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
 ) -> RegisterResponse:
     """Register a faculty account and trigger email verification."""
-    return auth_service.register_faculty(db, payload, email_service, _client_ip(request))
+    return auth_service.register_faculty(
+        db,
+        payload,
+        email_service,
+        _client_ip(request),
+        background_tasks=background_tasks,
+    )
 
 
 @router.post(
@@ -103,11 +125,18 @@ def register_faculty(
 def register_admin(
     payload: AdminRegister,
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
 ) -> RegisterResponse:
     """Register an invitation-only institution administrator account."""
-    return auth_service.register_admin(db, payload, email_service, _client_ip(request))
+    return auth_service.register_admin(
+        db,
+        payload,
+        email_service,
+        _client_ip(request),
+        background_tasks=background_tasks,
+    )
 
 
 @router.post(
@@ -133,11 +162,17 @@ def verify_email(
 )
 def resend_verification(
     payload: ResendVerificationRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
 ) -> MessageResponse:
     """Resend email verification instructions without enumerating accounts."""
-    return auth_service.resend_verification(db, payload.email, email_service)
+    return auth_service.resend_verification(
+        db,
+        payload.email,
+        email_service,
+        background_tasks=background_tasks,
+    )
 
 
 @router.post(

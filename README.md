@@ -56,7 +56,7 @@ python -m scripts.seed_dev
 python -m scripts.seed_demo_incidents
 python -m scripts.seed_demo_logins
 python -m app.ml.train
-uvicorn app.main:app --reload
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
 ```
 
 - **Health endpoint:** `http://localhost:8000/api/health`
@@ -100,7 +100,7 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-- **App URL:** `http://localhost:3000` (use `http://localhost:3000` so CORS and `httpOnly` cookies match `http://localhost:8000`).
+- **App URL:** `http://localhost:3000` (all browser requests target same-origin `/api/*` and are proxied to `BACKEND_INTERNAL_URL`, so port `8000` never needs public exposure; set `NEXT_PUBLIC_API_URL` only if you want a custom override).
 - **Build & lint verification:**
 
 ```powershell
@@ -108,6 +108,74 @@ cd frontend
 npm run lint
 npm run build
 ```
+
+## Sharing via Public Tunnel (Cloudflare / ngrok) & SMTP
+
+### 1. Architecture (Single Public URL, Loopback Backend)
+The browser always sends `/api/*` requests (including JSON calls, cookies, multipart uploads, and binary downloads) to the Next.js server, which rewrites `/api/:path*` to `BACKEND_INTERNAL_URL` (`http://127.0.0.1:8000`). **Do not expose port `8000` directly.**
+
+1. **Start the backend bound only to `127.0.0.1` with trusted proxy headers:**
+   ```powershell
+   cd backend
+   .\venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1
+   ```
+   Using `--proxy-headers --forwarded-allow-ips 127.0.0.1` lets `login_history`, rate limiters, and lockouts record each teammate's real client IP from `X-Forwarded-For` (never locking out everyone together as `127.0.0.1`) while rejecting spoofed headers from untrusted peers.
+
+2. **Start a public HTTPS tunnel targeting port `3000` only:**
+   - **Cloudflare quick tunnel (recommended):**
+     ```powershell
+     cloudflared tunnel --url http://localhost:3000
+     ```
+   - **Alternative (`ngrok`):**
+     ```powershell
+     ngrok http 3000
+     ```
+   Copy the generated HTTPS URL, e.g. `https://campus-security-demo.trycloudflare.com` (hostname `campus-security-demo.trycloudflare.com`).
+
+3. **Set tunnel environment values and restart servers:**
+   - In `backend/.env`:
+     ```env
+     FRONTEND_BASE_URL=https://campus-security-demo.trycloudflare.com
+     CORS_ORIGINS=https://campus-security-demo.trycloudflare.com
+     COOKIE_SECURE=true
+     SHARE_MODE=true
+     ENABLE_TEST_ROUTES=false
+     SEED_DEFAULT_PASSWORD=<non-placeholder-password>
+     ```
+     *Note:* `SHARE_MODE=true` disables `/docs`, `/redoc`, and `/openapi.json` and emits a startup warning if `SEED_DEFAULT_PASSWORD` is left as the placeholder.
+   - In `frontend/.env.local`:
+     ```env
+     BACKEND_INTERNAL_URL=http://127.0.0.1:8000
+     ALLOWED_DEV_ORIGINS=campus-security-demo.trycloudflare.com
+     # Leave NEXT_PUBLIC_API_URL unset so requests stay same-origin (/api/*)
+     ```
+   - Start frontend (`npm run start` after `npm run build`, or `npm run dev`).
+
+### 2. Optional Real SMTP Email (`EMAIL_BACKEND=smtp`)
+Verification and account approval emails run in FastAPI `BackgroundTasks` so slow SMTP connections never block HTTP responses, and passwords/tokens are never logged.
+
+Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
+- **Gmail App Password:** create a Google Account App Password (requires 2-Step Verification), then set:
+  ```env
+  EMAIL_BACKEND=smtp
+  SMTP_HOST=smtp.gmail.com
+  SMTP_PORT=587
+  SMTP_USER=your-address@gmail.com
+  SMTP_PASSWORD=<16-char-app-password>
+  SMTP_FROM=your-address@gmail.com
+  SMTP_STARTTLS=true
+  ```
+- **Brevo:** set `SMTP_HOST=smtp-relay.brevo.com`, `SMTP_PORT=587`, `SMTP_STARTTLS=true`, your Brevo SMTP login/key, and verified `SMTP_FROM`.
+- **Resend:** set `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=587`, `SMTP_USER=resend`, `SMTP_PASSWORD=<resend-api-key>`, `SMTP_STARTTLS=true`, and your verified `SMTP_FROM` domain.
+
+### Teammate Guide
+1. Open the shared HTTPS tunnel URL in your browser (port `8000` is never needed).
+2. Click **Create account** (`/register`) and pick **Student** or **Faculty**.
+3. Select an active institution from the dropdown (for example **Demo Institute of Technology** `DIT`) and enter an email whose domain matches (`@demo-it.edu` or `@sample-uni.edu`).
+4. Check your inbox (if SMTP is enabled) or ask the host for the verification link printed in the backend terminal (`EMAIL_BACKEND=console`), and open it to verify your email.
+   - **Students** become `active` immediately after verification.
+   - **Faculty** move to `pending_approval` and await an institution admin's approval on `/app/users`.
+5. Sign in on `/login` using your verified email and password.
 
 ## Documentation
 

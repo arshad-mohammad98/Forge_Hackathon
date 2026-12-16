@@ -21,42 +21,65 @@ from app.api.notifications import (
 )
 from app.api.scan import router as scan_router
 from app.api.users_admin import router as admin_router, superadmin_router
-from app.core.config import settings, validate_runtime_security
-
-
-@asynccontextmanager
-async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Validate critical security settings at application startup."""
-    validate_runtime_security(settings)
-    yield
-
-
-app = FastAPI(title="Cyber Platform API", lifespan=lifespan)
-
-# Restrict browser CORS strictly to the local Next.js frontend origin with credentials.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+from app.core.config import (
+    Settings,
+    parse_cors_origins,
+    settings,
+    validate_runtime_security,
 )
 
-app.include_router(health_router, prefix="/api")
-app.include_router(auth_router, prefix="/api")
-app.include_router(scan_router, prefix="/api")
-app.include_router(incidents_router, prefix="/api")
-app.include_router(institutions_router, prefix="/api")
-app.include_router(notifications_router, prefix="/api")
-app.include_router(faculty_router, prefix="/api")
-app.include_router(admin_router, prefix="/api")
-app.include_router(admin_incidents_router, prefix="/api")
-app.include_router(admin_security_router, prefix="/api")
-app.include_router(admin_dashboard_router, prefix="/api")
-app.include_router(admin_audit_router, prefix="/api")
-app.include_router(admin_announcements_router, prefix="/api")
-app.include_router(superadmin_router, prefix="/api")
 
-# Mount RBAC test routes ONLY in development mode; disable in all other environments.
-if settings.ENV.strip().lower() == "development":
-    app.include_router(dev_test.router, prefix="/api")
+def create_app(cfg: Settings | None = None) -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    active_cfg = cfg or settings
+    cors_origins = parse_cors_origins(active_cfg.CORS_ORIGINS)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        """Validate critical security settings at application startup."""
+        validate_runtime_security(active_cfg)
+        yield
+
+    fastapi_app = FastAPI(
+        title="Cyber Platform API",
+        lifespan=lifespan,
+        docs_url=None if active_cfg.SHARE_MODE else "/docs",
+        redoc_url=None if active_cfg.SHARE_MODE else "/redoc",
+        openapi_url=None if active_cfg.SHARE_MODE else "/openapi.json",
+    )
+
+    # Restrict browser CORS strictly to explicit allowed origins (never '*').
+    fastapi_app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    fastapi_app.include_router(health_router, prefix="/api")
+    fastapi_app.include_router(auth_router, prefix="/api")
+    fastapi_app.include_router(scan_router, prefix="/api")
+    fastapi_app.include_router(incidents_router, prefix="/api")
+    fastapi_app.include_router(institutions_router, prefix="/api")
+    fastapi_app.include_router(notifications_router, prefix="/api")
+    fastapi_app.include_router(faculty_router, prefix="/api")
+    fastapi_app.include_router(admin_router, prefix="/api")
+    fastapi_app.include_router(admin_incidents_router, prefix="/api")
+    fastapi_app.include_router(admin_security_router, prefix="/api")
+    fastapi_app.include_router(admin_dashboard_router, prefix="/api")
+    fastapi_app.include_router(admin_audit_router, prefix="/api")
+    fastapi_app.include_router(admin_announcements_router, prefix="/api")
+    fastapi_app.include_router(superadmin_router, prefix="/api")
+
+    # Mount RBAC test routes ONLY when explicitly enabled in development mode.
+    if (
+        active_cfg.ENV.strip().lower() == "development"
+        and active_cfg.ENABLE_TEST_ROUTES
+    ):
+        fastapi_app.include_router(dev_test.router, prefix="/api")
+
+    return fastapi_app
+
+
+app = create_app()
