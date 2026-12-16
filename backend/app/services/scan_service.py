@@ -22,13 +22,13 @@ from app.schemas.scan import (
     ScanResultResponse,
 )
 from app.services.analysis_service import (
-    DEFAULT_MODELS_DIR,
     AnalysisResult,
     AnalysisSignal,
     _load_joblib_bundle,
     analyze_content,
     analyze_url,
     extract_single_pure_url,
+    get_models_dir,
 )
 from app.services.common import write_audit_log
 
@@ -187,7 +187,7 @@ def list_user_scan_history(
 
 def get_model_info(models_dir: Path | None = None) -> ModelInfoResponse:
     """Load ML metrics, feature set, removed features, and active model version."""
-    base_dir = models_dir or DEFAULT_MODELS_DIR
+    base_dir = models_dir or get_models_dir()
     metrics_path = base_dir / "metrics.json"
     if not metrics_path.is_file():
         raise HTTPException(

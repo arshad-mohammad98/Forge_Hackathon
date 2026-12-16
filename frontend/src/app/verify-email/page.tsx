@@ -18,9 +18,11 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ApiError, apiFetch } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
+import { formatApiError } from "@/lib/api/error-messages";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
+import { isValidEmail } from "@/lib/validation";
 
 interface VerifyEmailResponse {
   message: string;
@@ -40,11 +42,16 @@ function VerifyEmailInner() {
   );
   const [result, setResult] = useState<VerifyEmailResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [resendEmail, setResendEmail] = useState("");
+  const [resending, setResending] = useState(false);
+  const [resendFeedback, setResendFeedback] = useState<string | null>(null);
+  const [resendError, setResendError] = useState<string | null>(null);
 
   // Guard against React StrictMode running verify twice for the single-use token.
   const attemptedTokenRef = useRef<string | null>(null);
 
   const verifyToken = async (tokenValue: string) => {
+    if (state === "verifying") return;
     setState("verifying");
     setErrorMessage(null);
     setResult(null);
@@ -62,9 +69,10 @@ function VerifyEmailInner() {
       setState("success");
     } catch (err) {
       setErrorMessage(
-        err instanceof ApiError
-          ? err.detail
-          : "Verification failed. Check that the backend is reachable.",
+        formatApiError(
+          err,
+          "Verification could not be completed. The link may have expired or already been used.",
+        ),
       );
       setState("error");
     }
@@ -95,9 +103,10 @@ function VerifyEmailInner() {
       .catch((err) => {
         if (!cancelled) {
           setErrorMessage(
-            err instanceof ApiError
-              ? err.detail
-              : "Verification failed. Check that the backend is reachable.",
+            formatApiError(
+              err,
+              "Verification could not be completed. The link may have expired or already been used.",
+            ),
           );
           setState("error");
         }
@@ -112,11 +121,51 @@ function VerifyEmailInner() {
     e.preventDefault();
     const cleaned = manualToken.trim();
     if (!cleaned) {
-      setErrorMessage("Paste the verification token from your email link.");
+      setErrorMessage("Paste the verification code from your email link.");
       setState("error");
       return;
     }
     await verifyToken(cleaned);
+  };
+
+  const handleResendVerification = async (
+    e: React.FormEvent<HTMLFormElement>,
+  ) => {
+    e.preventDefault();
+    if (resending) return;
+    const normalized = resendEmail.trim().toLowerCase();
+    setResendFeedback(null);
+    setResendError(null);
+    if (!isValidEmail(normalized)) {
+      setResendError("Enter a valid institutional email address.");
+      return;
+    }
+
+    setResending(true);
+    try {
+      const response = await apiFetch<{ message: string }>(
+        "/api/auth/resend-verification",
+        {
+          method: "POST",
+          body: JSON.stringify({ email: normalized }),
+          skipAuth: true,
+          skipAuthRedirect: true,
+        },
+      );
+      setResendFeedback(
+        response.message ||
+          "If an unverified account exists for that email, a fresh verification link has been sent.",
+      );
+    } catch (err) {
+      setResendError(
+        formatApiError(
+          err,
+          "Unable to resend verification instructions right now.",
+        ),
+      );
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
@@ -198,8 +247,8 @@ function VerifyEmailInner() {
               </h1>
               <CardTitle className="sr-only">Verify your email</CardTitle>
               <CardDescription>
-                Open the verification link from your registration console output
-                or paste the token below.
+                Open the verification link from your email or enter the
+                verification token below.
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
@@ -231,9 +280,51 @@ function VerifyEmailInner() {
                     onChange={(e) => setManualToken(e.target.value)}
                   />
                 </div>
-                <Button type="submit" className="w-full">
+                <Button
+                  type="submit"
+                  disabled={state !== "error" && state !== "idle"}
+                  className="w-full"
+                >
                   Verify email token
                 </Button>
+              </form>
+
+              <form
+                onSubmit={handleResendVerification}
+                noValidate
+                className="flex flex-col gap-2.5 rounded-md border border-border bg-background p-3.5"
+              >
+                <p className="text-xs font-medium text-foreground">
+                  Link expired or missing? Request a new verification email
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id="verify-resend-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@institution.edu"
+                    aria-label="Institutional email for resend"
+                    value={resendEmail}
+                    onChange={(e) => {
+                      setResendEmail(e.target.value);
+                      setResendError(null);
+                    }}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    disabled={resending}
+                    className="shrink-0"
+                  >
+                    {resending ? "Sending..." : "Resend link"}
+                  </Button>
+                </div>
+                {resendError && (
+                  <p className="text-xs text-danger">{resendError}</p>
+                )}
+                {resendFeedback && (
+                  <p className="text-xs text-success">{resendFeedback}</p>
+                )}
               </form>
 
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground">

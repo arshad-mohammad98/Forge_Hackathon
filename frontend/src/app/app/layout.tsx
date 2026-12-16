@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 
 import { AppShell } from "@/components/app/app-shell";
 import { useAuth } from "@/lib/auth";
@@ -14,13 +14,18 @@ import { BRAND_NAME } from "@/lib/brand";
  */
 function AppAuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { user, isLoading } = useAuth();
 
   useEffect(() => {
     if (!isLoading && !user) {
-      router.replace("/login");
+      const nextTarget =
+        pathname && pathname.startsWith("/app") && !pathname.startsWith("//")
+          ? `/login?next=${encodeURIComponent(pathname)}`
+          : "/login";
+      router.replace(nextTarget);
     }
-  }, [isLoading, user, router]);
+  }, [isLoading, user, pathname, router]);
 
   if (isLoading) {
     return (
@@ -52,13 +57,13 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
     );
   }
 
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-background" />}>
-      <AppShell>{children}</AppShell>
-    </Suspense>
-  );
+  return <AppShell>{children}</AppShell>;
 }
 
 export default function PortalLayout({ children }: { children: ReactNode }) {
-  return <AppAuthGuard>{children}</AppAuthGuard>;
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-background" />}>
+      <AppAuthGuard>{children}</AppAuthGuard>
+    </Suspense>
+  );
 }

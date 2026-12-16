@@ -2,10 +2,13 @@
 
 Usage:
     python -m scripts.seed_dev
+    python -m scripts.seed_dev --institutions-only
 
-Requires SEED_DEFAULT_PASSWORD to be set in the environment or `.env`.
+Requires SEED_DEFAULT_PASSWORD to be set in the environment or `.env` unless
+running with `--institutions-only` (recommended for initial production onboarding).
 """
 
+import argparse
 import os
 import secrets
 from dataclasses import dataclass
@@ -15,6 +18,7 @@ from dotenv import load_dotenv
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import PLACEHOLDER_SEED_PASSWORD, settings
 from app.core.database import SessionLocal
 from app.core.security import hash_password, hash_token
 from app.models import (
@@ -141,6 +145,17 @@ def _get_or_create_user(
     return user
 
 
+def seed_institutions_only(db: Session) -> SeedResult:
+    """Idempotently seed base active institutions and departments without creating users."""
+    result = SeedResult()
+    for name, code, domain, dept_names in INSTITUTIONS_DATA:
+        inst = _get_or_create_institution(db, name, code, domain, result)
+        for dept_name in dept_names:
+            _get_or_create_department(db, inst.id, dept_name, result)
+    db.commit()
+    return result
+
+
 def seed_dev_data(db: Session, default_password: str) -> SeedResult:
     """Seed institutions, departments, baseline users, and one admin invitation.
 
@@ -149,6 +164,13 @@ def seed_dev_data(db: Session, default_password: str) -> SeedResult:
     if not default_password:
         raise ValueError(
             "SEED_DEFAULT_PASSWORD must be set before running seed_dev."
+        )
+    if (
+        settings.ENV.strip().lower() == "production"
+        and default_password.strip() == PLACEHOLDER_SEED_PASSWORD
+    ):
+        raise ValueError(
+            "SEED_DEFAULT_PASSWORD cannot use the placeholder value when ENV=production."
         )
 
     result = SeedResult()
@@ -272,13 +294,32 @@ def seed_dev_data(db: Session, default_password: str) -> SeedResult:
 
 
 def main() -> None:
-    """CLI entrypoint for seeding local development data."""
+    """CLI entrypoint for seeding institutions or full local development data."""
     load_dotenv()
+    parser = argparse.ArgumentParser(
+        description="Idempotently seed institutions, departments, and optional dev users."
+    )
+    parser.add_argument(
+        "--institutions-only",
+        action="store_true",
+        help="Seed only active institutions and departments without creating passworded user accounts.",
+    )
+    args = parser.parse_args()
+
+    if args.institutions_only:
+        with SessionLocal() as db:
+            result = seed_institutions_only(db)
+        print(
+            f"Institution seed complete: institutions+={result.institutions_created}, "
+            f"departments+={result.departments_created}"
+        )
+        return
+
     default_password = os.getenv("SEED_DEFAULT_PASSWORD", "").strip()
     if not default_password:
         raise SystemExit(
             "Error: SEED_DEFAULT_PASSWORD environment variable is required "
-            "(set it in .env or shell)."
+            "(set it in .env or shell, or pass --institutions-only)."
         )
 
     with SessionLocal() as db:

@@ -1,9 +1,5 @@
 import type { NextConfig } from "next";
 
-const backendInternalUrl = (
-  process.env.BACKEND_INTERNAL_URL || "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
-
 function parseAllowedDevOrigins(raw: string | undefined): string[] {
   if (!raw) return [];
   const entries = raw
@@ -38,14 +34,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   ...(allowedDevOrigins.length > 0 ? { allowedDevOrigins } : {}),
-  async rewrites() {
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${backendInternalUrl}/api/:path*`,
-      },
-    ];
-  },
+  // Runtime `/api/:path*` proxying lives in `src/proxy.ts` so BACKEND_INTERNAL_URL
+  // can vary per environment without rebuilding `.next/routes-manifest.json`.
   turbopack: {
     rules: {
       "*.css": {

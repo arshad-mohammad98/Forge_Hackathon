@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import random
 from datetime import datetime, timezone
 from pathlib import Path
@@ -460,10 +461,11 @@ def run_training(
 
 
 def main() -> int:
+    default_models_dir = os.getenv("ML_MODELS_DIR", "").strip() or str(DEFAULT_MODELS_DIR)
     parser = argparse.ArgumentParser(description="Train phishing URL and message models.")
     parser.add_argument("--urls-csv", default=str(DEFAULT_URLS_CSV))
     parser.add_argument("--messages-csv", default=str(DEFAULT_MESSAGES_CSV))
-    parser.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
+    parser.add_argument("--models-dir", default=default_models_dir)
     parser.add_argument(
         "--exclude-url-features",
         nargs="*",

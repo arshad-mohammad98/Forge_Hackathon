@@ -13,7 +13,9 @@ config = context.config
 
 # Override sqlalchemy.url from application settings (.env / DATABASE_URL).
 # Escape '%' for configparser interpolation safety.
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
+_normalized_db_url = settings.normalized_database_url
+_is_sqlite = _normalized_db_url.startswith("sqlite")
+config.set_main_option("sqlalchemy.url", _normalized_db_url.replace("%", "%%"))
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
@@ -48,7 +50,7 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
-        render_as_batch=settings.DATABASE_URL.startswith("sqlite"),
+        render_as_batch=_is_sqlite,
     )
 
     with context.begin_transaction():
@@ -72,7 +74,7 @@ def run_migrations_online() -> None:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
-            render_as_batch=settings.DATABASE_URL.startswith("sqlite"),
+            render_as_batch=_is_sqlite,
         )
 
         with context.begin_transaction():

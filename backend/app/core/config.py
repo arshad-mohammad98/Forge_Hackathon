@@ -13,6 +13,16 @@ PLACEHOLDER_SECRET_KEY = "replace-with-a-secure-random-secret-key"
 PLACEHOLDER_SEED_PASSWORD = "replace-with-dev-seed-password"
 
 
+def normalize_database_url(raw_url: str) -> str:
+    """Normalize PostgreSQL URLs for SQLAlchemy + psycopg v3 portability."""
+    url = raw_url.strip()
+    if url.startswith("postgres://"):
+        return "postgresql+psycopg://" + url[len("postgres://") :]
+    if url.startswith("postgresql://"):
+        return "postgresql+psycopg://" + url[len("postgresql://") :]
+    return url
+
+
 def parse_cors_origins(raw: str) -> list[str]:
     """Parse comma-separated CORS origins and forbid '*' when credentials are used."""
     origins: list[str] = []
@@ -47,13 +57,15 @@ class Settings(BaseSettings):
     GEMINI_MODEL: str = "gemini-2.5-flash"
     SEED_DEFAULT_PASSWORD: str = ""
 
-    # Proxy, CORS, cookies, and public sharing configuration
+    # Proxy, CORS, cookies, storage, ML paths, and public sharing configuration
     CORS_ORIGINS: str = "http://localhost:3000"
     COOKIE_SECURE: bool = False
     FRONTEND_BASE_URL: str = Field(
         default="http://localhost:3000",
         validation_alias=AliasChoices("FRONTEND_BASE_URL", "FRONTEND_URL"),
     )
+    UPLOAD_DIR: str = ""
+    ML_MODELS_DIR: str = ""
     ENABLE_TEST_ROUTES: bool = False
     SHARE_MODE: bool = False
 
@@ -75,6 +87,11 @@ class Settings(BaseSettings):
     def FRONTEND_URL(self) -> str:
         """Backward-compatible alias for FRONTEND_BASE_URL."""
         return self.FRONTEND_BASE_URL
+
+    @property
+    def normalized_database_url(self) -> str:
+        """Database URL normalized for SQLite or PostgreSQL (psycopg)."""
+        return normalize_database_url(self.DATABASE_URL)
 
     @property
     def cors_origins_list(self) -> list[str]:
@@ -99,6 +116,12 @@ def validate_runtime_security(cfg: Settings) -> None:
                 "SECRET_KEY must be configured with a secure non-placeholder value "
                 "when ENV=production."
             )
+        if cfg.EMAIL_BACKEND.strip().lower() == "console":
+            msg = (
+                "EMAIL_BACKEND=console is disabled when ENV=production so "
+                "verification tokens cannot appear in logs; configure SMTP."
+            )
+            logger.warning(msg)
 
     if cfg.SHARE_MODE:
         seed_pw = cfg.SEED_DEFAULT_PASSWORD.strip()

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
 import { SiteShell } from "@/components/layout/site-shell";
@@ -45,15 +45,27 @@ function getPostLoginPath(role: UserRole): string {
   return "/app";
 }
 
+function getSafeRedirectTarget(
+  role: UserRole,
+  requestedNext: string | null,
+): string {
+  if (
+    requestedNext &&
+    requestedNext.startsWith("/app") &&
+    !requestedNext.startsWith("//")
+  ) {
+    return requestedNext;
+  }
+  return getPostLoginPath(role);
+}
+
 function classifyLoginError(err: unknown): LoginBanner {
   if (!(err instanceof ApiError)) {
     return {
       tone: "danger",
       title: "Unable to reach authentication service",
       message:
-        err instanceof Error
-          ? err.message
-          : "Network error while signing in. Confirm the backend server is running.",
+        "Could not connect to the sign-in service. Check your internet connection or try again in a moment.",
     };
   }
 
@@ -119,10 +131,12 @@ function classifyLoginError(err: unknown): LoginBanner {
   };
 }
 
-export default function LoginPage() {
+function LoginInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const requestedNext = searchParams.get("next");
   const prefersReduced = useSafeReducedMotion();
-  const { user, isLoading: authLoading, login } = useAuth();
+  const { user, isLoading: authLoading, login, logout } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -163,7 +177,7 @@ export default function LoginPage() {
     try {
       const signedInUser = await login(email.trim().toLowerCase(), password);
       setPassword("");
-      router.push(getPostLoginPath(signedInUser.role));
+      router.push(getSafeRedirectTarget(signedInUser.role, requestedNext));
     } catch (err) {
       setBanner(classifyLoginError(err));
     } finally {
@@ -241,12 +255,21 @@ export default function LoginPage() {
                   {user.email} · {user.role}
                 </p>
               </div>
-              <Link
-                href={getPostLoginPath(user.role)}
-                className={buttonVariants({ variant: "default" })}
-              >
-                Continue to portal
-              </Link>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  href={getPostLoginPath(user.role)}
+                  className={buttonVariants({ variant: "default" })}
+                >
+                  Continue to portal
+                </Link>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void logout()}
+                >
+                  Sign out
+                </Button>
+              </div>
             </CardContent>
           </Card>
         )}
@@ -372,7 +395,7 @@ export default function LoginPage() {
               )}
 
               <Button type="submit" disabled={submitting} className="w-full">
-                {submitting ? "Signing in..." : "Sign In"}
+                {submitting ? "Signing in..." : "Sign in"}
               </Button>
             </form>
           </CardContent>
@@ -389,5 +412,21 @@ export default function LoginPage() {
         </Card>
       </motion.section>
     </SiteShell>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <SiteShell>
+          <section className="mx-auto flex w-full max-w-[420px] flex-1 items-center justify-center px-4 py-16">
+            <div className="h-64 w-full rounded-lg border border-border bg-surface shadow-sm" />
+          </section>
+        </SiteShell>
+      }
+    >
+      <LoginInner />
+    </Suspense>
   );
 }

@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 import joblib
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.config import settings
 from app.ml.features import (
     FEATURE_NAMES,
     LONG_PATH_THRESHOLD,
@@ -32,6 +33,14 @@ logger = logging.getLogger(__name__)
 
 MAX_INPUT_LENGTH = 10_000
 DEFAULT_MODELS_DIR = Path(__file__).resolve().parents[1] / "ml" / "models"
+
+
+def get_models_dir() -> Path:
+    """Resolve ML model artifact directory (ML_MODELS_DIR override when set)."""
+    configured = settings.ML_MODELS_DIR.strip()
+    if configured:
+        return Path(configured).resolve()
+    return DEFAULT_MODELS_DIR
 
 DISCLAIMER_TEXT = (
     "Automated estimate combining pattern rules and machine learning. "
@@ -994,7 +1003,7 @@ def _resolve_overall_outcome(
 def analyze_url(url: str, *, models_dir: Path | None = None) -> AnalysisResult:
     """Analyze a single URL lexically and return a typed risk estimate (never fetches URL)."""
     cleaned, truncated, warnings = _truncate_and_check_language(url)
-    base_dir = models_dir or DEFAULT_MODELS_DIR
+    base_dir = models_dir or get_models_dir()
     bundle = _load_joblib_bundle(str(base_dir / "url_model.joblib"))
 
     if not cleaned:
@@ -1096,7 +1105,7 @@ def analyze_message(
 ) -> AnalysisResult:
     """Analyze suspicious text/email/SMS for scams and threat/harassment indicators."""
     cleaned, truncated, warnings = _truncate_and_check_language(text)
-    base_dir = models_dir or DEFAULT_MODELS_DIR
+    base_dir = models_dir or get_models_dir()
     bundle = _load_joblib_bundle(str(base_dir / "message_model.joblib"))
 
     if not cleaned:

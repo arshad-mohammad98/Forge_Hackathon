@@ -88,6 +88,14 @@ const ADMIN_NAV: readonly NavItem[] = [
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
+const SUPER_ADMIN_NAV: readonly NavItem[] = [
+  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Users & institutions", href: "/app/users", icon: Users },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
+];
+
 const ROLE_LABELS: Record<UserRole, string> = {
   student: "Student",
   faculty: "Faculty",
@@ -98,7 +106,10 @@ const ROLE_LABELS: Record<UserRole, string> = {
 // Sidebar links reflect the authenticated user.role for navigation UX only;
 // the backend remains the source of truth for authorization on every endpoint.
 function getNavForRole(role: UserRole): readonly NavItem[] {
-  if (role === "admin" || role === "super_admin") {
+  if (role === "super_admin") {
+    return SUPER_ADMIN_NAV;
+  }
+  if (role === "admin") {
     return ADMIN_NAV;
   }
   return REPORTER_NAV;
