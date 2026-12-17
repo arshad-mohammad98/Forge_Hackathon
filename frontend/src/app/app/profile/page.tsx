@@ -245,6 +245,14 @@ export default function ProfilePage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
+            {user.is_demo ? (
+              <div className="rounded-md border border-border bg-background p-4 text-xs leading-relaxed text-muted-foreground">
+                Password updates and credential changes are disabled for
+                synthetic demo accounts. Switch roles or reset your workspace
+                from the Demo Environment toolbar above.
+              </div>
+            ) : (
+              <>
             {passwordError && (
               <div
                 role="alert"
@@ -323,6 +331,8 @@ export default function ProfilePage() {
                 {changingPassword ? "Updating password..." : "Update password"}
               </Button>
             </form>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>

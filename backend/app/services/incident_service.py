@@ -11,8 +11,8 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.ai.explainer import build_template_explanation, explain
-
 from app.api.deps import require_institution_record
+from app.core.config import settings
 from app.models import (
     AccountStatus,
     Incident,
@@ -23,6 +23,7 @@ from app.models import (
     IncidentSeverity,
     IncidentStatus,
     IncidentType,
+    Institution,
     NoteVisibility,
     User,
     UserRole,
@@ -1179,8 +1180,11 @@ def populate_incident_ai_summary(*, incident_id: str, db_bind: Engine) -> None:
             )
 
         if analysis is not None:
+            inst = bg_db.get(Institution, incident.institution_id)
+            is_demo_inst = bool(inst and inst.is_demo)
+            allow_llm = (not is_demo_inst) or settings.DEMO_ALLOW_EXTERNAL_LLM
             try:
-                summary = explain(analysis, raw_text)
+                summary = explain(analysis, raw_text, allow_llm=allow_llm)
             except Exception as exc:
                 logger.warning(
                     "Background AI summary generation failed (%s); falling back to template.",
@@ -1213,8 +1217,9 @@ def reanalyze_incident(
     )
     raw_text = _combined_incident_text(incident.description, incident.suspicious_url)
     analysis = analyze_content(incident.description, incident.suspicious_url or "")
+    allow_llm = (not actor.is_demo) or settings.DEMO_ALLOW_EXTERNAL_LLM
     try:
-        summary = explain(analysis, raw_text)
+        summary = explain(analysis, raw_text, allow_llm=allow_llm)
     except Exception as exc:
         logger.warning(
             "Incident reanalyze explanation failed (%s); falling back to template.",

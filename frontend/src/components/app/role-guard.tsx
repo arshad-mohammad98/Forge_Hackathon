@@ -16,6 +16,7 @@ import { type UserRole, useAuth } from "@/lib/auth";
 
 interface RoleGuardProps {
   allowedRoles: readonly UserRole[];
+  blockDemo?: boolean;
   children: ReactNode;
 }
 
@@ -23,11 +24,57 @@ interface RoleGuardProps {
  * Frontend navigation guard for role-restricted portal pages.
  * The backend remains the authoritative source of truth for authorization.
  */
-export function RoleGuard({ allowedRoles, children }: RoleGuardProps) {
+export function RoleGuard({
+  allowedRoles,
+  blockDemo = false,
+  children,
+}: RoleGuardProps) {
   const { user } = useAuth();
 
   if (!user) {
     return null;
+  }
+
+  if (blockDemo && user.is_demo) {
+    return (
+      <div className="mx-auto max-w-xl py-10">
+        <Card>
+          <CardHeader className="border-b border-border">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="font-serif text-xl font-semibold text-foreground">
+                Restricted in Demo Mode
+              </h1>
+              <Badge variant="secondary">Demo isolation</Badge>
+            </div>
+            <CardTitle className="sr-only">Restricted in Demo Mode</CardTitle>
+            <CardDescription>
+              User account approvals, invitations, and institution governance
+              cannot be modified inside a public demo workspace.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4 pt-4 text-sm text-muted-foreground">
+            <p>
+              Use Security dashboard, Incident management, Login anomaly
+              signals, or Audit logs to explore the administrator workflow.
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Link
+                href="/app"
+                className={buttonVariants({ variant: "default" })}
+              >
+                Return to dashboard
+              </Link>
+              <Link
+                href="/app/incidents"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Open incidents
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
   }
 
   if (!allowedRoles.includes(user.role)) {

@@ -25,6 +25,7 @@ from app.core.security import (
 from app.models import (
     AccountStatus,
     AdminInvitation,
+    DemoWorkspace,
     Department,
     EmailVerificationToken,
     Institution,
@@ -76,6 +77,7 @@ def _get_active_institution_and_verify_domain(
         select(Institution).where(
             Institution.id == institution_id,
             Institution.is_active.is_(True),
+            Institution.is_demo.is_(False),
         )
     )
     if institution is None:
@@ -491,6 +493,7 @@ def resend_verification(
     user = db.scalar(select(User).where(User.email == email))
     if (
         user is not None
+        and not user.is_demo
         and not user.email_verified
         and user.status == AccountStatus.PENDING_VERIFICATION
     ):
@@ -566,7 +569,11 @@ def login_user(
     check_login_not_locked(ip_address, payload.email)
 
     user = db.scalar(select(User).where(User.email == payload.email))
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if (
+        user is None
+        or not verify_password(payload.password, user.password_hash)
+        or user.is_demo
+    ):
         _record_failed_login(
             db,
             user=user,
@@ -747,6 +754,39 @@ def refresh_session(
             detail="Account is inactive or suspended.",
         )
 
+    extra_claims: dict[str, object] | None = None
+    if user.is_demo:
+        if not settings.DEMO_MODE_ENABLED:
+            token_row.revoked_at = now
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Live demo mode is currently disabled.",
+            )
+        workspace = db.scalar(
+            select(DemoWorkspace).where(
+                DemoWorkspace.institution_id == user.institution_id
+            )
+        )
+        if (
+            workspace is None
+            or not workspace.is_active
+            or _ensure_utc(workspace.expires_at) <= now
+            or user.role != workspace.current_role
+            or user.id != workspace.user_id_for_role(workspace.current_role)
+        ):
+            token_row.revoked_at = now
+            db.commit()
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Demo session has expired or switched roles.",
+            )
+        workspace.last_activity_at = now
+        extra_claims = {
+            "demo": True,
+            "dver": workspace.session_version,
+        }
+
     token_row.revoked_at = now
     new_raw_refresh = generate_refresh_token()
     db.add(
@@ -760,6 +800,7 @@ def refresh_session(
         user_id=user.id,
         role=user.role.value,
         institution_id=user.institution_id,
+        extra_claims=extra_claims,
     )
     db.commit()
 
@@ -810,6 +851,11 @@ def change_password(
     ip_address: str | None,
 ) -> MessageResponse:
     """Verify current password, update hash, and revoke all refresh tokens."""
+    if current_user.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password changes are disabled in demo mode.",
+        )
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

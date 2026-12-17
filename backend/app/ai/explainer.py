@@ -254,12 +254,17 @@ def explain(
     llm_client: LLMTextClient | None = None,
     api_key: str | None = None,
     model_name: str | None = None,
+    allow_llm: bool = True,
 ) -> str:
     """Return a 2-4 sentence student-friendly explanation without ever altering `result`.
 
-    Falls back to a deterministic signal template when `GEMINI_API_KEY` is missing,
-    after timeout/retry failure, or if validation fails. Never raises or logs secrets.
+    Falls back to a deterministic signal template when `allow_llm` is False,
+    when `GEMINI_API_KEY` is missing, after timeout/retry failure, or if validation fails.
+    Never raises or logs secrets.
     """
+    if not allow_llm:
+        return build_template_explanation(result)
+
     settings = get_settings()
     resolved_key = (settings.GEMINI_API_KEY if api_key is None else api_key).strip()
     resolved_model = (settings.GEMINI_MODEL if model_name is None else model_name).strip() or "gemini-2.5-flash"

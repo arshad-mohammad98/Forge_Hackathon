@@ -40,6 +40,7 @@ import {
   listAdminIncidents,
   listInstitutionDepartments,
 } from "@/lib/api/admin-incidents";
+import { getDemoDepartments } from "@/lib/api/demo";
 import type { ThreatClassification } from "@/lib/api/types";
 import {
   INCIDENT_STATUS_LABELS,
@@ -170,12 +171,15 @@ function AdminIncidentsContent() {
   useEffect(() => {
     let active = true;
     const institutionId = user?.institution_id;
+    const isDemo = Boolean(user?.is_demo);
 
     Promise.all([
       listActiveInstitutionAdmins().catch(() => []),
-      institutionId
-        ? listInstitutionDepartments(institutionId).catch(() => [])
-        : Promise.resolve([]),
+      isDemo
+        ? getDemoDepartments().catch(() => [])
+        : institutionId
+          ? listInstitutionDepartments(institutionId).catch(() => [])
+          : Promise.resolve([]),
     ]).then(([admins, departments]) => {
       if (!active) return;
       setAdminOptions([
@@ -198,7 +202,7 @@ function AdminIncidentsContent() {
     return () => {
       active = false;
     };
-  }, [user?.institution_id]);
+  }, [user?.institution_id, user?.is_demo]);
 
   // Debounce text search slightly so typing filters naturally.
   useEffect(() => {

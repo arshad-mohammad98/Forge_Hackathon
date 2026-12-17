@@ -131,6 +131,14 @@ class Settings(BaseSettings):
     SMTP_FROM: str = ""
     SMTP_STARTTLS: bool = True
 
+    # Interactive Judge Demo Environment (strictly isolated, disabled by default)
+    DEMO_MODE_ENABLED: bool = False
+    DEMO_SESSION_TTL_MINUTES: int = 120
+    DEMO_MAX_ACTIVE_WORKSPACES: int = 50
+    DEMO_START_RATE_LIMIT: int = 6
+    DEMO_ALLOW_EXTERNAL_LLM: bool = False
+    DEMO_ALLOW_ATTACHMENTS: bool = False
+
     @property
     def APP_ENV(self) -> str:
         """Backward-compatible alias for ENV."""

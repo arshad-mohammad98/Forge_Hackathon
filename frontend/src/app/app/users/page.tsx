@@ -1397,7 +1397,7 @@ function UsersManagementContent() {
 
 export default function UsersPage() {
   return (
-    <RoleGuard allowedRoles={["admin", "super_admin"]}>
+    <RoleGuard allowedRoles={["admin", "super_admin"]} blockDemo>
       <UsersManagementContent />
     </RoleGuard>
   );

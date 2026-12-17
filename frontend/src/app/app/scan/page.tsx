@@ -39,6 +39,7 @@ import {
   type ScanHistoryItem,
   type ScanResultResponse,
 } from "@/lib/api/scan";
+import { useAuth } from "@/lib/auth";
 
 const MAX_CONTENT_LENGTH = 10_000;
 const MAX_URL_LENGTH = 2_048;
@@ -46,18 +47,24 @@ const HISTORY_LIMIT = 10;
 
 const EXAMPLE_INPUTS = [
   {
-    id: "phishing-example",
-    label: "Load phishing example",
+    id: "sample-message",
+    label: "Try sample message",
     content:
-      "URGENT security notice: Your campus SSO password expires today. Verify your login credentials immediately to avoid suspension.",
-    url: "http://sso-verify-account.example.test/auth/confirm",
+      "URGENT notice from Merit Desk: Claim your 50,000 campus scholarship before 6:00 PM today by confirming your student portal password and fee deposit receipt immediately.",
+    url: "",
   },
   {
-    id: "safe-example",
-    label: "Load campus notice example",
+    id: "sample-url",
+    label: "Try sample URL",
+    content: "",
+    url: "https://sso-verify-scholarship.example.test/auth/confirm",
+  },
+  {
+    id: "safe-notice",
+    label: "Try safe campus notice",
     content:
       "Reminder: Department seminar starts at 2:00 PM in Lecture Hall B. Reading slides are posted on the course portal.",
-    url: "https://courses.campus.example.test",
+    url: "https://courses.campus.example.test/materials",
   },
 ] as const;
 
@@ -86,6 +93,7 @@ function validateHttpUrlInput(rawUrl: string): string | null {
 
 export default function ScanLinkMessagePage() {
   const router = useRouter();
+  const { user } = useAuth();
 
   const [content, setContent] = useState("");
   const [urlInput, setUrlInput] = useState("");
@@ -268,6 +276,16 @@ export default function ScanLinkMessagePage() {
         </CardHeader>
 
         <CardContent>
+          {user?.is_demo && (
+            <div
+              role="note"
+              className="mb-4 rounded-md border border-border bg-sky-100/60 px-3.5 py-2.5 text-xs text-muted-foreground"
+            >
+              Demo mode runs the full ML and heuristic threat scanner locally and
+              uses deterministic explanations without sending judge inputs to
+              external LLM services.
+            </div>
+          )}
           <form onSubmit={(e) => void handleAnalyze(e)} className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2">
               {EXAMPLE_INPUTS.map((sample) => (
@@ -288,6 +306,22 @@ export default function ScanLinkMessagePage() {
                   {sample.label}
                 </Button>
               ))}
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={analyzing}
+                onClick={() => {
+                  setContent("");
+                  setUrlInput("");
+                  setContentError(null);
+                  setUrlError(null);
+                  setSubmitError(null);
+                  setResult(null);
+                }}
+              >
+                Clear
+              </Button>
             </div>
 
             <div className="flex flex-col gap-1.5">

@@ -5,7 +5,8 @@ Status: P2 & M3 AI Threat Detection complete — Live threat scanner, incident A
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
 ### Implemented Routes & Modules
-- `/` — Security-operations landing page (hero, 5-step loop, 8-module feature grid, live `/api/health` badge)
+- `/` — Security-operations landing page with primary **Explore Live Demo** (`/demo`) CTA alongside **Sign in** and **Create account**
+- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 5-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
 - `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, with friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
 - `/register` — Role-card onboarding (`Student`, `Faculty`, `Administrator`) loading real active institutions and departments from `/api/institutions`, enforcing domain + password policies, and validating admin invitations
 - `/verify-email` — Consumes `?token=...` against `POST /api/auth/verify-email` and transitions status (`active` for students, `pending_approval` for faculty/admins)
@@ -179,5 +180,6 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Interactive Judge Demo Guide](docs/JUDGE_DEMO.md)
 - [Project Context & Phase Plan](docs/PROJECT_CONTEXT.md)
 - [Agent & Engineering Rules](AGENTS.md)

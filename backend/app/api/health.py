@@ -94,7 +94,10 @@ def get_readiness(
         db.execute(text("SELECT 1"))
         active_institutions = int(
             db.scalar(
-                select(func.count(Institution.id)).where(Institution.is_active.is_(True))
+                select(func.count(Institution.id)).where(
+                    Institution.is_active.is_(True),
+                    Institution.is_demo.is_(False),
+                )
             )
             or 0
         )

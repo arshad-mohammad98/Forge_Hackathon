@@ -36,7 +36,7 @@ from app.services.common import (
     utc_now,
     write_audit_log,
 )
-from app.services.email_service import EmailService
+from app.services.email_service import EmailService, NoopEmailService
 
 
 def _invitation_status(invite: AdminInvitation, now_dt) -> Literal["unused", "used", "expired"]:
@@ -152,16 +152,23 @@ def review_pending_user(
     db.commit()
     db.refresh(target)
 
+    # Demo accounts must never emit external or console emails.
+    effective_email_service: EmailService = (
+        NoopEmailService()
+        if (actor.is_demo or target.is_demo)
+        else email_service
+    )
+
     if background_tasks is not None:
         background_tasks.add_task(
-            email_service.send_account_status_email,
+            effective_email_service.send_account_status_email,
             target.email,
             full_name=target.full_name,
             approved=approve,
             reason=reason,
         )
     else:
-        email_service.send_account_status_email(
+        effective_email_service.send_account_status_email(
             target.email,
             full_name=target.full_name,
             approved=approve,
@@ -552,10 +559,11 @@ def list_all_institutions(
     limit: int,
     offset: int,
 ) -> list[Institution]:
-    """Return all institutions for super_admin governance."""
+    """Return all non-demo institutions for super_admin governance."""
     return list(
         db.scalars(
             select(Institution)
+            .where(Institution.is_demo.is_(False))
             .order_by(Institution.created_at.desc())
             .limit(limit)
             .offset(offset)

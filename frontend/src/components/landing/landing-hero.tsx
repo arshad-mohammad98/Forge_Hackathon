@@ -134,20 +134,32 @@ export function LandingHero() {
                 ? { duration: 0 }
                 : { ...BASE_TRANSITION, delay: 0.24 }
             }
-            className="flex flex-wrap items-center gap-3 pt-1"
+            className="space-y-2.5 pt-1"
           >
-            <Link
-              href="/register"
-              className={buttonVariants({ variant: "default" })}
-            >
-              Create account
-            </Link>
-            <Link
-              href="/login"
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Sign in
-            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/demo"
+                className={buttonVariants({ variant: "default" })}
+              >
+                Explore Live Demo
+              </Link>
+              <Link
+                href="/login"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Sign in
+              </Link>
+              <Link
+                href="/register"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                Create account
+              </Link>
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Explore CampusGuard with sample campus security data. No account
+              required.
+            </p>
           </motion.div>
 
           <motion.div

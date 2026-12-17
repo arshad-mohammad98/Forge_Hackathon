@@ -2,6 +2,7 @@
 
 from app.models.admin_invitation import AdminInvitation
 from app.models.audit_log import AuditLog
+from app.models.demo_workspace import DemoWorkspace
 from app.models.department import Department
 from app.models.email_verification_token import EmailVerificationToken
 from app.models.enums import (
@@ -37,6 +38,7 @@ __all__ = [
     "AdminInvitation",
     "AnomalyStatus",
     "AuditLog",
+    "DemoWorkspace",
     "Department",
     "EmailVerificationToken",
     "Incident",

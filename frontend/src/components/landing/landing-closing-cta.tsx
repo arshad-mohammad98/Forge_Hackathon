@@ -43,10 +43,19 @@ export function LandingClosingCta() {
 
           <div className="flex flex-wrap items-center gap-3">
             <Link
-              href="/register"
+              href="/demo"
               className={cn(
                 buttonVariants({ variant: "secondary" }),
                 "border-surface bg-surface font-medium text-primary-hover hover:bg-sky-100 focus-visible:ring-primary-foreground focus-visible:ring-offset-primary",
+              )}
+            >
+              Explore Live Demo
+            </Link>
+            <Link
+              href="/register"
+              className={cn(
+                buttonVariants({ variant: "outline" }),
+                "border-primary-foreground/75 bg-transparent text-primary-foreground shadow-none hover:bg-primary-hover hover:text-primary-foreground focus-visible:ring-primary-foreground focus-visible:ring-offset-primary",
               )}
             >
               Create account

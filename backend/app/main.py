@@ -12,6 +12,7 @@ from app.api.admin_dashboard import faculty_router, router as admin_dashboard_ro
 from app.api.admin_incidents import router as admin_incidents_router
 from app.api.admin_security import router as admin_security_router
 from app.api.auth import router as auth_router
+from app.api.demo import router as demo_router
 from app.api.health import router as health_router
 from app.api.incidents import router as incidents_router
 from app.api.institutions import router as institutions_router
@@ -59,6 +60,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     fastapi_app.include_router(health_router, prefix="/api")
     fastapi_app.include_router(auth_router, prefix="/api")
+    fastapi_app.include_router(demo_router, prefix="/api")
     fastapi_app.include_router(scan_router, prefix="/api")
     fastapi_app.include_router(incidents_router, prefix="/api")
     fastapi_app.include_router(institutions_router, prefix="/api")

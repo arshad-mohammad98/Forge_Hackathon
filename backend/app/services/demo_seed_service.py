@@ -1,0 +1,1084 @@
+"""Lightweight deterministic synthetic seeder for isolated Judge Demo workspaces.
+
+SAFETY & DATA HYGIENE:
+- Uses strictly fictional student/faculty/admin personas and `.example.test` domains.
+- Uses RFC 5737 test IP blocks (`192.0.2.x`, `198.51.100.x`, `203.0.113.x`) only.
+- Assigns `is_demo=True` to the institution and all seeded users.
+- Sets unusable high-entropy password hashes and rejects demo password login globally.
+- Marks historical pre-seeded incidents with `ai_model_version="demo-synthetic-fixture"` so
+  historical sample records remain visually distinguishable from newly run AI analysis.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+import secrets
+
+from sqlalchemy.orm import Session
+
+from app.core.security import hash_password
+from app.models import (
+    AccountStatus,
+    AnomalyStatus,
+    Department,
+    Incident,
+    IncidentCounter,
+    IncidentEvent,
+    IncidentEventType,
+    IncidentNote,
+    IncidentSeverity,
+    IncidentStatus,
+    IncidentType,
+    Institution,
+    LoginAnomaly,
+    LoginHistory,
+    NoteVisibility,
+    Notification,
+    NotificationType,
+    ResolutionOutcome,
+    StaffProfile,
+    StudentProfile,
+    User,
+    UserRole,
+)
+from app.services.common import utc_now, write_audit_log
+
+DEMO_INSTITUTION_NAME = "CampusGuard Demo University"
+DEMO_EMAIL_DOMAIN = "demo-campus.example.test"
+DEMO_HISTORICAL_MODEL_VERSION = "demo-synthetic-fixture"
+
+DEMO_DEPARTMENTS: tuple[str, ...] = (
+    "Computer Science",
+    "Information Technology",
+    "Electronics and Communication",
+    "Mechanical Engineering",
+    "Business Administration",
+)
+
+# 15 fictional student identities (index 0 is the interactive Student persona)
+_STUDENT_FIXTURES: tuple[tuple[str, int, str, str, str], ...] = (
+    ("Aarav Mehta", 0, "CGDEMO-CS-101", "B.Tech Computer Science", "3rd Year"),
+    ("Nisha Kulkarni", 1, "CGDEMO-IT-102", "B.Tech Information Technology", "2nd Year"),
+    ("Rohan Deshmukh", 2, "CGDEMO-EC-103", "B.E. Electronics", "4th Year"),
+    ("Ananya Iyer", 3, "CGDEMO-ME-104", "B.Tech Mechanical Engineering", "2nd Year"),
+    ("Kabir Nair", 4, "CGDEMO-BA-105", "BBA Analytics", "1st Year"),
+    ("Divya Menon", 0, "CGDEMO-CS-106", "M.Sc. Computer Science", "1st Year"),
+    ("Siddharth Joshi", 1, "CGDEMO-IT-107", "B.Tech Information Technology", "3rd Year"),
+    ("Meera Verma", 2, "CGDEMO-EC-108", "B.E. Electronics", "3rd Year"),
+    ("Ishaan Banerjee", 3, "CGDEMO-ME-109", "B.Tech Mechanical Engineering", "4th Year"),
+    ("Tanvi Rao", 4, "CGDEMO-BA-110", "MBA Operations", "2nd Year"),
+    ("Pranav Chatterjee", 0, "CGDEMO-CS-111", "B.Tech Computer Science", "2nd Year"),
+    ("Shreya Sinha", 1, "CGDEMO-IT-112", "B.Tech Information Technology", "4th Year"),
+    ("Devansh Malhotra", 2, "CGDEMO-EC-113", "M.Tech Embedded Systems", "1st Year"),
+    ("Kavya Hegde", 3, "CGDEMO-ME-114", "B.Tech Mechanical Engineering", "1st Year"),
+    ("Nikhil Bose", 4, "CGDEMO-BA-115", "BBA Finance", "3rd Year"),
+)
+
+# 5 fictional faculty identities (index 0 is the interactive Faculty persona)
+_FACULTY_FIXTURES: tuple[tuple[str, int, str, str], ...] = (
+    ("Dr. Priya Krishnan", 0, "CGDEMO-FAC-201", "Professor"),
+    ("Prof. Arvind Subramanian", 1, "CGDEMO-FAC-202", "Associate Professor"),
+    ("Dr. Sunita Gokhale", 2, "CGDEMO-FAC-203", "HOD"),
+    ("Prof. Harish Nambiar", 3, "CGDEMO-FAC-204", "Assistant Professor"),
+    ("Dr. Nandini Chatterjee", 4, "CGDEMO-FAC-205", "Lecturer"),
+)
+
+
+@dataclass(frozen=True)
+class SeededDemoActors:
+    """Primary synthetic actors bound to a single isolated DemoWorkspace."""
+
+    institution: Institution
+    student_user: User
+    faculty_user: User
+    admin_user: User
+
+
+@dataclass(frozen=True)
+class _IncidentSpec:
+    type: IncidentType
+    severity: IncidentSeverity
+    status: IncidentStatus
+    dept_idx: int
+    reporter_kind: str  # "primary_student" | "primary_faculty" | "other_student" | "other_faculty"
+    reporter_slot: int
+    days_ago: int
+    description: str
+    suspicious_url: str | None
+    category: str
+    ai_risk_score: int
+    threat_score: int
+    ai_classification: str
+    assigned: bool = False
+    outcome: ResolutionOutcome | None = None
+    resolution_summary: str | None = None
+    reporter_note: str | None = None
+    internal_note: str | None = None
+    summary_text: str = ""
+    signals: tuple[dict[str, object], ...] = ()
+
+
+_INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
+    # 1. Primary Student open active investigation (shows in Student dashboard & reports)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.CRITICAL,
+        status=IncidentStatus.INVESTIGATING,
+        dept_idx=0,
+        reporter_kind="primary_student",
+        reporter_slot=0,
+        days_ago=2,
+        description=(
+            "[Sample Data] Received an urgent tuition fee payment request claiming semester "
+            "registration will be cancelled within 2 hours unless paid at the link below."
+        ),
+        suspicious_url="https://tuition-pay-desk.example.test/urgent-fee",
+        category="scam_phishing",
+        ai_risk_score=91,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        reporter_note=(
+            "Security review confirmed this payment portal is not affiliated with the campus "
+            "bursar office. Do not submit card or banking credentials."
+        ),
+        internal_note=(
+            "Demo triage note: Domain matches recurring synthetic fee-scam lure pattern. "
+            "Prepared campus advisory draft for review."
+        ),
+        summary_text=(
+            "Pre-seeded synthetic fixture illustrating a high-risk fee payment lure using urgent "
+            "deadline pressure and an unverified external checkout domain."
+        ),
+        signals=(
+            {
+                "code": "URGENCY_PRESSURE",
+                "label": "Urgent deadline language",
+                "weight": 26,
+                "evidence": "Claims registration cancellation within 2 hours.",
+                "source": "message",
+            },
+            {
+                "code": "PAYMENT_REQUEST",
+                "label": "Fee payment solicitation",
+                "weight": 34,
+                "evidence": "Requests urgent tuition fee settlement externally.",
+                "source": "message",
+            },
+        ),
+    ),
+    # 2. Primary Student resolved report (benign campus announcement verified safe)
+    _IncidentSpec(
+        type=IncidentType.OTHER,
+        severity=IncidentSeverity.LOW,
+        status=IncidentStatus.RESOLVED,
+        dept_idx=0,
+        reporter_kind="primary_student",
+        reporter_slot=0,
+        days_ago=6,
+        description=(
+            "[Sample Data] Received a benign campus announcement about scheduled library "
+            "maintenance on Sunday from 02:00 to 04:00 AM and double-checked legitimacy."
+        ),
+        suspicious_url="https://library.demo-campus.example.test/maintenance-notice",
+        category="none",
+        ai_risk_score=9,
+        threat_score=0,
+        ai_classification="safe",
+        assigned=True,
+        outcome=ResolutionOutcome.FALSE_ALARM,
+        resolution_summary=(
+            "Verified with Campus IT Operations that the weekend library maintenance bulletin "
+            "was an authorized informational notice."
+        ),
+        reporter_note="Confirmed legitimate campus announcement. No further action required.",
+        summary_text=(
+            "Pre-seeded synthetic fixture illustrating a harmless informational campus notice "
+            "with low risk indicators."
+        ),
+        signals=(),
+    ),
+    # 3. Primary Faculty active review report
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.UNDER_REVIEW,
+        dept_idx=0,
+        reporter_kind="primary_faculty",
+        reporter_slot=0,
+        days_ago=1,
+        description=(
+            "[Sample Data] Impersonation report: Someone claiming to be the Dean of Research "
+            "emailed faculty advisors asking for urgent conference voucher codes."
+        ),
+        suspicious_url="https://faculty-research-desk.example.test/voucher-claim",
+        category="scam_phishing",
+        ai_risk_score=82,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        internal_note=(
+            "Checked sender headers against department directory; display-name spoofing detected."
+        ),
+        summary_text=(
+            "Pre-seeded synthetic fixture illustrating executive/faculty impersonation soliciting "
+            "prepaid vouchers via an external form."
+        ),
+        signals=(
+            {
+                "code": "IMPERSONATION_PATTERN",
+                "label": "Authority impersonation pattern",
+                "weight": 38,
+                "evidence": "Solicits prepaid vouchers under leadership persona.",
+                "source": "message",
+            },
+        ),
+    ),
+    # 4. Suspicious scholarship notification (NEW)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.NEW,
+        dept_idx=1,
+        reporter_kind="other_student",
+        reporter_slot=1,
+        days_ago=0,
+        description=(
+            "[Sample Data] Suspicious scholarship notification promising a guaranteed 50,000 "
+            "grant if students verify SSO login credentials before midnight."
+        ),
+        suspicious_url="https://merit-grant-verify.example.test/sso-login",
+        category="scam_phishing",
+        ai_risk_score=88,
+        threat_score=0,
+        ai_classification="phishing",
+        summary_text=(
+            "Pre-seeded synthetic fixture showing a scholarship award lure asking for SSO "
+            "verification on a third-party domain."
+        ),
+        signals=(
+            {
+                "code": "CREDENTIAL_HARVEST_LURE",
+                "label": "Portal credential request",
+                "weight": 42,
+                "evidence": "Asks students to verify SSO login on external host.",
+                "source": "url",
+            },
+        ),
+    ),
+    # 5. Unusual login notification (INVESTIGATING)
+    _IncidentSpec(
+        type=IncidentType.SUSPICIOUS_LOGIN,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.INVESTIGATING,
+        dept_idx=2,
+        reporter_kind="other_student",
+        reporter_slot=2,
+        days_ago=3,
+        description=(
+            "[Sample Data] Unusual login notification: Multi-factor approval prompt received at "
+            "03:15 AM local time from an unrecognized desktop browser session."
+        ),
+        suspicious_url=None,
+        category="scam_phishing",
+        ai_risk_score=74,
+        threat_score=0,
+        ai_classification="suspicious",
+        assigned=True,
+        reporter_note="Please deny unexpected prompts and monitor your profile login history.",
+        internal_note="Correlated with synthetic off-hours login anomaly flag in Electronics dept.",
+        summary_text=(
+            "Pre-seeded synthetic fixture representing an unexpected overnight authentication attempt."
+        ),
+        signals=(),
+    ),
+    # 6. Suspicious internship advertisement (NEW)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.MEDIUM,
+        status=IncidentStatus.NEW,
+        dept_idx=4,
+        reporter_kind="other_student",
+        reporter_slot=4,
+        days_ago=1,
+        description=(
+            "[Sample Data] Suspicious internship advertisement circulated in class chat asking "
+            "applicants for a refundable registration deposit and bank routing details."
+        ),
+        suspicious_url="https://global-intern-fasttrack.example.test/onboarding",
+        category="scam_phishing",
+        ai_risk_score=79,
+        threat_score=0,
+        ai_classification="phishing",
+        summary_text=(
+            "Pre-seeded synthetic fixture reflecting an internship fee-advance scam targeting Business students."
+        ),
+        signals=(
+            {
+                "code": "PAYMENT_REQUEST",
+                "label": "Upfront deposit solicitation",
+                "weight": 35,
+                "evidence": "Requests registration deposit prior to internship onboarding.",
+                "source": "message",
+            },
+        ),
+    ),
+    # 7. Harassment report (UNDER_REVIEW, threatening classification)
+    _IncidentSpec(
+        type=IncidentType.OTHER,
+        severity=IncidentSeverity.CRITICAL,
+        status=IncidentStatus.UNDER_REVIEW,
+        dept_idx=3,
+        reporter_kind="other_student",
+        reporter_slot=3,
+        days_ago=2,
+        description=(
+            "[Sample Data] Harassment report: Repeated intimidating and threatening messages "
+            "received on a student lab messaging group targeting project team members."
+        ),
+        suspicious_url=None,
+        category="threat_harassment",
+        ai_risk_score=86,
+        threat_score=86,
+        ai_classification="threatening",
+        assigned=True,
+        internal_note=(
+            "Escalated in demo queue for coordinated campus student affairs and safety review."
+        ),
+        summary_text=(
+            "Pre-seeded synthetic fixture illustrating a high-priority student safety and "
+            "harassment escalation handled through the same incident pipeline."
+        ),
+        signals=(
+            {
+                "code": "HARASSMENT_THREAT_PHRASE",
+                "label": "Harassment or intimidation report",
+                "weight": 80,
+                "evidence": "Reports repeated intimidating messages targeting students.",
+                "source": "threat",
+            },
+        ),
+    ),
+    # 8. Data exposure alert (RESOLVED)
+    _IncidentSpec(
+        type=IncidentType.DATA_EXPOSURE,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.RESOLVED,
+        dept_idx=1,
+        reporter_kind="other_faculty",
+        reporter_slot=1,
+        days_ago=5,
+        description=(
+            "[Sample Data] Shared lab drive folder temporarily inherited overly broad view "
+            "permissions during midterm grading setup; permissions tightened."
+        ),
+        suspicious_url=None,
+        category="none",
+        ai_risk_score=28,
+        threat_score=0,
+        ai_classification="safe",
+        assigned=True,
+        outcome=ResolutionOutcome.RESOLVED_WITH_ACTION,
+        resolution_summary="Folder sharing restricted back to authorized course instructors.",
+        reporter_note="Permission settings audited and restricted to course staff only.",
+        summary_text="Pre-seeded synthetic fixture showing resolved departmental access remediation.",
+        signals=(),
+    ),
+    # 9. Malware USB / download warning (CLOSED)
+    _IncidentSpec(
+        type=IncidentType.MALWARE,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.CLOSED,
+        dept_idx=2,
+        reporter_kind="other_faculty",
+        reporter_slot=2,
+        days_ago=9,
+        description=(
+            "[Sample Data] Workstation in Electronics Lab 3 flagged an unknown zip archive named "
+            "circuit_crack_tool on a shared kiosk machine."
+        ),
+        suspicious_url="https://lab-software-mirror.example.test/archive.zip",
+        category="scam_phishing",
+        ai_risk_score=64,
+        threat_score=0,
+        ai_classification="suspicious",
+        assigned=True,
+        outcome=ResolutionOutcome.CONFIRMED_THREAT,
+        resolution_summary="Kiosk workstation re-imaged from clean lab image and USB policy reinforced.",
+        summary_text="Pre-seeded synthetic fixture showing closed malware triage in a teaching lab.",
+        signals=(),
+    ),
+    # 10. Password reset phishing lure (RESOLVED)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.MEDIUM,
+        status=IncidentStatus.RESOLVED,
+        dept_idx=0,
+        reporter_kind="other_student",
+        reporter_slot=5,
+        days_ago=11,
+        description=(
+            "[Sample Data] Email claiming campus mailbox quota reached 99% and directing students "
+            "to expand storage via an external webmail page."
+        ),
+        suspicious_url="https://webmail-quota-expand.example.test/login",
+        category="scam_phishing",
+        ai_risk_score=81,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        outcome=ResolutionOutcome.CONFIRMED_THREAT,
+        resolution_summary="Added synthetic domain example to campus awareness bulletin.",
+        summary_text="Pre-seeded synthetic fixture depicting classic mailbox-quota phishing.",
+        signals=(),
+    ),
+    # 11. Mechanical Engineering vendor invoice spoof (CLOSED)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.MEDIUM,
+        status=IncidentStatus.CLOSED,
+        dept_idx=3,
+        reporter_kind="other_faculty",
+        reporter_slot=3,
+        days_ago=14,
+        description=(
+            "[Sample Data] Impersonation of lab equipment vendor requesting updated wire routing "
+            "details ahead of workshop procurement."
+        ),
+        suspicious_url=None,
+        category="scam_phishing",
+        ai_risk_score=72,
+        threat_score=0,
+        ai_classification="suspicious",
+        assigned=True,
+        outcome=ResolutionOutcome.RESOLVED_WITH_ACTION,
+        resolution_summary="Procurement verified callback directly with official vendor representative.",
+        summary_text="Pre-seeded synthetic fixture illustrating procurement verification workflow.",
+        signals=(),
+    ),
+    # 12. Business Admin payroll update SMS (INVESTIGATING)
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.INVESTIGATING,
+        dept_idx=4,
+        reporter_kind="other_faculty",
+        reporter_slot=4,
+        days_ago=4,
+        description=(
+            "[Sample Data] SMS claiming teaching assistant stipend disbursement requires bank "
+            "PIN verification on an unknown mobile portal."
+        ),
+        suspicious_url="https://stipend-confirm-mobile.example.test/bank",
+        category="scam_phishing",
+        ai_risk_score=85,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        internal_note="Documented sample stipend phishing SMS for student orientation quiz.",
+        summary_text="Pre-seeded synthetic fixture showing mobile SMS stipend scam.",
+        signals=(),
+    ),
+    # 13. IT Dept duplicate suspicious login report (CLOSED)
+    _IncidentSpec(
+        type=IncidentType.SUSPICIOUS_LOGIN,
+        severity=IncidentSeverity.LOW,
+        status=IncidentStatus.CLOSED,
+        dept_idx=1,
+        reporter_kind="other_student",
+        reporter_slot=6,
+        days_ago=16,
+        description=(
+            "[Sample Data] Student noted a second login alert triggered after switching between "
+            "campus Wi-Fi and mobile hotspot while signed into LMS."
+        ),
+        suspicious_url=None,
+        category="none",
+        ai_risk_score=18,
+        threat_score=0,
+        ai_classification="safe",
+        assigned=True,
+        outcome=ResolutionOutcome.DUPLICATE,
+        resolution_summary="Expected mobile carrier IP handoff confirmed with student.",
+        summary_text="Pre-seeded synthetic fixture for benign mobile-IP session handoff.",
+        signals=(),
+    ),
+    # 14. Electronics Dept software license check (RESOLVED)
+    _IncidentSpec(
+        type=IncidentType.OTHER,
+        severity=IncidentSeverity.LOW,
+        status=IncidentStatus.RESOLVED,
+        dept_idx=2,
+        reporter_kind="other_student",
+        reporter_slot=7,
+        days_ago=18,
+        description=(
+            "[Sample Data] Checked whether a campus MATLAB renewal email came from official "
+            "academic licensing portal."
+        ),
+        suspicious_url="https://licensing.demo-campus.example.test/renew",
+        category="none",
+        ai_risk_score=12,
+        threat_score=0,
+        ai_classification="safe",
+        assigned=True,
+        outcome=ResolutionOutcome.FALSE_ALARM,
+        resolution_summary="Confirmed genuine internal licensing notice.",
+        summary_text="Pre-seeded synthetic fixture verifying legitimate campus notice.",
+        signals=(),
+    ),
+    # 15. Computer Science exam schedule rumor / data inquiry (NEW)
+    _IncidentSpec(
+        type=IncidentType.DATA_EXPOSURE,
+        severity=IncidentSeverity.MEDIUM,
+        status=IncidentStatus.NEW,
+        dept_idx=0,
+        reporter_kind="other_student",
+        reporter_slot=10,
+        days_ago=1,
+        description=(
+            "[Sample Data] Reported a publicly indexed draft timetable sheet that included student "
+            "roll numbers instead of anonymized room assignments."
+        ),
+        suspicious_url=None,
+        category="none",
+        ai_risk_score=44,
+        threat_score=0,
+        ai_classification="suspicious",
+        summary_text="Pre-seeded synthetic fixture highlighting internal data minimization review.",
+        signals=(),
+    ),
+    # 16. Faculty secondary malware email attachment alert (RESOLVED)
+    _IncidentSpec(
+        type=IncidentType.MALWARE,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.RESOLVED,
+        dept_idx=1,
+        reporter_kind="other_student",
+        reporter_slot=11,
+        days_ago=8,
+        description=(
+            "[Sample Data] Received unsolicited invoice attachment claiming parcel delivery holds "
+            "with password-protected script link."
+        ),
+        suspicious_url="https://parcel-hold-notice.example.test/doc",
+        category="scam_phishing",
+        ai_risk_score=76,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        outcome=ResolutionOutcome.RESOLVED_WITH_ACTION,
+        resolution_summary="Quarantined message sample and reminded lab staff not to unpack unsolicited archives.",
+        summary_text="Pre-seeded synthetic fixture depicting malicious attachment delivery.",
+        signals=(),
+    ),
+)
+
+
+def _demo_email(prefix: str, workspace_tag: str) -> str:
+    return f"{prefix}.{workspace_tag}@{DEMO_EMAIL_DOMAIN}".lower()
+
+
+def _unusable_demo_password_hash() -> str:
+    return hash_password(secrets.token_urlsafe(48))
+
+
+def create_demo_institution_and_identities(
+    db: Session,
+    *,
+    workspace_tag: str,
+    now: datetime | None = None,
+) -> tuple[SeededDemoActors, list[Department], list[User], list[User]]:
+    """Create the isolated demo institution, 5 departments, and 21 synthetic identities."""
+    current_now = now or utc_now()
+    unusable_hash = _unusable_demo_password_hash()
+
+    inst = Institution(
+        name=DEMO_INSTITUTION_NAME,
+        code=f"CGDEMO-{workspace_tag.upper()}",
+        email_domain=DEMO_EMAIL_DOMAIN,
+        is_active=True,
+        is_demo=True,
+    )
+    db.add(inst)
+    db.flush()
+
+    departments: list[Department] = []
+    for name in DEMO_DEPARTMENTS:
+        dept = Department(institution_id=inst.id, name=name)
+        db.add(dept)
+        departments.append(dept)
+    db.flush()
+
+    students: list[User] = []
+    for idx, (full_name, dept_idx, enroll_base, course, year_label) in enumerate(
+        _STUDENT_FIXTURES,
+        start=1,
+    ):
+        user = User(
+            institution_id=inst.id,
+            role=UserRole.STUDENT,
+            status=AccountStatus.ACTIVE,
+            is_demo=True,
+            full_name=full_name,
+            email=_demo_email(f"student{idx:02d}", workspace_tag),
+            password_hash=unusable_hash,
+            email_verified=True,
+            department_id=departments[dept_idx].id,
+            consented_at=current_now - timedelta(days=30),
+            last_login_at=current_now - timedelta(hours=idx),
+        )
+        db.add(user)
+        db.flush()
+        db.add(
+            StudentProfile(
+                user_id=user.id,
+                enrollment_number=f"{enroll_base}-{workspace_tag.upper()}",
+                course=course,
+                current_year=year_label,
+                semester="Semester 5",
+            )
+        )
+        students.append(user)
+
+    faculty_users: list[User] = []
+    for idx, (full_name, dept_idx, emp_base, designation) in enumerate(
+        _FACULTY_FIXTURES,
+        start=1,
+    ):
+        user = User(
+            institution_id=inst.id,
+            role=UserRole.FACULTY,
+            status=AccountStatus.ACTIVE,
+            is_demo=True,
+            full_name=full_name,
+            email=_demo_email(f"faculty{idx:02d}", workspace_tag),
+            password_hash=unusable_hash,
+            email_verified=True,
+            department_id=departments[dept_idx].id,
+            last_login_at=current_now - timedelta(hours=idx + 2),
+        )
+        db.add(user)
+        db.flush()
+        db.add(
+            StaffProfile(
+                user_id=user.id,
+                employee_id=f"{emp_base}-{workspace_tag.upper()}",
+                designation=designation,
+            )
+        )
+        faculty_users.append(user)
+
+    admin_user = User(
+        institution_id=inst.id,
+        role=UserRole.ADMIN,
+        status=AccountStatus.ACTIVE,
+        is_demo=True,
+        full_name="Vikram Kulkarni (Security Admin)",
+        email=_demo_email("secadmin", workspace_tag),
+        password_hash=unusable_hash,
+        email_verified=True,
+        department_id=departments[0].id,
+        last_login_at=current_now - timedelta(minutes=25),
+    )
+    db.add(admin_user)
+    db.flush()
+    db.add(
+        StaffProfile(
+            user_id=admin_user.id,
+            employee_id=f"CGDEMO-ADM-001-{workspace_tag.upper()}",
+            designation="Campus Security Administrator",
+        )
+    )
+    db.flush()
+
+    actors = SeededDemoActors(
+        institution=inst,
+        student_user=students[0],
+        faculty_user=faculty_users[0],
+        admin_user=admin_user,
+    )
+    return actors, departments, students, faculty_users
+
+
+def seed_workspace_activity_data(
+    db: Session,
+    *,
+    inst: Institution,
+    departments: list[Department],
+    students: list[User],
+    faculty_users: list[User],
+    admin_user: User,
+    workspace_id: str,
+    now: datetime | None = None,
+) -> None:
+    """Seed synthetic incidents, notes, events, notifications, anomalies, and audit entries."""
+    current_now = now or utc_now()
+    year = current_now.year
+    primary_student = students[0]
+    primary_faculty = faculty_users[0]
+
+    created_incidents: list[Incident] = []
+
+    for seq, spec in enumerate(_INCIDENT_SPECS, start=1):
+        created_at = current_now - timedelta(days=spec.days_ago, hours=seq % 7)
+        if spec.reporter_kind == "primary_student":
+            reporter = primary_student
+        elif spec.reporter_kind == "primary_faculty":
+            reporter = primary_faculty
+        elif spec.reporter_kind == "other_faculty":
+            reporter = faculty_users[spec.reporter_slot % len(faculty_users)]
+        else:
+            reporter = students[spec.reporter_slot % len(students)]
+
+        resolved_at = (
+            created_at + timedelta(hours=14)
+            if spec.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}
+            else None
+        )
+        closed_at = (
+            created_at + timedelta(hours=28)
+            if spec.status == IncidentStatus.CLOSED
+            else None
+        )
+
+        incident = Incident(
+            institution_id=inst.id,
+            reference=f"INC-{year}-{seq:04d}",
+            reporter_id=reporter.id,
+            department_id=departments[spec.dept_idx].id,
+            type=spec.type,
+            description=spec.description,
+            suspicious_url=spec.suspicious_url,
+            severity=spec.severity,
+            status=spec.status,
+            assignee_id=admin_user.id if spec.assigned else None,
+            resolution_summary=spec.resolution_summary,
+            resolution_outcome=spec.outcome,
+            resolved_at=resolved_at,
+            closed_at=closed_at,
+            category=spec.category,
+            ai_risk_score=spec.ai_risk_score,
+            threat_score=spec.threat_score,
+            ai_classification=spec.ai_classification,
+            ai_signals=list(spec.signals),
+            ai_summary=spec.summary_text,
+            ai_model_version=DEMO_HISTORICAL_MODEL_VERSION,
+            created_at=created_at,
+            updated_at=closed_at or resolved_at or created_at,
+        )
+        db.add(incident)
+        db.flush()
+        created_incidents.append(incident)
+
+        db.add(
+            IncidentEvent(
+                incident_id=incident.id,
+                institution_id=inst.id,
+                actor_id=reporter.id,
+                event_type=IncidentEventType.CREATED,
+                from_value=None,
+                to_value="new",
+                created_at=created_at,
+            )
+        )
+        if spec.assigned:
+            db.add(
+                IncidentEvent(
+                    incident_id=incident.id,
+                    institution_id=inst.id,
+                    actor_id=admin_user.id,
+                    event_type=IncidentEventType.ASSIGNED,
+                    from_value=None,
+                    to_value=admin_user.full_name,
+                    created_at=created_at + timedelta(hours=1),
+                )
+            )
+        if spec.status != IncidentStatus.NEW:
+            db.add(
+                IncidentEvent(
+                    incident_id=incident.id,
+                    institution_id=inst.id,
+                    actor_id=admin_user.id,
+                    event_type=(
+                        IncidentEventType.RESOLVED
+                        if spec.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}
+                        else IncidentEventType.STATUS_CHANGED
+                    ),
+                    from_value="new",
+                    to_value=spec.status.value,
+                    created_at=created_at + timedelta(hours=2),
+                )
+            )
+
+        if spec.internal_note:
+            db.add(
+                IncidentNote(
+                    incident_id=incident.id,
+                    institution_id=inst.id,
+                    author_id=admin_user.id,
+                    body=spec.internal_note,
+                    visibility=NoteVisibility.INTERNAL,
+                    created_at=created_at + timedelta(hours=3),
+                )
+            )
+        if spec.reporter_note:
+            db.add(
+                IncidentNote(
+                    incident_id=incident.id,
+                    institution_id=inst.id,
+                    author_id=admin_user.id,
+                    body=spec.reporter_note,
+                    visibility=NoteVisibility.REPORTER_VISIBLE,
+                    created_at=created_at + timedelta(hours=4),
+                )
+            )
+
+    # Synchronize per-year incident sequence counter so newly submitted judge incidents get INC-YYYY-0017+
+    db.add(
+        IncidentCounter(
+            institution_id=inst.id,
+            year=year,
+            last_number=len(created_incidents),
+        )
+    )
+
+    # Synthetic notifications for primary student, faculty, and admin
+    db.add_all(
+        [
+            Notification(
+                institution_id=inst.id,
+                user_id=primary_student.id,
+                type=NotificationType.INCIDENT_NOTE,
+                title=f"Security team update on {created_incidents[0].reference}",
+                body="Demo Security Admin posted an update on your fee payment report.",
+                link=f"/app/reports/{created_incidents[0].id}",
+                created_at=current_now - timedelta(hours=4),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=primary_student.id,
+                type=NotificationType.INCIDENT_STATUS,
+                title=f"Report {created_incidents[1].reference} resolved",
+                body="Your campus notice verification was closed as an authorized bulletin.",
+                link=f"/app/reports/{created_incidents[1].id}",
+                read_at=current_now - timedelta(days=1),
+                created_at=current_now - timedelta(days=5),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=primary_student.id,
+                type=NotificationType.ANNOUNCEMENT,
+                title="[Sample Advisory] Watch for urgent scholarship and fee links",
+                body="Use the AI scanner before signing in through unsolicited fee portals.",
+                link="/app/scan",
+                created_at=current_now - timedelta(hours=12),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=primary_faculty.id,
+                type=NotificationType.INCIDENT_STATUS,
+                title=f"Impersonation report {created_incidents[2].reference} under review",
+                body="Campus Security acknowledged your report and began investigation.",
+                link=f"/app/reports/{created_incidents[2].id}",
+                created_at=current_now - timedelta(hours=8),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=primary_faculty.id,
+                type=NotificationType.ANNOUNCEMENT,
+                title="[Sample Advisory] Departmental voucher verification protocol",
+                body="Always confirm unexpected voucher or gift card requests by phone.",
+                link="/app",
+                created_at=current_now - timedelta(days=1),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=admin_user.id,
+                type=NotificationType.CRITICAL_ALERT,
+                title=f"High-priority report {created_incidents[0].reference}",
+                body="Synthetic fee-payment phishing alert assigned to security triage.",
+                link=f"/app/incidents/{created_incidents[0].id}",
+                created_at=current_now - timedelta(hours=3),
+            ),
+            Notification(
+                institution_id=inst.id,
+                user_id=admin_user.id,
+                type=NotificationType.CRITICAL_ALERT,
+                title=f"New alert {created_incidents[3].reference} awaiting review",
+                body="Suspicious scholarship award phishing submission in Information Technology.",
+                link=f"/app/incidents/{created_incidents[3].id}",
+                created_at=current_now - timedelta(minutes=50),
+            ),
+        ]
+    )
+
+    # Synthetic login_history entries using RFC 5737 TEST-NET addresses only
+    login_rows: list[LoginHistory] = []
+    for day_offset in range(1, 13):
+        target_student = students[day_offset % 5]
+        login_rows.append(
+            LoginHistory(
+                user_id=target_student.id,
+                email_attempted=target_student.email,
+                success=True,
+                ip_address=f"192.0.2.{10 + (day_offset % 8)}",
+                user_agent="CampusGuard Demo Browser/1.0",
+                created_at=current_now - timedelta(days=day_offset, hours=2),
+            )
+        )
+    # Synthetic failed burst + success from unusual IP on RFC 5737 test network
+    for attempt_i in range(6):
+        login_rows.append(
+            LoginHistory(
+                user_id=students[2].id,
+                email_attempted=students[2].email,
+                success=attempt_i == 5,
+                ip_address="198.51.100.44",
+                user_agent="Unknown Automated Client/0.9",
+                created_at=current_now - timedelta(hours=9, minutes=12 - attempt_i),
+            )
+        )
+    for spray_i in range(4):
+        target = students[3 + spray_i]
+        login_rows.append(
+            LoginHistory(
+                user_id=target.id,
+                email_attempted=target.email,
+                success=False,
+                ip_address="203.0.113.77",
+                user_agent="Demo Security Telemetry Probe/1.0",
+                created_at=current_now - timedelta(hours=18, minutes=5 - spray_i),
+            )
+        )
+    db.add_all(login_rows)
+
+    # Pre-seeded synthetic LoginAnomaly records matching app/schemas/security.py exactly
+    db.add_all(
+        [
+            LoginAnomaly(
+                institution_id=inst.id,
+                user_id=students[2].id,
+                email_attempted=students[2].email,
+                anomaly_score=86,
+                signals=[
+                    {
+                        "code": "BRUTE_FORCE_BURST",
+                        "label": "Rapid failed login burst",
+                        "severity_weight": 75,
+                        "evidence": "5 failed sign-ins in 10 minutes from test host 198.51.100.44.",
+                    },
+                    {
+                        "code": "SUCCESS_AFTER_FAILURES",
+                        "label": "Sign-in succeeded after repeated failures",
+                        "severity_weight": 65,
+                        "evidence": "Account signed in 6 minutes after consecutive invalid password attempts.",
+                    },
+                ],
+                status=AnomalyStatus.OPEN,
+                detected_at=current_now - timedelta(hours=8, minutes=40),
+            ),
+            LoginAnomaly(
+                institution_id=inst.id,
+                user_id=None,
+                email_attempted=f"directory.probe.{inst.code.lower()}@{DEMO_EMAIL_DOMAIN}",
+                anomaly_score=80,
+                signals=[
+                    {
+                        "code": "PASSWORD_SPRAY_IP",
+                        "label": "Multi-account password spray from single IP",
+                        "severity_weight": 80,
+                        "evidence": "4 distinct student addresses targeted within 15 minutes from 203.0.113.77.",
+                    }
+                ],
+                status=AnomalyStatus.OPEN,
+                detected_at=current_now - timedelta(hours=17, minutes=30),
+            ),
+            LoginAnomaly(
+                institution_id=inst.id,
+                user_id=faculty_users[1].id,
+                email_attempted=faculty_users[1].email,
+                anomaly_score=48,
+                signals=[
+                    {
+                        "code": "UNUSUAL_LOGIN_HOUR",
+                        "label": "Unusual login hour",
+                        "severity_weight": 35,
+                        "evidence": "Sign-in at 03:00 UTC differed from regular weekday teaching hours.",
+                    }
+                ],
+                status=AnomalyStatus.REVIEWED,
+                detected_at=current_now - timedelta(days=3),
+                reviewed_by=admin_user.id,
+                reviewed_at=current_now - timedelta(days=2, hours=20),
+                review_note="Verified travel conference schedule with faculty member.",
+            ),
+            LoginAnomaly(
+                institution_id=inst.id,
+                user_id=students[5].id,
+                email_attempted=students[5].email,
+                anomaly_score=35,
+                signals=[
+                    {
+                        "code": "NEW_CLIENT_IP",
+                        "label": "Sign-in from unrecognized IP",
+                        "severity_weight": 35,
+                        "evidence": "First sign-in observed from subnet 192.0.2.99.",
+                    }
+                ],
+                status=AnomalyStatus.DISMISSED,
+                detected_at=current_now - timedelta(days=6),
+                reviewed_by=admin_user.id,
+                reviewed_at=current_now - timedelta(days=5, hours=22),
+                review_note="Confirmed campus computer lab network rotation.",
+            ),
+        ]
+    )
+
+    # Pre-seeded demo audit trail entries
+    write_audit_log(
+        db,
+        institution_id=inst.id,
+        actor_user_id=admin_user.id,
+        action="demo.workspace_seeded",
+        entity_type="demo_workspace",
+        entity_id=workspace_id,
+        metadata={
+            "institution_name": inst.name,
+            "departments": len(departments),
+            "incidents_seeded": len(created_incidents),
+            "synthetic_data": True,
+        },
+        ip_address=None,
+    )
+    write_audit_log(
+        db,
+        institution_id=inst.id,
+        actor_user_id=admin_user.id,
+        action="incident.status_changed",
+        entity_type="incident",
+        entity_id=created_incidents[0].id,
+        metadata={
+            "reference": created_incidents[0].reference,
+            "from_status": "under_review",
+            "to_status": "investigating",
+            "synthetic_data": True,
+        },
+        ip_address="192.0.2.5",
+    )
+    write_audit_log(
+        db,
+        institution_id=inst.id,
+        actor_user_id=admin_user.id,
+        action="incident.resolved",
+        entity_type="incident",
+        entity_id=created_incidents[1].id,
+        metadata={
+            "reference": created_incidents[1].reference,
+            "outcome": ResolutionOutcome.FALSE_ALARM.value,
+            "synthetic_data": True,
+        },
+        ip_address="192.0.2.5",
+    )
+    db.flush()

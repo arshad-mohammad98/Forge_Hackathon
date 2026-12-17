@@ -5,11 +5,14 @@ from typing import TypeVar
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import decode_access_token
-from app.models import AccountStatus, User, UserRole
+from app.models import AccountStatus, DemoWorkspace, User, UserRole
+from app.services.common import ensure_utc, utc_now
 
 RecordT = TypeVar("RecordT")
 
@@ -43,7 +46,51 @@ def get_current_user(
             detail="Account is inactive or suspended.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if user.is_demo:
+        if not settings.DEMO_MODE_ENABLED:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Live demo mode is currently disabled.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        workspace = db.scalar(
+            select(DemoWorkspace).where(
+                DemoWorkspace.institution_id == user.institution_id
+            )
+        )
+        now = utc_now()
+        if (
+            workspace is None
+            or not workspace.is_active
+            or ensure_utc(workspace.expires_at) <= now
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Demo session has expired or ended.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if (
+            payload.get("demo") is not True
+            or payload.get("dver") != workspace.session_version
+            or user.role != workspace.current_role
+            or user.id != workspace.user_id_for_role(workspace.current_role)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Previous demo role session has been invalidated.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
     return user
+
+
+def require_non_demo(current_user: User = Depends(get_current_user)) -> User:
+    """Reject demo identities from real user governance, invitations, or platform admin."""
+    if current_user.is_demo:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This administrative action is restricted in the live demo environment.",
+        )
+    return current_user
 
 
 def require_roles(*allowed_roles: UserRole) -> Callable[[User], User]:

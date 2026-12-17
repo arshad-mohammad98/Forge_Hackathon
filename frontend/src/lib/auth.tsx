@@ -13,6 +13,14 @@ import {
 import { useRouter } from "next/navigation";
 import { apiFetch, isTransientError, setApiAuthHandlers } from "@/lib/api";
 import {
+  exitDemoWorkspace,
+  getDemoSessionInfo,
+  resetDemoWorkspace,
+  startDemoSession,
+  switchDemoRole,
+  type DemoWorkspaceSessionInfo,
+} from "@/lib/api/demo";
+import {
   INITIAL_WAKE_STATE,
   waitForBackendReady,
   type BackendWakeState,
@@ -36,6 +44,7 @@ export interface AuthUser {
   full_name: string;
   email: string;
   email_verified: boolean;
+  is_demo?: boolean;
   phone: string | null;
   last_login_at: string | null;
   created_at: string;
@@ -53,19 +62,39 @@ interface AuthContextValue {
   isLoading: boolean;
   bootstrapStatus: AuthBootstrapStatus;
   wakeState: BackendWakeState;
+  demoWorkspace: DemoWorkspaceSessionInfo | null;
+  demoSessionEpoch: number;
+  demoTourOpen: boolean;
+  demoTourStep: number;
+  setDemoTourOpen: (open: boolean) => void;
+  setDemoTourStep: (step: number) => void;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<AuthUser | null>;
   retryBootstrap: () => Promise<void>;
+  startDemo: (
+    role: "student" | "faculty" | "admin",
+    options?: { startTour?: boolean; idempotencyKey?: string },
+  ) => Promise<AuthUser>;
+  switchDemoRoleAction: (
+    role: "student" | "faculty" | "admin",
+  ) => Promise<AuthUser>;
+  resetDemoAction: () => Promise<AuthUser>;
+  exitDemoAction: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  // Security rule: keep the access token strictly in memory (never localStorage or sessionStorage).
+  // Security rule: keep tokens & demo session state strictly in memory (never localStorage/sessionStorage).
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [demoWorkspace, setDemoWorkspace] =
+    useState<DemoWorkspaceSessionInfo | null>(null);
+  const [demoSessionEpoch, setDemoSessionEpoch] = useState(0);
+  const [demoTourOpen, setDemoTourOpen] = useState(false);
+  const [demoTourStep, setDemoTourStep] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [bootstrapStatus, setBootstrapStatus] =
     useState<AuthBootstrapStatus>("checking");
@@ -73,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     useState<BackendWakeState>(INITIAL_WAKE_STATE);
 
   const accessTokenRef = useRef<string | null>(null);
+  const wasDemoRef = useRef(false);
   const refreshInFlightRef = useRef<Promise<{
     token: string | null;
     transientError: boolean;
@@ -85,6 +115,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     accessTokenRef.current = null;
     setAccessToken(null);
     setUser(null);
+    setDemoWorkspace(null);
+    setDemoTourOpen(false);
+  }, []);
+
+  const syncDemoInfoIfNeeded = useCallback(async (activeUser: AuthUser | null) => {
+    if (!activeUser?.is_demo) {
+      wasDemoRef.current = false;
+      setDemoWorkspace(null);
+      return;
+    }
+    wasDemoRef.current = true;
+    try {
+      const info = await getDemoSessionInfo();
+      setDemoWorkspace(info);
+    } catch {
+      // Non-fatal if session just ended; getCurrentUser handles expiry.
+    }
   }, []);
 
   const attemptRefreshOnce = useCallback(async (): Promise<{
@@ -109,6 +156,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         accessTokenRef.current = res.access_token;
         setAccessToken(res.access_token);
         setUser(res.user);
+        wasDemoRef.current = Boolean(res.user.is_demo);
         authRedirectingRef.current = false;
         return { token: res.access_token, transientError: false };
       } catch (err) {
@@ -132,11 +180,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [attemptRefreshOnce]);
 
   const handleAuthFailure = useCallback(() => {
+    const wasDemo = wasDemoRef.current;
     sessionEpochRef.current += 1;
     clearAuthState();
+    wasDemoRef.current = false;
     if (!authRedirectingRef.current) {
       authRedirectingRef.current = true;
-      router.replace("/login");
+      router.replace(wasDemo ? "/demo?expired=1" : "/login");
     }
   }, [clearAuthState, router]);
 
@@ -185,6 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (sessionEpochRef.current === startEpoch) {
           setUser(me);
+          await syncDemoInfoIfNeeded(me);
         }
       } catch (err) {
         if (sessionEpochRef.current === startEpoch && !isTransientError(err)) {
@@ -197,7 +248,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setBootstrapStatus("ready");
       setWakeState(INITIAL_WAKE_STATE);
     }
-  }, [attemptRefreshOnce, clearAuthState]);
+  }, [attemptRefreshOnce, clearAuthState, syncDemoInfoIfNeeded]);
 
   const retryBootstrap = useCallback(async (): Promise<void> => {
     setIsLoading(true);
@@ -241,17 +292,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      wasDemoRef.current = false;
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
       setUser(res.user);
+      setDemoWorkspace(null);
+      setDemoTourOpen(false);
       setBootstrapStatus("ready");
       setWakeState(INITIAL_WAKE_STATE);
       return res.user;
     },
-    []
+    [],
   );
 
+  const exitDemoAction = useCallback(async (): Promise<void> => {
+    sessionEpochRef.current += 1;
+    try {
+      await exitDemoWorkspace();
+    } catch {
+      // Clear local demo session cleanly even if the server workspace already expired.
+    } finally {
+      wasDemoRef.current = false;
+      clearAuthState();
+      setDemoSessionEpoch((prev) => prev + 1);
+      authRedirectingRef.current = false;
+      router.replace("/");
+    }
+  }, [clearAuthState, router]);
+
   const logout = useCallback(async (): Promise<void> => {
+    if (wasDemoRef.current) {
+      await exitDemoAction();
+      return;
+    }
     sessionEpochRef.current += 1;
     try {
       await apiFetch<{ message: string }>("/api/auth/logout", {
@@ -265,17 +338,85 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authRedirectingRef.current = false;
       router.replace("/login");
     }
-  }, [clearAuthState, router]);
+  }, [clearAuthState, exitDemoAction, router]);
 
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
       const me = await apiFetch<AuthUser>("/api/auth/me");
       setUser(me);
+      await syncDemoInfoIfNeeded(me);
       return me;
     } catch {
       return null;
     }
-  }, []);
+  }, [syncDemoInfoIfNeeded]);
+
+  const startDemo = useCallback(
+    async (
+      role: "student" | "faculty" | "admin",
+      options: { startTour?: boolean; idempotencyKey?: string } = {},
+    ): Promise<AuthUser> => {
+      const res = await startDemoSession(role, options.idempotencyKey);
+      sessionEpochRef.current += 1;
+      authRedirectingRef.current = false;
+      wasDemoRef.current = true;
+      accessTokenRef.current = res.access_token;
+      setAccessToken(res.access_token);
+      setUser(res.user);
+      setDemoWorkspace(res.workspace);
+      setDemoSessionEpoch((prev) => prev + 1);
+      setBootstrapStatus("ready");
+      setWakeState(INITIAL_WAKE_STATE);
+      if (options.startTour) {
+        setDemoTourStep(0);
+        setDemoTourOpen(true);
+      } else {
+        setDemoTourOpen(false);
+      }
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("cybershield:notifications-updated"));
+      }
+      return res.user;
+    },
+    [],
+  );
+
+  const switchDemoRoleAction = useCallback(
+    async (role: "student" | "faculty" | "admin"): Promise<AuthUser> => {
+      const res = await switchDemoRole(role);
+      sessionEpochRef.current += 1;
+      authRedirectingRef.current = false;
+      wasDemoRef.current = true;
+      accessTokenRef.current = res.access_token;
+      setAccessToken(res.access_token);
+      setUser(res.user);
+      setDemoWorkspace(res.workspace);
+      setDemoSessionEpoch((prev) => prev + 1);
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("cybershield:notifications-updated"));
+      }
+      router.replace("/app");
+      return res.user;
+    },
+    [router],
+  );
+
+  const resetDemoAction = useCallback(async (): Promise<AuthUser> => {
+    const res = await resetDemoWorkspace();
+    sessionEpochRef.current += 1;
+    authRedirectingRef.current = false;
+    wasDemoRef.current = true;
+    accessTokenRef.current = res.access_token;
+    setAccessToken(res.access_token);
+    setUser(res.user);
+    setDemoWorkspace(res.workspace);
+    setDemoSessionEpoch((prev) => prev + 1);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("cybershield:notifications-updated"));
+    }
+    router.replace("/app");
+    return res.user;
+  }, [router]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -284,10 +425,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       bootstrapStatus,
       wakeState,
+      demoWorkspace,
+      demoSessionEpoch,
+      demoTourOpen,
+      demoTourStep,
+      setDemoTourOpen,
+      setDemoTourStep,
       login,
       logout,
       refreshUser,
       retryBootstrap,
+      startDemo,
+      switchDemoRoleAction,
+      resetDemoAction,
+      exitDemoAction,
     }),
     [
       user,
@@ -295,11 +446,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       bootstrapStatus,
       wakeState,
+      demoWorkspace,
+      demoSessionEpoch,
+      demoTourOpen,
+      demoTourStep,
       login,
       logout,
       refreshUser,
       retryBootstrap,
-    ]
+      startDemo,
+      switchDemoRoleAction,
+      resetDemoAction,
+      exitDemoAction,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -99,6 +99,12 @@ export function LandingNavbar() {
           ) : (
             <>
               <Link
+                href="/demo"
+                className={buttonVariants({ variant: "default" })}
+              >
+                Explore Live Demo
+              </Link>
+              <Link
                 href="/login"
                 className={buttonVariants({ variant: "ghost" })}
               >
@@ -106,7 +112,7 @@ export function LandingNavbar() {
               </Link>
               <Link
                 href="/register"
-                className={buttonVariants({ variant: "default" })}
+                className={buttonVariants({ variant: "outline" })}
               >
                 Create account
               </Link>
@@ -207,11 +213,11 @@ export function LandingNavbar() {
                 ) : (
                   <>
                     <Link
-                      href="/register"
+                      href="/demo"
                       onClick={() => setDrawerOpen(false)}
                       className={buttonVariants({ variant: "default" })}
                     >
-                      Create account
+                      Explore Live Demo
                     </Link>
                     <Link
                       href="/login"
@@ -219,6 +225,13 @@ export function LandingNavbar() {
                       className={buttonVariants({ variant: "outline" })}
                     >
                       Sign in
+                    </Link>
+                    <Link
+                      href="/register"
+                      onClick={() => setDrawerOpen(false)}
+                      className={buttonVariants({ variant: "outline" })}
+                    >
+                      Create account
                     </Link>
                   </>
                 )}

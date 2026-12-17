@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_institution_scope, require_roles
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import check_user_rate_limit
 from app.models import IncidentStatus, IncidentType, User, UserRole
@@ -81,6 +82,13 @@ async def submit_incident(
         )
     except ValidationError as exc:
         _raise_validation_error(exc)
+
+    has_files = any((f.filename or "").strip() for f in (files or []))
+    if actor.is_demo and has_files and not settings.DEMO_ALLOW_ATTACHMENTS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Uploading files or attachments is disabled in the live demo environment.",
+        )
 
     saved_files = await validate_and_save_incident_attachments(
         institution_id=institution_scope,

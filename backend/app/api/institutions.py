@@ -13,11 +13,14 @@ router = APIRouter(prefix="/institutions", tags=["institutions"])
 
 @router.get("", response_model=list[InstitutionPublic])
 def list_institutions(db: Session = Depends(get_db)) -> list[Institution]:
-    """Return active institutions (id, name, code only) for registration dropdowns."""
+    """Return active institutions (excluding temporary demo workspaces) for registration."""
     return list(
         db.scalars(
             select(Institution)
-            .where(Institution.is_active.is_(True))
+            .where(
+                Institution.is_active.is_(True),
+                Institution.is_demo.is_(False),
+            )
             .order_by(Institution.name.asc())
         ).all()
     )
@@ -28,11 +31,12 @@ def list_institution_departments(
     institution_id: str,
     db: Session = Depends(get_db),
 ) -> list[Department]:
-    """Return departments belonging to a specific active institution."""
+    """Return departments belonging to a specific active non-demo institution."""
     institution = db.scalar(
         select(Institution.id).where(
             Institution.id == institution_id,
             Institution.is_active.is_(True),
+            Institution.is_demo.is_(False),
         )
     )
     if institution is None:

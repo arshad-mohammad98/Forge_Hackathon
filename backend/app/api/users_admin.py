@@ -11,7 +11,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_institution_scope, require_roles
+from app.api.deps import get_institution_scope, require_non_demo, require_roles
 from app.core.database import get_db
 from app.models import AccountStatus, Department, Institution, User, UserRole
 from app.schemas.admin import (
@@ -34,7 +34,10 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 superadmin_router = APIRouter(
     prefix="/superadmin",
     tags=["superadmin"],
-    dependencies=[Depends(require_roles(UserRole.SUPER_ADMIN))],
+    dependencies=[
+        Depends(require_roles(UserRole.SUPER_ADMIN)),
+        Depends(require_non_demo),
+    ],
 )
 
 
@@ -47,6 +50,7 @@ def list_pending_users(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
 ) -> PaginatedUsersResponse:
@@ -88,6 +92,7 @@ def approve_user(
     background_tasks: BackgroundTasks,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
@@ -113,6 +118,7 @@ def reject_user(
     background_tasks: BackgroundTasks,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
@@ -137,6 +143,7 @@ def suspend_user(
     request: Request,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
 ) -> UserActionResponse:
@@ -158,6 +165,7 @@ def reactivate_user(
     request: Request,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     institution_scope: str | None = Depends(get_institution_scope),
     db: Session = Depends(get_db),
 ) -> UserActionResponse:
@@ -182,6 +190,7 @@ def create_invitation(
     payload: AdminInvitationCreate,
     request: Request,
     actor: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     db: Session = Depends(get_db),
 ) -> AdminInvitationCreatedResponse:
     """Create a single-use admin invitation code (plain code returned once)."""
@@ -198,6 +207,7 @@ def list_invitations(
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
     _actor: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     db: Session = Depends(get_db),
 ) -> PaginatedInvitationsResponse:
     """List admin invitations with computed status (never exposing codes)."""
@@ -213,6 +223,7 @@ def revoke_invitation(
     request: Request,
     payload: ReasonRequest | None = Body(default=None),
     actor: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
+    _non_demo: User = Depends(require_non_demo),
     db: Session = Depends(get_db),
 ) -> AdminInvitationListItem:
     """Revoke an unused admin invitation."""

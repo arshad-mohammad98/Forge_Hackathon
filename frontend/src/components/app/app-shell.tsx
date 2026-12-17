@@ -41,6 +41,8 @@ import {
   MotionPageContent,
   useSafeReducedMotion,
 } from "@/components/motion/primitives";
+import { DemoGuidedTour } from "@/components/app/demo-guided-tour";
+import { DemoToolbar } from "@/components/app/demo-toolbar";
 import { formatPortalDateTime } from "@/components/app/portal-states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -96,6 +98,33 @@ const SUPER_ADMIN_NAV: readonly NavItem[] = [
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
+const DEMO_STUDENT_NAV: readonly NavItem[] = [
+  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+  { label: "My reports", href: "/app/reports", icon: FileText },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
+];
+
+const DEMO_FACULTY_NAV: readonly NavItem[] = [
+  { label: "Department overview", href: "/app", icon: LayoutDashboard },
+  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+  { label: "My reports", href: "/app/reports", icon: FileText },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
+];
+
+const DEMO_ADMIN_NAV: readonly NavItem[] = [
+  { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
+  { label: "Security signals", href: "/app/security", icon: ShieldCheck },
+  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
+];
+
 const ROLE_LABELS: Record<UserRole, string> = {
   student: "Student",
   faculty: "Faculty",
@@ -105,7 +134,16 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 // Sidebar links reflect the authenticated user.role for navigation UX only;
 // the backend remains the source of truth for authorization on every endpoint.
-function getNavForRole(role: UserRole): readonly NavItem[] {
+function getNavForRole(role: UserRole, isDemo = false): readonly NavItem[] {
+  if (isDemo) {
+    if (role === "admin") {
+      return DEMO_ADMIN_NAV;
+    }
+    if (role === "faculty") {
+      return DEMO_FACULTY_NAV;
+    }
+    return DEMO_STUDENT_NAV;
+  }
   if (role === "super_admin") {
     return SUPER_ADMIN_NAV;
   }
@@ -125,7 +163,7 @@ function isNavItemActive(pathname: string, href: string): boolean {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, demoSessionEpoch, logout } = useAuth();
   const prefersReduced = useSafeReducedMotion();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -179,10 +217,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (!user) return;
 
     let active = true;
+    prevUnreadRef.current = null;
+
     const syncInitial = async () => {
       try {
         const count = await getUnreadNotificationCount();
-        if (active) applyUnreadCount(count);
+        if (active) {
+          setRecentNotifications([]);
+          setNotifOpen(false);
+          setUserMenuOpen(false);
+          setMobileNavOpen(false);
+          applyUnreadCount(count);
+        }
       } catch {
         // Ignore transient network failures.
       }
@@ -206,13 +252,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         onUpdated,
       );
     };
-  }, [user, refreshUnreadCount, applyUnreadCount]);
+  }, [user, demoSessionEpoch, refreshUnreadCount, applyUnreadCount]);
 
   if (!user) {
     return null;
   }
 
-  const navItems = getNavForRole(user.role);
+  const navItems = getNavForRole(user.role, Boolean(user.is_demo));
   const roleLabel = ROLE_LABELS[user.role];
 
   const closeMenus = () => {
@@ -571,7 +617,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                         />
                         Profile and login history
                       </Link>
-                      {(user.role === "admin" || user.role === "super_admin") && (
+                      {(user.role === "admin" || user.role === "super_admin") &&
+                        !user.is_demo && (
                         <Link
                           href="/app/users"
                           onClick={closeMenus}
@@ -593,7 +640,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                         className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle"
                       >
                         <LogOut className="size-4" strokeWidth={1.5} />
-                        Sign out
+                        {user.is_demo ? "Exit demo" : "Sign out"}
                       </button>
                     </div>
                   </motion.div>
@@ -603,13 +650,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
+        <DemoToolbar />
+
         <main className="flex-1 p-6 sm:p-8">
           <div className="mx-auto w-full max-w-[1200px]">
-            <MotionPageContent routeKey={pathname}>
-              {children}
+            <MotionPageContent
+              routeKey={`${pathname}:${user.id}:${user.role}:${demoSessionEpoch}`}
+            >
+              <div key={`${user.id}:${user.role}:${demoSessionEpoch}`}>
+                {children}
+              </div>
             </MotionPageContent>
           </div>
         </main>
+
+        <DemoGuidedTour />
       </div>
     </div>
   );

@@ -260,7 +260,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement admin and super-admin account approval endpoints (`pending_approval` -> `active` / `suspended`), admin invitations, and institution onboarding
 - [x] Connect Next.js authentication flows and role-gated views to backend APIs
 
-### P2 — Incident Reporting, Notifications & AI Threat Detection (M2, M3) *(Complete)*
+### P2 — Incident Reporting, Notifications, AI Threat Detection & Interactive Judge Demo (M2, M3) *(Complete)*
 - [x] Create incident tables, atomic `INC-YYYY-NNNN` counter migration, magic-byte file uploads, and reporter incident APIs
 - [x] Implement admin incident triage, assignment, strict status lifecycle, investigation notes, severity overrides, and resolution workflows
 - [x] Build reporter and administrator notification feeds, announcements, dashboard statistics API, read-only audit log viewer/CSV export, and synthetic demo incident seeder
@@ -268,6 +268,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Build offline dataset preparation, lexical URL feature extraction, `scikit-learn` threat scoring engine, and Gemini/template explainer with prompt-injection guards
 - [x] Wire `analysis_service` and `explainer` into `/api/scan`, incident creation/reanalysis, and add login anomaly detection (`/api/admin/security/login-anomalies*`)
 - [x] Replace mock `/app/scan`, incident AI panels, incidents list AI columns, and Security Signals (`/app/security`) views with real backend APIs
+- [x] Implement isolated per-judge Interactive Demo Environment (`demo_workspaces`, `/demo` role cards, persistent role-switch/reset/exit toolbar, 5-step guided tour, sample scanner inputs, and demo safeguards `DEMO_MODE_ENABLED=false` by default — see `docs/JUDGE_DEMO.md`)
 
 ### P3 — Threat Graph & AI Analyst Approval Workflow (M4, M5)
 - [ ] Link related incidents by indicators/patterns within each institution

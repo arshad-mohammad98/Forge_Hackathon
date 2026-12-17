@@ -179,6 +179,7 @@ class UserSummary(BaseModel):
     full_name: str
     email: str
     email_verified: bool
+    is_demo: bool = False
     phone: str | None
     last_login_at: datetime | None
     created_at: datetime

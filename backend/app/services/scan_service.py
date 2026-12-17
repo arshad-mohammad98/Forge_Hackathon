@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.ai.explainer import explain
+from app.core.config import settings
 from app.ml.features import FEATURE_NAMES
 from app.models import ScanInputType, ScanResult, User
 from app.schemas.scan import (
@@ -75,7 +76,8 @@ def run_user_scan(
     raw_text = _build_storage_text(content=payload.content, url=payload.url)
     preview = raw_text[:MAX_PREVIEW_CHARS]
     digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-    explanation = explain(analysis, raw_text)
+    allow_llm = (not user.is_demo) or settings.DEMO_ALLOW_EXTERNAL_LLM
+    explanation = explain(analysis, raw_text, allow_llm=allow_llm)
     serialized_signals = [sig.model_dump() for sig in analysis.signals]
 
     record = ScanResult(

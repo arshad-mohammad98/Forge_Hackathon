@@ -44,6 +44,7 @@ import {
 } from "@/lib/api/incidents";
 import { INCIDENT_TYPE_LABELS, type IncidentType } from "@/lib/api/types";
 import { formatApiError } from "@/lib/api/error-messages";
+import { useAuth } from "@/lib/auth";
 
 const MAX_ATTACHMENTS = 3;
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -79,6 +80,8 @@ const ALLOWED_PREFILL_TYPES = new Set<IncidentType>([
 ]);
 
 function ReportIncidentContent() {
+  const { user } = useAuth();
+  const isDemo = Boolean(user?.is_demo);
   const searchParams = useSearchParams();
   const initialTypeParam = searchParams.get("type");
   const initialType: IncidentType | "" =
@@ -427,70 +430,80 @@ function ReportIncidentContent() {
                     (Optional, up to 3 PNG, JPEG, or WEBP images, max 5 MB each)
                   </span>
                 </Label>
-                <label
-                  htmlFor="inc-files"
-                  className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border bg-background p-4 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:border-primary hover:text-foreground"
-                >
-                  <span>
-                    Choose screenshot image(s) ({selectedFiles.length}/
-                    {MAX_ATTACHMENTS} selected)
-                  </span>
-                  <input
-                    id="inc-files"
-                    type="file"
-                    multiple
-                    accept="image/png,image/jpeg,image/webp"
-                    disabled={selectedFiles.length >= MAX_ATTACHMENTS}
-                    onChange={(e) => {
-                      handleFilesSelected(e.target.files);
-                      e.target.value = "";
-                    }}
-                    className="sr-only"
-                  />
-                </label>
-
-                {errors.files && (
-                  <p className="text-xs text-danger">{errors.files}</p>
-                )}
-
-                {selectedFiles.length > 0 && (
-                  <div className="grid gap-3 pt-1 sm:grid-cols-3">
-                    {selectedFiles.map((entry) => (
-                      <div
-                        key={entry.id}
-                        className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface"
-                      >
-                        <div className="flex h-28 items-center justify-center bg-background p-2">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={entry.previewUrl}
-                            alt={entry.file.name}
-                            className="max-h-full max-w-full rounded-md object-contain"
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2 border-t border-border p-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-xs font-medium text-foreground">
-                              {entry.file.name}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              {(entry.file.size / 1024).toFixed(1)} KB
-                            </p>
-                          </div>
-                          <Button
-                            type="button"
-                            size="icon-xs"
-                            variant="ghost"
-                            aria-label={`Remove ${entry.file.name}`}
-                            onClick={() => removeSelectedFile(entry.id)}
-                            className="text-danger hover:bg-danger-subtle"
-                          >
-                            <Trash2 className="size-3.5" strokeWidth={1.5} />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                {isDemo ? (
+                  <div className="rounded-md border border-border bg-background px-3.5 py-3 text-xs text-muted-foreground">
+                    File and document uploads are disabled in the public demo
+                    environment to avoid accepting real sensitive files. Submit
+                    the text and optional URL above to test incident workflows.
                   </div>
+                ) : (
+                  <>
+                    <label
+                      htmlFor="inc-files"
+                      className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border bg-background p-4 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:border-primary hover:text-foreground"
+                    >
+                      <span>
+                        Choose screenshot image(s) ({selectedFiles.length}/
+                        {MAX_ATTACHMENTS} selected)
+                      </span>
+                      <input
+                        id="inc-files"
+                        type="file"
+                        multiple
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={selectedFiles.length >= MAX_ATTACHMENTS}
+                        onChange={(e) => {
+                          handleFilesSelected(e.target.files);
+                          e.target.value = "";
+                        }}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    {errors.files && (
+                      <p className="text-xs text-danger">{errors.files}</p>
+                    )}
+
+                    {selectedFiles.length > 0 && (
+                      <div className="grid gap-3 pt-1 sm:grid-cols-3">
+                        {selectedFiles.map((entry) => (
+                          <div
+                            key={entry.id}
+                            className="flex flex-col overflow-hidden rounded-lg border border-border bg-surface"
+                          >
+                            <div className="flex h-28 items-center justify-center bg-background p-2">
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={entry.previewUrl}
+                                alt={entry.file.name}
+                                className="max-h-full max-w-full rounded-md object-contain"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between gap-2 border-t border-border p-2">
+                              <div className="min-w-0">
+                                <p className="truncate text-xs font-medium text-foreground">
+                                  {entry.file.name}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {(entry.file.size / 1024).toFixed(1)} KB
+                                </p>
+                              </div>
+                              <Button
+                                type="button"
+                                size="icon-xs"
+                                variant="ghost"
+                                aria-label={`Remove ${entry.file.name}`}
+                                onClick={() => removeSelectedFile(entry.id)}
+                                className="text-danger hover:bg-danger-subtle"
+                              >
+                                <Trash2 className="size-3.5" strokeWidth={1.5} />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 

@@ -65,6 +65,7 @@ def create_access_token(
     role: str,
     institution_id: str | None,
     expires_minutes: int | None = None,
+    extra_claims: dict[str, Any] | None = None,
 ) -> str:
     """Create a signed HS256 JWT access token with sub, role, institution_id, and type."""
     now = datetime.now(timezone.utc)
@@ -82,6 +83,10 @@ def create_access_token(
         "iat": int(now.timestamp()),
         "exp": int(expire_at.timestamp()),
     }
+    if extra_claims:
+        for key, value in extra_claims.items():
+            if key not in {"sub", "role", "institution_id", "type", "iat", "exp"}:
+                payload[key] = value
     return jwt.encode(payload, _get_jwt_signing_key(), algorithm=JWT_ALGORITHM)
 
 
