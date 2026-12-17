@@ -66,6 +66,22 @@ function formatShortDate(isoDate: string): string {
   return `${parts[1]}/${parts[2]}`;
 }
 
+function formatDepartmentAxisLabel(name: string): string {
+  const trimmed = name.trim();
+  if (trimmed.length <= 12) return trimmed;
+  const words = trimmed
+    .replace(/\band\b/gi, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (words.length >= 2) {
+    const abbr = words.map((w) => w[0]?.toUpperCase() ?? "").join("");
+    if (abbr.length >= 2 && abbr.length <= 5) {
+      return abbr;
+    }
+  }
+  return `${trimmed.slice(0, 11)}…`;
+}
+
 function AdminDashboardContent() {
   const prefersReduced = useSafeReducedMotion();
   const [mounted, setMounted] = useState(false);
@@ -427,6 +443,8 @@ function AdminDashboardContent() {
                         stroke="var(--muted-foreground)"
                         fontSize={11}
                         tickLine={false}
+                        interval={0}
+                        tickFormatter={formatDepartmentAxisLabel}
                       />
                       <YAxis
                         stroke="var(--muted-foreground)"

@@ -62,6 +62,7 @@ interface AuthContextValue {
   isLoading: boolean;
   bootstrapStatus: AuthBootstrapStatus;
   wakeState: BackendWakeState;
+  exitRedirectPending: boolean;
   demoWorkspace: DemoWorkspaceSessionInfo | null;
   demoSessionEpoch: number;
   demoTourOpen: boolean;
@@ -90,6 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Security rule: keep tokens & demo session state strictly in memory (never localStorage/sessionStorage).
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [exitRedirectPending, setExitRedirectPending] = useState(false);
   const [demoWorkspace, setDemoWorkspace] =
     useState<DemoWorkspaceSessionInfo | null>(null);
   const [demoSessionEpoch, setDemoSessionEpoch] = useState(0);
@@ -292,6 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      setExitRedirectPending(false);
       wasDemoRef.current = false;
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
@@ -307,6 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const exitDemoAction = useCallback(async (): Promise<void> => {
     sessionEpochRef.current += 1;
+    setExitRedirectPending(true);
     try {
       await exitDemoWorkspace();
     } catch {
@@ -316,7 +320,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearAuthState();
       setDemoSessionEpoch((prev) => prev + 1);
       authRedirectingRef.current = false;
-      router.replace("/");
+      if (typeof window !== "undefined") {
+        window.location.replace("/");
+      } else {
+        router.replace("/");
+      }
     }
   }, [clearAuthState, router]);
 
@@ -326,6 +334,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     sessionEpochRef.current += 1;
+    setExitRedirectPending(true);
     try {
       await apiFetch<{ message: string }>("/api/auth/logout", {
         method: "POST",
@@ -359,6 +368,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await startDemoSession(role, options.idempotencyKey);
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      setExitRedirectPending(false);
       wasDemoRef.current = true;
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
@@ -425,6 +435,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       bootstrapStatus,
       wakeState,
+      exitRedirectPending,
       demoWorkspace,
       demoSessionEpoch,
       demoTourOpen,
@@ -446,6 +457,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isLoading,
       bootstrapStatus,
       wakeState,
+      exitRedirectPending,
       demoWorkspace,
       demoSessionEpoch,
       demoTourOpen,

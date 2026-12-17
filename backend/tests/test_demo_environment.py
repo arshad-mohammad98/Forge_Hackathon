@@ -11,12 +11,14 @@ import sys
 import tempfile
 
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 import pytest
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 from sqlalchemy.schema import CreateTable
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config import Settings, settings
 from app.core.database import Base, get_db
@@ -168,7 +170,8 @@ def demo_env(
     monkeypatch.setattr(settings, "COOKIE_SECURE", False)
     monkeypatch.setattr(settings, "DEMO_SESSION_TTL_MINUTES", 120)
     monkeypatch.setattr(settings, "DEMO_MAX_ACTIVE_WORKSPACES", 50)
-    monkeypatch.setattr(settings, "DEMO_START_RATE_LIMIT", 6)
+    monkeypatch.setattr(settings, "DEMO_START_RATE_LIMIT", 30)
+    monkeypatch.setattr(settings, "DEMO_START_RATE_WINDOW_SECONDS", 3600)
     monkeypatch.setattr(settings, "DEMO_ALLOW_EXTERNAL_LLM", False)
     monkeypatch.setattr(settings, "DEMO_ALLOW_ATTACHMENTS", False)
 
@@ -196,10 +199,23 @@ def demo_env(
         login_attempt_limiter.reset()
 
 
-def test_demo_disabled_by_default() -> None:
-    """Default config disables demo mode; GET /config reports false and POST /start returns 403."""
-    fresh_settings = Settings()
+def test_demo_disabled_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default config disables demo mode, configures bounded 30/hr rate limit, and blocks disabled /start."""
+    monkeypatch.delenv("DEMO_MODE_ENABLED", raising=False)
+    monkeypatch.delenv("DEMO_START_RATE_LIMIT", raising=False)
+    monkeypatch.delenv("DEMO_START_RATE_WINDOW_SECONDS", raising=False)
+    monkeypatch.delenv("DEMO_MAX_ACTIVE_WORKSPACES", raising=False)
+
+    fresh_settings = Settings(_env_file=None)  # type: ignore[call-arg]
     assert fresh_settings.DEMO_MODE_ENABLED is False
+    assert fresh_settings.DEMO_START_RATE_LIMIT == 30
+    assert fresh_settings.DEMO_START_RATE_WINDOW_SECONDS == 3600
+    assert fresh_settings.DEMO_MAX_ACTIVE_WORKSPACES == 50
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, DEMO_START_RATE_LIMIT=0)  # type: ignore[call-arg]
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, DEMO_MAX_ACTIVE_WORKSPACES=0)  # type: ignore[call-arg]
 
     old_val = settings.DEMO_MODE_ENABLED
     settings.DEMO_MODE_ENABLED = False
@@ -744,11 +760,101 @@ def test_demo_rate_limit_concurrency_and_capacity_quota(
         cap_res = c_cap.post("/api/demo/start", json={"role": "faculty"})
         assert cap_res.status_code == 503
 
-    # 4th new request succeeds cleanly; 5th exceeds DEMO_START_RATE_LIMIT=4 -> 429
+    # 4th new request succeeds cleanly; 5th exceeds DEMO_START_RATE_LIMIT=4 -> 429 with helpful error
     monkeypatch.setattr(settings, "DEMO_MAX_ACTIVE_WORKSPACES", 50)
     with TestClient(app_instance) as c_rl1, TestClient(app_instance) as c_rl2:
         assert c_rl1.post("/api/demo/start", json={"role": "student"}).status_code == 200
-        assert c_rl2.post("/api/demo/start", json={"role": "student"}).status_code == 429
+        blocked = c_rl2.post("/api/demo/start", json={"role": "student"})
+        assert blocked.status_code == 429
+        assert "4 new workspaces per hour" in blocked.json()["detail"]
+
+
+def test_demo_trusted_proxy_client_ip_isolation(
+    demo_env: tuple,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only trusted reverse proxy hops resolve X-Forwarded-For for demo rate limits & audit logs."""
+    app_instance, db, _insts, _depts, _users, _spy = demo_env
+    monkeypatch.setattr(settings, "DEMO_START_RATE_LIMIT", 2)
+
+    proxied_app = ProxyHeadersMiddleware(app_instance, trusted_hosts=["127.0.0.1"])
+    trusted_client = TestClient(proxied_app, client=("127.0.0.1", 51001))
+    untrusted_client = TestClient(proxied_app, client=("198.51.100.77", 51002))
+
+    # Judge A behind trusted 127.0.0.1 uses 198.51.100.10 -> hits limit of 2 on 3rd start
+    assert (
+        trusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "198.51.100.10"},
+        ).status_code
+        == 200
+    )
+    trusted_client.cookies.clear()
+    assert (
+        trusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "198.51.100.10"},
+        ).status_code
+        == 200
+    )
+    trusted_client.cookies.clear()
+    assert (
+        trusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "198.51.100.10"},
+        ).status_code
+        == 429
+    )
+
+    # Judge B behind trusted 127.0.0.1 with 203.0.113.20 is NOT impacted by Judge A's limit
+    assert (
+        trusted_client.post(
+            "/api/demo/start",
+            json={"role": "admin"},
+            headers={"X-Forwarded-For": "203.0.113.20"},
+        ).status_code
+        == 200
+    )
+
+    # Untrusted direct client spoofing X-Forwarded-For still gets tracked by real peer IP 198.51.100.77
+    assert (
+        untrusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "10.9.8.7"},
+        ).status_code
+        == 200
+    )
+    untrusted_client.cookies.clear()
+    assert (
+        untrusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "10.9.8.8"},
+        ).status_code
+        == 200
+    )
+    untrusted_client.cookies.clear()
+    assert (
+        untrusted_client.post(
+            "/api/demo/start",
+            json={"role": "student"},
+            headers={"X-Forwarded-For": "10.9.8.9"},
+        ).status_code
+        == 429
+    )
+
+    recorded_ips = set(
+        db.scalars(select(AuditLog.ip_address).where(AuditLog.action == "demo.session_started")).all()
+    )
+    assert "198.51.100.10" in recorded_ips
+    assert "203.0.113.20" in recorded_ips
+    assert "198.51.100.77" in recorded_ips
+    assert "10.9.8.7" not in recorded_ips
+    assert "127.0.0.1" not in recorded_ips
 
 
 def test_demo_alembic_migration_and_postgresql_ddl() -> None:

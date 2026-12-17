@@ -133,9 +133,10 @@ class Settings(BaseSettings):
 
     # Interactive Judge Demo Environment (strictly isolated, disabled by default)
     DEMO_MODE_ENABLED: bool = False
-    DEMO_SESSION_TTL_MINUTES: int = 120
-    DEMO_MAX_ACTIVE_WORKSPACES: int = 50
-    DEMO_START_RATE_LIMIT: int = 6
+    DEMO_SESSION_TTL_MINUTES: int = Field(default=120, ge=5, le=720)
+    DEMO_MAX_ACTIVE_WORKSPACES: int = Field(default=50, ge=1, le=500)
+    DEMO_START_RATE_LIMIT: int = Field(default=30, ge=1, le=200)
+    DEMO_START_RATE_WINDOW_SECONDS: int = Field(default=3600, ge=60, le=86400)
     DEMO_ALLOW_EXTERNAL_LLM: bool = False
     DEMO_ALLOW_ATTACHMENTS: bool = False
 

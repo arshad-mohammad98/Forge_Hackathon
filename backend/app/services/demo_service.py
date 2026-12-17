@@ -409,18 +409,35 @@ def start_demo_session(
                 )
             _RECENT_IDEMPOTENCY[idem_key] = now_mono
 
-        # 3. Rate limit new demo workspace starts per IP cleanly.
+        # 3. Bounded configurable per-IP rate limit (cannot be disabled cleanly; never <= 0).
+        effective_start_limit = max(1, min(int(settings.DEMO_START_RATE_LIMIT), 200))
+        effective_start_window = max(
+            60, min(int(settings.DEMO_START_RATE_WINDOW_SECONDS), 86400)
+        )
+        window_minutes = max(1, round(effective_start_window / 60))
+        window_label = (
+            "hour"
+            if effective_start_window == 3600
+            else f"{window_minutes} minutes"
+        )
         rate_limiter.check(
             "demo:start",
             client_ip,
-            max_requests=settings.DEMO_START_RATE_LIMIT,
-            window_seconds=3600,
-            detail="Too many demo workspaces started recently. Please wait before starting a new demo.",
+            max_requests=effective_start_limit,
+            window_seconds=effective_start_window,
+            detail=(
+                f"Demo session creation limit reached for this network "
+                f"({effective_start_limit} new workspaces per {window_label}). "
+                "Please wait a few minutes before starting another workspace, or continue inside your open demo browser tab."
+            ),
         )
 
         # 4. Bounded lazy cleanup before checking workspace quota.
         cleanup_expired_demo_workspaces(db, limit=10, now=now, commit=False)
 
+        effective_max_workspaces = max(
+            1, min(int(settings.DEMO_MAX_ACTIVE_WORKSPACES), 500)
+        )
         active_count = int(
             db.scalar(
                 select(func.count(DemoWorkspace.id)).where(
@@ -430,11 +447,14 @@ def start_demo_session(
             )
             or 0
         )
-        if active_count >= settings.DEMO_MAX_ACTIVE_WORKSPACES:
+        if active_count >= effective_max_workspaces:
             db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Demo workspace capacity is currently full. Please retry shortly.",
+                detail=(
+                    f"All {effective_max_workspaces} active demo workspace slots are currently in use. "
+                    "Expired sessions clean up automatically; please wait briefly and try again."
+                ),
             )
 
         # 5. Provision isolated synthetic institution, users, and seed dataset atomically.
@@ -518,6 +538,13 @@ def switch_demo_role(
         current_user=current_user,
         raw_demo_cookie=raw_demo_cookie,
         now=now,
+    )
+    rate_limiter.check(
+        "demo:switch_role",
+        workspace.id,
+        max_requests=60,
+        window_seconds=3600,
+        detail="Too many demo role switches in a short period. Please wait a minute and try again.",
     )
 
     previous_role = workspace.current_role
@@ -616,6 +643,13 @@ def reset_demo_workspace(
         current_user=current_user,
         raw_demo_cookie=raw_demo_cookie,
         now=now,
+    )
+    rate_limiter.check(
+        "demo:reset",
+        workspace.id,
+        max_requests=15,
+        window_seconds=3600,
+        detail="Demo workspace reset limit reached (15 resets per hour). Please wait briefly before resetting again.",
     )
     inst_id = inst.id
 

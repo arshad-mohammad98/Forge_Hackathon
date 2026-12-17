@@ -193,11 +193,24 @@ function DemoSelectionContent() {
       });
       router.replace("/app");
     } catch (err) {
-      setStartError(
-        err instanceof ApiError
-          ? err.detail
-          : "Unable to initialize your isolated demo workspace right now. Please retry.",
-      );
+      if (err instanceof ApiError) {
+        const rawJsonDetail =
+          err.rawDetail &&
+          typeof err.rawDetail === "object" &&
+          "detail" in err.rawDetail &&
+          typeof (err.rawDetail as { detail?: unknown }).detail === "string"
+            ? (err.rawDetail as { detail: string }).detail
+            : null;
+        if (err.status === 503 && rawJsonDetail) {
+          setStartError(rawJsonDetail);
+        } else {
+          setStartError(err.detail);
+        }
+      } else {
+        setStartError(
+          "Unable to initialize your isolated demo workspace right now. Please retry.",
+        );
+      }
     } finally {
       setStartingRole(null);
     }

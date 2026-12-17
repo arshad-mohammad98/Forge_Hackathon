@@ -34,8 +34,9 @@
 | :--- | :--- | :--- |
 | `DEMO_MODE_ENABLED` | `false` | Master switch enabling `/api/demo/start`, `/switch-role`, `/reset`, `/exit`, `/session`, and `/demo` role launch |
 | `DEMO_SESSION_TTL_MINUTES` | `120` | Temporary demo workspace lifetime in minutes (default 2 hours) |
-| `DEMO_MAX_ACTIVE_WORKSPACES` | `50` | Global ceiling of concurrent active demo workspaces (`503` if reached after expired cleanup) |
-| `DEMO_START_RATE_LIMIT` | `6` | Maximum new demo workspaces created per client IP per hour (`429` if exceeded) |
+| `DEMO_MAX_ACTIVE_WORKSPACES` | `50` | Global ceiling (`1..500`) of concurrent active demo workspaces (`503` if reached after expired cleanup) |
+| `DEMO_START_RATE_LIMIT` | `30` | Maximum new demo workspaces created per client IP per window (`1..200`, cannot be disabled; accommodates shared campus Wi-Fi NATs) |
+| `DEMO_START_RATE_WINDOW_SECONDS` | `3600` | Sliding window in seconds (`60..86400`; default `3600` = 1 hour) for `DEMO_START_RATE_LIMIT` |
 | `DEMO_ALLOW_EXTERNAL_LLM` | `false` | Keep `false` so judge-entered content uses local deterministic explanation fallback instead of external Gemini |
 | `DEMO_ALLOW_ATTACHMENTS` | `false` | Keep `false` to block file uploads in the public demo environment |
 
@@ -155,7 +156,7 @@ cd backend
 ## 10. Troubleshooting
 
 - **`Live demo is currently disabled` on `/demo`:** Ensure `DEMO_MODE_ENABLED=true` is set in `backend/.env` and restart `uvicorn`.
-- **`Too many demo workspaces started recently` (`429`):** Per-IP creation cap (`DEMO_START_RATE_LIMIT=6` / hour) triggered. Wait, raise `DEMO_START_RATE_LIMIT` for high-traffic judging rooms behind shared NAT Wi-Fi, or reuse the existing browser tab's `demo_session` cookie.
+- **`Demo session creation limit reached` (`429`):** Per-IP creation cap (`DEMO_START_RATE_LIMIT=30` / hour by default) triggered on a busy shared network. Wait a few minutes, reuse any existing tab's `demo_session` cookie (which resumes without consuming a slot), or raise `DEMO_START_RATE_LIMIT` within safe bounds (`<= 200`) for large judging halls.
 - **Role switch shows stale data or fails `401`:** Verify `COOKIE_SECURE=false` for plain `http://localhost:3000` (set `COOKIE_SECURE=true` only under HTTPS tunnels or Vercel/Render deployments) so browser `demo_session` and `refresh_token` cookies are stored by the browser.
 - **Audit logs or Incidents missing department dropdown items:** Ensure migration `c3e1d9a48f21` ran (`alembic upgrade head`).
 
@@ -163,7 +164,7 @@ cd backend
 
 ## 11. Known Limitations
 
-- **Shared NAT IP Rate Limiting:** In-memory IP rate limiting (`DEMO_START_RATE_LIMIT=6` per hour) may restrict multiple judges sharing one university Wi-Fi egress IP without existing `demo_session` cookies; raise `DEMO_START_RATE_LIMIT` in `backend/.env` during live hackathon judging sessions if all judges share one NAT IP.
+- **Shared NAT IP Rate Limiting:** In-memory IP rate limiting (`DEMO_START_RATE_LIMIT=30` per `3600`s) balances shared hackathon campus Wi-Fi egress NATs against workspace exhaustion; browsers holding an active `demo_session` cookie resume without consuming new creation slots, and admins can tune `DEMO_START_RATE_LIMIT` up to `200` if needed. Client IP is read exclusively via `request.client.host` after Uvicorn `--proxy-headers --forwarded-allow-ips` so untrusted clients cannot spoof `X-Forwarded-For`.
 - **Process-Local Lock & Rate Limiter:** Consistent with Render Free (`--workers 1`), `_DEMO_START_LOCK` and `rate_limiter` are process-local. Multi-worker deployments later require Redis.
 - **Attachments Disabled in Public Demo:** Uploading binary screenshots requires `DEMO_ALLOW_ATTACHMENTS=true` (disabled by default to avoid untrusted public file storage growth on INR 0 hosting).
 - **Planned Modules M4–M9 Hidden in Demo:** Threat Graph, AI Analyst proposals, Simulator, Leak Scanner, Network, Predictions, and Awareness remain outside Phase 2 scope and are omitted from demo navigation.

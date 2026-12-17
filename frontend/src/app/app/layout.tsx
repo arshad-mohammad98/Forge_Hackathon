@@ -19,17 +19,29 @@ import { BRAND_NAME } from "@/lib/brand";
 function AppAuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isLoading, bootstrapStatus, wakeState, retryBootstrap } = useAuth();
+  const {
+    user,
+    isLoading,
+    bootstrapStatus,
+    wakeState,
+    exitRedirectPending,
+    retryBootstrap,
+  } = useAuth();
 
   useEffect(() => {
-    if (!isLoading && bootstrapStatus === "ready" && !user) {
+    if (
+      !isLoading &&
+      bootstrapStatus === "ready" &&
+      !user &&
+      !exitRedirectPending
+    ) {
       const nextTarget =
         pathname && pathname.startsWith("/app") && !pathname.startsWith("//")
           ? `/login?next=${encodeURIComponent(pathname)}`
           : "/login";
       router.replace(nextTarget);
     }
-  }, [isLoading, bootstrapStatus, user, pathname, router]);
+  }, [isLoading, bootstrapStatus, user, exitRedirectPending, pathname, router]);
 
   if (bootstrapStatus === "waking" || bootstrapStatus === "unavailable") {
     return (
@@ -85,7 +97,9 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
       <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center">
         <div className="w-full max-w-sm rounded-lg border border-border bg-surface p-6">
           <p className="text-sm text-muted-foreground">
-            Session required. Redirecting to sign in...
+            {exitRedirectPending
+              ? "Ending session..."
+              : "Session required. Redirecting to sign in..."}
           </p>
         </div>
       </div>
