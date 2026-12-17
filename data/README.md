@@ -3,8 +3,7 @@
 > **WARNING — DO NOT COMMIT RAW OR DOWNLOADED DATASETS**
 >
 > `data/downloads/` and `data/raw/` are gitignored and must **never** be committed to version control.
-> Real phishing URLs inside these files must be handled strictly as **plain text** — **never fetch, resolve, open, or visit any URL** from these datasets.
-
+> Real phishing URLs inside these files must be handled strictly **plain text** — **never fetch, resolve, open, or visit any URL** from these datasets.
 ---
 
 ## 1. URL Phishing Dataset
