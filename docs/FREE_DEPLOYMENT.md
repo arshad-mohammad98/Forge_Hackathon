@@ -66,7 +66,7 @@ Trained `.joblib` models (`url_model.joblib` `22.53 MiB`, `message_model.joblib`
 Create a **Web Service** on Render connected to your GitHub repo:
 
 - **Root Directory:** `backend`
-- **Runtime:** Python 3 (ensure `requirements.txt` includes `psycopg[binary]`)
+- **Runtime:** Python 3 (ensure `requirements.txt` includes `psycopg[binary]`; match Python `3.14.x` / `scikit-learn` `1.10.0` if loading pre-trained `.joblib` artifacts, or retrain during build if your host runs a different `scikit-learn` minor version — corrupt or version-mismatched pickles fall back safely to `rules-only` rather than crashing)
 - **Instance Type:** Free (`512 MB` RAM limit, sleeps after 15 minutes of inactivity)
 - **Build Command:**
   ```bash

@@ -146,7 +146,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setWakeState(INITIAL_WAKE_STATE);
 
     let result = await attemptRefreshOnce();
-    if (result.transientError && sessionEpochRef.current === startEpoch) {
+    const isPortalRoute =
+      typeof window !== "undefined" &&
+      window.location.pathname.startsWith("/app");
+
+    if (
+      result.transientError &&
+      isPortalRoute &&
+      sessionEpochRef.current === startEpoch
+    ) {
       setBootstrapStatus("waking");
       const ready = await waitForBackendReady({
         onProgress: (state) => {

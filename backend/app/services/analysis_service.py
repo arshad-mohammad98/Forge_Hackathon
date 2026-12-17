@@ -398,7 +398,15 @@ def _load_joblib_bundle(path_str: str) -> dict[str, Any] | None:
         return None
     import joblib
 
-    loaded = joblib.load(path)
+    try:
+        loaded = joblib.load(path)
+    except Exception as exc:
+        logger.warning(
+            "Unable to load ML artifact %s (%s); falling back to rules-only mode.",
+            path.name,
+            type(exc).__name__,
+        )
+        return None
     if isinstance(loaded, dict) and "model" in loaded:
         return loaded
     return {"model": loaded, "model_version": "legacy-model"}

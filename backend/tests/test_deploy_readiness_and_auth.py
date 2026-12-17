@@ -504,5 +504,14 @@ def test_missing_ml_artifacts_report_honest_degraded_mode_and_provision_sha256(
             transport=httpx.MockTransport(lambda _r: httpx.Response(200, content=bad_payload)),
         )
     assert not (empty_models / "url_model.joblib").exists()
+
+    # Corrupt/unreadable .joblib artifact must fail cleanly to rules-only without crashing.
+    (empty_models / "url_model.joblib").write_bytes(b"corrupt-pickle-header")
+    analysis_service.clear_model_cache()
+    corrupt_info = scan_service.get_model_info(empty_models)
+    assert corrupt_info.degraded_mode is True
+    assert corrupt_info.models_loaded == {"url_classifier": False, "message_classifier": False}
+    degraded_scan = analysis_service.analyze_content("Verify password http://evil.example.test", "", models_dir=empty_models)
+    assert degraded_scan.model_version == "rules-only"
     analysis_service.clear_model_cache()
 
