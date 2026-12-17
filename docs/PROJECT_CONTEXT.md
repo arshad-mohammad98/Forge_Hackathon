@@ -12,14 +12,17 @@ Report -> AI analysis -> Link related incidents -> AI-suggested response -> Admi
 
 ---
 
-## Tech Stack
+## Tech Stack & Confirmed Deployment Constraints
 
-- **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, Recharts, `react-force-graph`
-- **Backend:** FastAPI, SQLAlchemy, Alembic, Pydantic
-- **Database:** SQLite for local development (PostgreSQL-ready schema and migrations)
-- **Machine Learning:** `scikit-learn`
-- **LLM Explanations:** Gemini API
-- **Authentication & Password Hashing:** JWT access tokens with refresh tokens; Argon2 or bcrypt for password hashing
+- **Milestones & Budget:** Hosting budget **INR 0** | Target feature completion **28 December 2026** | Hackathon deadline **31 December 2026** | Dev host Windows (`Google Antigravity`) -> Source repository **GitHub**.
+- **Frontend:** Next.js (App Router), TypeScript, Tailwind CSS, shadcn/ui, Recharts, `react-force-graph` — hosted on **Vercel Hobby** (`src/proxy.ts` runtime API proxy).
+- **Backend:** FastAPI, SQLAlchemy, Alembic, Pydantic (`uvicorn --workers 1`) — hosted on **Render Free Web Service**.
+- **Database:** SQLite for local development; **Supabase PostgreSQL** (`psycopg[binary]`, Session Pooler `5432` with `sslmode=require` & `prepare_threshold=None`) for deployment.
+- **File Storage:** Local disk (`UPLOAD_DIR`) in development; **Supabase Private Storage** (`incident-attachments`, server-proxied behind backend RBAC) for deployment.
+- **Email:** Dev `console` (blocked in production) or **Brevo Transactional Email HTTPS API** (`EMAIL_BACKEND=brevo`, port `443`) for deployment.
+- **Machine Learning:** `scikit-learn` (single-copy `@lru_cache` with deterministic `rules-only` fallback and honest degraded reporting).
+- **LLM Explanations:** Gemini API (`gemini-2.5-flash` optional) with deterministic plain-language template fallback.
+- **Authentication & Password Hashing:** In-memory short-lived JWT access tokens + rotating `httpOnly` refresh cookies; Argon2 (`argon2id`) primary with bcrypt verification fallback.
 
 ---
 
@@ -214,12 +217,13 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 ---
 
-## Deployment and Sharing
+## Deployment and Sharing (INR 0 Stack)
 
-- **Single-Origin Next.js API Proxy:** `frontend/next.config.ts` rewrites `/api/:path*` server-side to `BACKEND_INTERNAL_URL` (default `http://127.0.0.1:8000`), and `frontend/src/lib/api.ts` defaults `API_BASE_URL` to `""` (relative same-origin paths, with `NEXT_PUBLIC_API_URL` kept strictly as an optional override). Multipart uploads, binary attachment downloads, CSV exports, and `httpOnly` refresh cookies (`Path=/api/auth`) flow over the single frontend host without exposing port `8000`. `ALLOWED_DEV_ORIGINS` populates Next.js `allowedDevOrigins` for tunnel dev sessions.
-- **Trusted Proxy IPs & CORS:** Uvicorn runs on loopback with `--host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips 127.0.0.1` so `login_history`, per-IP rate limits, and brute-force lockouts inspect each remote client's real IP via `X-Forwarded-For` without trusting spoofed headers from non-loopback peers. `CORS_ORIGINS` parses explicit comma-separated origins and forbids `"*"` when `allow_credentials=True`.
-- **HTTPS Cookies, Email Links & Background SMTP:** `COOKIE_SECURE` controls the `Secure` attribute on `refresh_token` cookies (`true` behind HTTPS tunnels/deployments) alongside `HttpOnly`, `SameSite=Lax`, and `Path=/api/auth`. `FRONTEND_BASE_URL` sets the base URL for all verification and account approval links across `ConsoleEmailService` (`EMAIL_BACKEND=console`, default) and `SMTPEmailService` (`EMAIL_BACKEND=smtp`, running via FastAPI `BackgroundTasks` without logging passwords or tokens).
-- **Sharing Safeguards:** `/api/_test/*` remains unmounted in development unless `ENABLE_TEST_ROUTES=true`. Setting `SHARE_MODE=true` disables `/docs`, `/redoc`, and `/openapi.json` and emits a startup warning if `SEED_DEFAULT_PASSWORD` still equals the placeholder value.
+- **Single-Origin Next.js Runtime Proxy (`frontend/src/proxy.ts`):** Routes `/api/:path*` dynamically at request time to `BACKEND_INTERNAL_URL` (default `http://127.0.0.1:8000` locally, failing `503` on Vercel if unset), keeping `NEXT_PUBLIC_API_URL` unset so JSON calls, multipart uploads, private attachment streams, CSV exports, and `httpOnly` refresh cookies (`Path=/api/auth`) share one origin. `ALLOWED_DEV_ORIGINS` configures Next.js `allowedDevOrigins` for tunnel dev sessions.
+- **Render Free Web Service & Cold-Start UX:** Backend runs single worker (`--workers 1 --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips *`) with lazy ML imports (~`94 MB` boot, ~`217–227 MB` peak with models loaded) and lightweight `/api/health` + `/api/ready`. Frontend handles sleeping instances via bounded `GET /api/ready` backoff on `/app/*`, `/login`, `/register`, `/verify-email`, and `PortalErrorState` (never auto-repeating `POST` writes, no idle keep-alive traffic, and HTML `5xx` sanitization).
+- **Trusted Proxy IPs & CORS:** Uvicorn runs `--proxy-headers` so `login_history`, per-IP rate limits, and brute-force lockouts inspect client IP cleanly via `X-Forwarded-For` (`127.0.0.1` locally, `*` behind Render TLS). `CORS_ORIGINS` parses explicit comma-separated origins and forbids `"*"` with credentials.
+- **HTTPS Cookies, Brevo Email & Private Storage:** `COOKIE_SECURE=true` over HTTPS alongside `HttpOnly`, `SameSite=Lax`, `Path=/api/auth`. `FRONTEND_BASE_URL` drives verification and approval links via `ConsoleEmailService` (`development` only, auto-disabled in `production`), `BrevoEmailService` (`EMAIL_BACKEND=brevo` HTTPS API on port 443), or `SMTPEmailService`. `STORAGE_BACKEND=supabase` streams attachments exclusively through backend RBAC endpoints from a private Supabase Storage bucket.
+- **Sharing Safeguards:** `/api/_test/*` stays unmounted unless `ENV=development` and `ENABLE_TEST_ROUTES=true`. `SHARE_MODE=true` disables `/docs`, `/redoc`, and `/openapi.json` and warns on placeholder `SEED_DEFAULT_PASSWORD`. Exact guides live in `docs/FREE_DEPLOYMENT.md`, `docs/ENVIRONMENT_SETUP.md`, and `docs/JUDGE_READINESS.md`.
 
 ---
 
