@@ -237,7 +237,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
             },
         ),
     ),
-    # 4. Suspicious scholarship notification (NEW)
+    # 4. Suspicious scholarship notification (NEW) — Cluster A anchor matching scanner sample host/path
     _IncidentSpec(
         type=IncidentType.PHISHING,
         severity=IncidentSeverity.HIGH,
@@ -248,9 +248,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         days_ago=0,
         description=(
             "[Sample Data] Suspicious scholarship notification promising a guaranteed 50,000 "
-            "grant if students verify SSO login credentials before midnight."
+            "merit grant if students confirm SSO login credentials before midnight."
         ),
-        suspicious_url="https://merit-grant-verify.example.test/sso-login",
+        suspicious_url="https://sso-verify-scholarship.example.test/auth/confirm",
         category="scam_phishing",
         ai_risk_score=88,
         threat_score=0,
@@ -269,7 +269,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
             },
         ),
     ),
-    # 5. Unusual login notification (INVESTIGATING)
+    # 5. Unusual login notification (INVESTIGATING) — Cluster C anchor
     _IncidentSpec(
         type=IncidentType.SUSPICIOUS_LOGIN,
         severity=IncidentSeverity.HIGH,
@@ -277,14 +277,14 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=2,
         reporter_kind="other_student",
         reporter_slot=2,
-        days_ago=3,
+        days_ago=2,
         description=(
-            "[Sample Data] Unusual login notification: Multi-factor approval prompt received at "
-            "03:15 AM local time from an unrecognized desktop browser session."
+            "[Sample Data] Unusual login notification: Multi-factor approval alert triggered at "
+            "03:15 AM from an unrecognized desktop browser asking to confirm mailbox session credentials."
         ),
-        suspicious_url=None,
+        suspicious_url="https://webmail-sso-alert.example.test/verify-session",
         category="scam_phishing",
-        ai_risk_score=74,
+        ai_risk_score=76,
         threat_score=0,
         ai_classification="suspicious",
         assigned=True,
@@ -411,7 +411,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         summary_text="Pre-seeded synthetic fixture showing closed malware triage in a teaching lab.",
         signals=(),
     ),
-    # 10. Password reset phishing lure (RESOLVED)
+    # 10. Password reset / mailbox quota phishing lure (RESOLVED) — Cluster C peer
     _IncidentSpec(
         type=IncidentType.PHISHING,
         severity=IncidentSeverity.MEDIUM,
@@ -419,12 +419,12 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=0,
         reporter_kind="other_student",
         reporter_slot=5,
-        days_ago=11,
+        days_ago=4,
         description=(
-            "[Sample Data] Email claiming campus mailbox quota reached 99% and directing students "
-            "to expand storage via an external webmail page."
+            "[Sample Data] Email warning mailbox session expired and directing students "
+            "to confirm SSO credentials via an unrecognized external webmail alert page."
         ),
-        suspicious_url="https://webmail-quota-expand.example.test/login",
+        suspicious_url="https://webmail-sso-alert.example.test/login",
         category="scam_phishing",
         ai_risk_score=81,
         threat_score=0,
@@ -573,6 +573,95 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         outcome=ResolutionOutcome.RESOLVED_WITH_ACTION,
         resolution_summary="Quarantined message sample and reminded lab staff not to unpack unsolicited archives.",
         summary_text="Pre-seeded synthetic fixture depicting malicious attachment delivery.",
+        signals=(),
+    ),
+    # 17. Scholarship credential lure peer in Business dept (UNDER_REVIEW) — Cluster A
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.UNDER_REVIEW,
+        dept_idx=4,
+        reporter_kind="other_student",
+        reporter_slot=9,
+        days_ago=1,
+        description=(
+            "[Sample Data] Merit scholarship award email promising an expedited tuition grant "
+            "after students verify single sign-on credentials on the scholarship desk form."
+        ),
+        suspicious_url="https://sso-verify-scholarship.example.test/claim-grant",
+        category="scam_phishing",
+        ai_risk_score=84,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        internal_note="Matches scholarship credential portal hostname reported in IT department.",
+        summary_text="Pre-seeded synthetic scholarship phishing report linked to the same host.",
+        signals=(),
+    ),
+    # 18. Fee payment impersonation peer in IT dept (INVESTIGATING) — Cluster B
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.CRITICAL,
+        status=IncidentStatus.INVESTIGATING,
+        dept_idx=1,
+        reporter_kind="other_student",
+        reporter_slot=6,
+        days_ago=1,
+        description=(
+            "[Sample Data] Urgent bursar notice: tuition fee settlement overdue and semester "
+            "registration will be cancelled unless paid at the external tuition desk link."
+        ),
+        suspicious_url="https://tuition-pay-desk.example.test/semester-settlement",
+        category="scam_phishing",
+        ai_risk_score=90,
+        threat_score=0,
+        ai_classification="phishing",
+        assigned=True,
+        internal_note="Appears linked with recurring fee-settlement impersonation across departments.",
+        summary_text="Pre-seeded synthetic tuition fee impersonation report in IT department.",
+        signals=(),
+    ),
+    # 19. Fee payment impersonation peer in Electronics dept (NEW) — Cluster B
+    _IncidentSpec(
+        type=IncidentType.PHISHING,
+        severity=IncidentSeverity.HIGH,
+        status=IncidentStatus.NEW,
+        dept_idx=2,
+        reporter_kind="other_faculty",
+        reporter_slot=2,
+        days_ago=3,
+        description=(
+            "[Sample Data] Repeated urgent tuition fee payment demand warning of registration hold "
+            "unless semester fee settlement completes via external payment desk."
+        ),
+        suspicious_url="https://tuition-pay-desk.example.test/fee-portal",
+        category="scam_phishing",
+        ai_risk_score=87,
+        threat_score=0,
+        ai_classification="phishing",
+        summary_text="Pre-seeded synthetic tuition fee pressure lure in Electronics department.",
+        signals=(),
+    ),
+    # 20. Suspicious account notification peer in Mechanical dept (UNDER_REVIEW) — Cluster C
+    _IncidentSpec(
+        type=IncidentType.SUSPICIOUS_LOGIN,
+        severity=IncidentSeverity.MEDIUM,
+        status=IncidentStatus.UNDER_REVIEW,
+        dept_idx=3,
+        reporter_kind="other_student",
+        reporter_slot=13,
+        days_ago=1,
+        description=(
+            "[Sample Data] Unusual login notification claiming multi-factor mailbox session verification "
+            "is required after an unrecognized browser login alert."
+        ),
+        suspicious_url="https://webmail-sso-alert.example.test/mfa-check",
+        category="scam_phishing",
+        ai_risk_score=73,
+        threat_score=0,
+        ai_classification="suspicious",
+        assigned=True,
+        summary_text="Pre-seeded synthetic MFA/webmail session alert peer in Mechanical Engineering.",
         signals=(),
     ),
 )

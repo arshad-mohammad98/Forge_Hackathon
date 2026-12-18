@@ -65,6 +65,7 @@ from app.services.file_service import (
 from app.services.storage_service import AttachmentDownload, get_attachment_storage
 from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
+from app.services.threat_graph_service import invalidate_institution_threat_graph_cache
 
 logger = logging.getLogger(__name__)
 
@@ -524,6 +525,7 @@ def create_incident(
             created_at=incident.created_at,
         )
         db.commit()
+        invalidate_institution_threat_graph_cache(institution_id)
     except Exception:
         db.rollback()
         cleanup_saved_files(saved_files)
@@ -922,6 +924,7 @@ def override_incident_severity(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_threat_graph_cache(incident.institution_id)
 
     refreshed = _load_admin_incident(
         db,
@@ -1063,6 +1066,7 @@ def change_incident_status(
         new_status=target_status,
     )
     db.commit()
+    invalidate_institution_threat_graph_cache(incident.institution_id)
     refreshed = _load_admin_incident(
         db,
         incident_id=incident.id,
@@ -1277,6 +1281,7 @@ def reanalyze_incident(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_threat_graph_cache(incident.institution_id)
 
     refreshed = _load_admin_incident(
         db,
