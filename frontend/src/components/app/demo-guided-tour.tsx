@@ -48,15 +48,24 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 4,
+    title: "Inspect Threat Graph",
+    description:
+      "Open Threat graph under Administrator to see your newly submitted report linked with existing synthetic clusters, shared domains, and potential campaigns.",
+    targetHref: "/app/threat-graph",
+    targetLabel: "Open threat graph",
+    recommendedRole: "admin",
+  },
+  {
+    number: 5,
     title: "Investigate the incident",
     description:
-      "Open your newly submitted report in Incidents, review AI findings, post an investigation note, and advance its workflow status.",
+      "Click 'Open incident' from the graph panel (or open Incidents) to post a reporter-visible note and advance its status.",
     targetHref: "/app/incidents",
     targetLabel: "Go to incidents",
     recommendedRole: "admin",
   },
   {
-    number: 5,
+    number: 6,
     title: "Review the audit trail",
     description:
       "Inspect Audit Logs for server-recorded scan, incident, note, status transition, and role-switch entries, then switch back to Student to see the update.",
