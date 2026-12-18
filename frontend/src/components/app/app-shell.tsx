@@ -650,7 +650,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <DemoToolbar />
+        {user.is_demo && !user.is_evaluation && <DemoToolbar />}
 
         <main className="flex-1 p-6 sm:p-8">
           <div className="mx-auto w-full max-w-[1200px]">

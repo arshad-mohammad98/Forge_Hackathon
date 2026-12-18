@@ -148,6 +148,7 @@ export function ReporterDashboard() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Welcome back, ${user?.full_name ?? "Reporter"}`}
+        badge={user?.is_evaluation ? "Evaluation environment" : undefined}
         description="Submit suspicious messages or links, monitor triage progress, and review institution notices."
         actions={
           <>
@@ -167,6 +168,30 @@ export function ReporterDashboard() {
           </>
         }
       />
+
+      {user?.is_evaluation && (
+        <div
+          role="note"
+          className="flex flex-col justify-between gap-3 rounded-lg border border-primary/25 bg-accent-subtle px-4 py-3 text-xs sm:flex-row sm:items-center"
+        >
+          <div className="space-y-0.5">
+            <p className="font-medium text-foreground">
+              CampusGuard Evaluation University — Persistent Student Account
+            </p>
+            <p className="text-muted-foreground">
+              Your reports and threat scans persist across sessions. Attachments
+              remain disabled for evaluation safety, so please test with synthetic
+              messages and reserved domains.
+            </p>
+          </div>
+          <Link
+            href="/demo"
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Explore multi-role demo
+          </Link>
+        </div>
+      )}
 
       {/* Summary Cards */}
       {loading ? (

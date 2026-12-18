@@ -82,6 +82,8 @@ const ALLOWED_PREFILL_TYPES = new Set<IncidentType>([
 function ReportIncidentContent() {
   const { user } = useAuth();
   const isDemo = Boolean(user?.is_demo);
+  const isEvaluation = Boolean(user?.is_evaluation);
+  const attachmentsDisabled = isDemo || isEvaluation;
   const searchParams = useSearchParams();
   const initialTypeParam = searchParams.get("type");
   const initialType: IncidentType | "" =
@@ -430,11 +432,11 @@ function ReportIncidentContent() {
                     (Optional, up to 3 PNG, JPEG, or WEBP images, max 5 MB each)
                   </span>
                 </Label>
-                {isDemo ? (
+                {attachmentsDisabled ? (
                   <div className="rounded-md border border-border bg-background px-3.5 py-3 text-xs text-muted-foreground">
-                    File and document uploads are disabled in the public demo
-                    environment to avoid accepting real sensitive files. Submit
-                    the text and optional URL above to test incident workflows.
+                    {isDemo
+                      ? "File and document uploads are disabled in the public demo environment to avoid accepting real sensitive files. Submit the text and optional URL above to test incident workflows."
+                      : "File attachments are disabled for hackathon evaluation accounts. Submit your incident text and optional URL above to evaluate persistence and triage workflows."}
                   </div>
                 ) : (
                   <>

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { ApiError, apiFetch, isTransientError } from "@/lib/api";
 import {
   INITIAL_WAKE_STATE,
@@ -160,7 +161,6 @@ function LoginInner() {
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
-  const [forgotNotice, setForgotNotice] = useState(false);
   const [wakeState, setWakeState] =
     useState<BackendWakeState>(INITIAL_WAKE_STATE);
   const wakeAbortRef = useRef<AbortController | null>(null);
@@ -191,9 +191,9 @@ function LoginInner() {
   const validate = (): LoginErrors => {
     const next: LoginErrors = {};
     if (!email.trim()) {
-      next.email = "Institutional email is required.";
+      next.email = "Email address is required.";
     } else if (!isValidEmail(email)) {
-      next.email = "Enter a valid institutional email address.";
+      next.email = "Enter a valid email address.";
     }
     if (!password) {
       next.password = "Password is required.";
@@ -203,7 +203,6 @@ function LoginInner() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setForgotNotice(false);
     setResendMessage(null);
 
     const nextErrors = validate();
@@ -326,7 +325,7 @@ function LoginInner() {
             </h1>
             <CardTitle className="sr-only">Sign in</CardTitle>
             <CardDescription>
-              Use your institutional email and password to open the portal.
+              Use your institutional or evaluation email and password to open the portal.
             </CardDescription>
           </CardHeader>
 
@@ -383,12 +382,12 @@ function LoginInner() {
               className="flex flex-col gap-4"
             >
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor="login-email">Institutional email</Label>
+                <Label htmlFor="login-email">Email address</Label>
                 <Input
                   id="login-email"
                   type="email"
                   autoComplete="email"
-                  placeholder="student@demo-it.edu"
+                  placeholder="name@gmail.com or student@demo-it.edu"
                   value={email}
                   aria-invalid={Boolean(errors.email)}
                   onChange={(e) => {
@@ -406,17 +405,15 @@ function LoginInner() {
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <Label htmlFor="login-password">Password</Label>
-                  <button
-                    type="button"
-                    onClick={() => setForgotNotice((prev) => !prev)}
-                    className="text-xs text-primary transition-colors duration-150 hover:underline"
+                  <Link
+                    href="/forgot-password"
+                    className="text-xs font-medium text-primary transition-colors duration-150 hover:underline"
                   >
                     Forgot password?
-                  </button>
+                  </Link>
                 </div>
-                <Input
+                <PasswordInput
                   id="login-password"
-                  type="password"
                   autoComplete="current-password"
                   placeholder="Enter your password"
                   value={password}
@@ -432,17 +429,6 @@ function LoginInner() {
                   <p className="text-xs text-danger">{errors.password}</p>
                 )}
               </div>
-
-              {forgotNotice && (
-                <div
-                  role="note"
-                  className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground"
-                >
-                  Self-service password reset links are not enabled yet. Contact
-                  your institution administrator if you are locked out, or update
-                  your password from Profile once signed in.
-                </div>
-              )}
 
               <Button type="submit" disabled={submitting} className="w-full">
                 {submitting ? "Signing in..." : "Sign in"}

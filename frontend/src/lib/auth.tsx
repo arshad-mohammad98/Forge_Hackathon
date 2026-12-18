@@ -45,6 +45,7 @@ export interface AuthUser {
   email: string;
   email_verified: boolean;
   is_demo?: boolean;
+  is_evaluation?: boolean;
   phone: string | null;
   last_login_at: string | null;
   created_at: string;

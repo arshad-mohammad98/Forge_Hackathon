@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
 import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
+import { EvaluationSignupPanel } from "@/components/register/evaluation-form";
 import {
   ControlledSelect,
   FieldWrapper,
@@ -27,8 +29,13 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/ui/password-input";
 import { ApiError, apiFetch, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
+import {
+  type EvaluationConfigResponse,
+  getEvaluationConfig,
+} from "@/lib/api/evaluation";
 import {
   fetchWithColdStartRecovery,
   INITIAL_WAKE_STATE,
@@ -141,8 +148,21 @@ function mapBackendFieldErrors(
   return mapped;
 }
 
-export default function RegisterPage() {
+type AccountRegistrationMode = "institutional" | "evaluation";
+
+const RESEND_COOLDOWN_SECONDS = 60;
+
+function RegisterContent() {
+  const searchParams = useSearchParams();
+  const initialModeParam = searchParams.get("mode")?.trim().toLowerCase();
   const prefersReduced = useSafeReducedMotion();
+  const [accountMode, setAccountMode] = useState<AccountRegistrationMode>(
+    initialModeParam === "evaluation" ? "evaluation" : "institutional",
+  );
+  const [evalConfig, setEvalConfig] =
+    useState<EvaluationConfigResponse | null>(null);
+  const [evalConfigLoading, setEvalConfigLoading] = useState(true);
+  const [evalConfigError, setEvalConfigError] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<RegistrationRole | null>(
     null,
   );
@@ -168,6 +188,7 @@ export default function RegisterPage() {
     useState<RegisterApiResponse | null>(null);
   const [submittedEmail, setSubmittedEmail] = useState<string>("");
   const [resendingVerification, setResendingVerification] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const [wakeState, setWakeState] =
@@ -178,6 +199,61 @@ export default function RegisterPage() {
     return () => {
       wakeAbortRef.current?.abort();
     };
+  }, []);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  const handleRetryEvaluationConfig = async () => {
+    setEvalConfigLoading(true);
+    setEvalConfigError(null);
+    try {
+      const cfg = await fetchWithColdStartRecovery(() => getEvaluationConfig());
+      setEvalConfig(cfg);
+    } catch (err) {
+      setEvalConfigError(
+        formatApiError(
+          err,
+          "Unable to load personal-email evaluation availability right now.",
+        ),
+      );
+    } finally {
+      setEvalConfigLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => getEvaluationConfig(controller.signal), {
+      signal: controller.signal,
+    })
+      .then((cfg) => {
+        if (!controller.signal.aborted) {
+          setEvalConfig(cfg);
+          setEvalConfigError(null);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setEvalConfigError(
+            formatApiError(
+              err,
+              "Unable to load personal-email evaluation availability right now.",
+            ),
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setEvalConfigLoading(false);
+        }
+      });
+    return () => controller.abort();
   }, []);
 
   const fetchInstitutions = () =>
@@ -554,6 +630,7 @@ export default function RegisterPage() {
       });
       setSubmittedEmail(emailNormalized);
       setSubmittedResult(response);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
       // Clear sensitive password inputs immediately from state after registration.
       setForm((prev) => ({
         ...prev,
@@ -597,7 +674,7 @@ export default function RegisterPage() {
   };
 
   const handleResendAfterRegister = async () => {
-    if (!submittedEmail || resendingVerification) return;
+    if (!submittedEmail || resendingVerification || resendCooldown > 0) return;
     setResendingVerification(true);
     setResendNotice(null);
     setResendError(null);
@@ -615,6 +692,7 @@ export default function RegisterPage() {
         res.message ||
           "If an unverified account exists, a fresh verification email has been sent.",
       );
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setResendError(
         formatApiError(
@@ -641,45 +719,126 @@ export default function RegisterPage() {
   };
 
   return (
-    <SiteShell>
-      <motion.section
-        data-cg-motion="true"
-        initial={{ opacity: 0, y: 14 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
-        className="mx-auto w-full max-w-[640px] px-4 py-10 sm:py-14"
-      >
-        <div className="mb-6 text-center">
-          <Link
-            href="/"
-            className="font-serif text-xl font-semibold tracking-tight text-foreground"
-          >
-            {BRAND_NAME}
-          </Link>
-        </div>
+    <motion.section
+      data-cg-motion="true"
+      initial={{ opacity: 0, y: 14 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
+      className="mx-auto w-full max-w-[660px] px-4 py-10 sm:py-14"
+    >
+      <div className="mb-6 text-center">
+        <Link
+          href="/"
+          className="font-serif text-xl font-semibold tracking-tight text-foreground"
+        >
+          {BRAND_NAME}
+        </Link>
+      </div>
 
-        <Card accent="blue" className="shadow-md">
-          <CardHeader className="border-b border-border">
-            <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
-              Create an institutional account
-            </h1>
-            <CardTitle className="sr-only">
-              Create an institutional account
-            </CardTitle>
-            <CardDescription>
-              Select your campus role. Your email address must match the verified
-              domain of your chosen institution.
-            </CardDescription>
-          </CardHeader>
+      <Card accent="blue" className="shadow-md">
+        <CardHeader className="border-b border-border">
+          <h1 className="font-serif text-2xl font-semibold tracking-tight text-foreground">
+            Create an account
+          </h1>
+          <CardTitle className="sr-only">Create an account</CardTitle>
+          <CardDescription>
+            Register using an institutional email for campus access, or register
+            with a personal email to explore CampusGuard in a persistent evaluation
+            workspace.
+          </CardDescription>
+        </CardHeader>
 
-          <CardContent className="flex flex-col gap-6">
-            <div>
-              <p className="mb-2 text-sm font-medium text-foreground">Role</p>
-              <RoleCards
-                selectedRole={selectedRole}
-                onSelectRole={handleRoleChange}
-              />
+        <CardContent className="flex flex-col gap-6">
+          <div className="flex flex-col gap-3">
+            <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Account registration mode">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={accountMode === "institutional"}
+                onClick={() => setAccountMode("institutional")}
+                className={`flex flex-col gap-1 rounded-md border p-3.5 text-left transition-colors duration-150 ${
+                  accountMode === "institutional"
+                    ? "border-primary bg-accent-subtle shadow-sm"
+                    : "border-border bg-surface hover:border-primary/40"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">
+                    Institutional Account
+                  </span>
+                  <Badge
+                    variant={
+                      accountMode === "institutional" ? "default" : "secondary"
+                    }
+                  >
+                    Campus domain
+                  </Badge>
+                </div>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  Students, faculty, and invited administrators using their verified
+                  university email.
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="radio"
+                aria-checked={accountMode === "evaluation"}
+                onClick={() => setAccountMode("evaluation")}
+                className={`flex flex-col gap-1 rounded-md border p-3.5 text-left transition-colors duration-150 ${
+                  accountMode === "evaluation"
+                    ? "border-primary bg-accent-subtle shadow-sm"
+                    : "border-border bg-surface hover:border-primary/40"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-foreground">
+                    Personal Email — Explore CampusGuard
+                  </span>
+                  <Badge
+                    variant={
+                      accountMode === "evaluation" ? "default" : "secondary"
+                    }
+                  >
+                    {evalConfig?.enabled ? "Open" : "Config gated"}
+                  </Badge>
+                </div>
+                <span className="text-xs leading-relaxed text-muted-foreground">
+                  Evaluate onboarding, email verification, incident submission, and AI
+                  scans with Gmail or Outlook.
+                </span>
+              </button>
             </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3.5 py-2.5 text-xs">
+              <span className="text-muted-foreground">
+                Prefer instant access without registering or verifying an email?
+              </span>
+              <Link
+                href="/demo"
+                className="font-medium text-primary hover:underline"
+              >
+                Just exploring? Try the interactive demo.
+              </Link>
+            </div>
+          </div>
+
+          {accountMode === "evaluation" ? (
+            <EvaluationSignupPanel
+              config={evalConfig}
+              configLoading={evalConfigLoading}
+              configError={evalConfigError}
+              onRetryConfig={() => void handleRetryEvaluationConfig()}
+            />
+          ) : (
+            <>
+              <div>
+                <p className="mb-2 text-sm font-medium text-foreground">Role</p>
+                <RoleCards
+                  selectedRole={selectedRole}
+                  onSelectRole={handleRoleChange}
+                />
+              </div>
 
             <BackendStartupBanner
               wakeState={wakeState}
@@ -784,12 +943,14 @@ export default function RegisterPage() {
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={resendingVerification}
+                    disabled={resendingVerification || resendCooldown > 0}
                     onClick={() => void handleResendAfterRegister()}
                   >
                     {resendingVerification
                       ? "Sending link..."
-                      : "Resend verification email"}
+                      : resendCooldown > 0
+                        ? `Resend available in ${resendCooldown}s`
+                        : "Resend verification email"}
                   </Button>
                   <Button
                     type="button"
@@ -1170,9 +1331,8 @@ export default function RegisterPage() {
                     error={errors.password}
                     hint="At least 10 characters with at least one letter and one number."
                   >
-                    <Input
+                    <PasswordInput
                       id="reg-password"
-                      type="password"
                       autoComplete="new-password"
                       placeholder="Min. 10 chars with letter and number"
                       value={form.password}
@@ -1187,9 +1347,8 @@ export default function RegisterPage() {
                     label="Confirm Password"
                     error={errors.confirmPassword}
                   >
-                    <Input
+                    <PasswordInput
                       id="reg-confirm-password"
-                      type="password"
                       autoComplete="new-password"
                       placeholder="Re-enter your password"
                       value={form.confirmPassword}
@@ -1242,9 +1401,31 @@ export default function RegisterPage() {
               </form>
             </div>
             )}
+            </>
+          )}
           </CardContent>
         </Card>
       </motion.section>
+  );
+}
+
+export default function RegisterPage() {
+  return (
+    <SiteShell>
+      <Suspense
+        fallback={
+          <section className="mx-auto w-full max-w-[660px] px-4 py-12">
+            <Card accent="blue" className="shadow-md">
+              <CardHeader>
+                <CardTitle>Create an account</CardTitle>
+                <CardDescription>Loading registration options...</CardDescription>
+              </CardHeader>
+            </Card>
+          </section>
+        }
+      >
+        <RegisterContent />
+      </Suspense>
     </SiteShell>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -35,7 +35,9 @@ interface VerifyEmailResponse {
   status: string;
 }
 
-type VerifyState = "idle" | "verifying" | "success" | "error";
+type VerifyState = "idle" | "ready" | "verifying" | "success" | "error";
+
+const RESEND_COOLDOWN_SECONDS = 60;
 
 function VerifyEmailInner() {
   const searchParams = useSearchParams();
@@ -43,20 +45,27 @@ function VerifyEmailInner() {
   const queryToken = searchParams.get("token")?.trim() ?? "";
 
   const [manualToken, setManualToken] = useState(queryToken);
+  const [preferManualEntry, setPreferManualEntry] = useState(false);
   const [state, setState] = useState<VerifyState>(
-    queryToken ? "verifying" : "idle",
+    queryToken ? "ready" : "idle",
   );
   const [result, setResult] = useState<VerifyEmailResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resendEmail, setResendEmail] = useState("");
   const [resending, setResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
   const [resendFeedback, setResendFeedback] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const [wakeState, setWakeState] =
     useState<BackendWakeState>(INITIAL_WAKE_STATE);
 
-  // Guard against React StrictMode running verify twice for the single-use token.
-  const attemptedTokenRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
 
   const wakeForVerification = async () => {
     const ready = await waitForBackendReady({ onProgress: setWakeState });
@@ -105,52 +114,8 @@ function VerifyEmailInner() {
     }
   };
 
-  useEffect(() => {
-    if (!queryToken) {
-      return;
-    }
-    if (attemptedTokenRef.current === queryToken) {
-      return;
-    }
-    attemptedTokenRef.current = queryToken;
-    let cancelled = false;
-
-    apiFetch<VerifyEmailResponse>("/api/auth/verify-email", {
-      method: "POST",
-      body: JSON.stringify({ token: queryToken }),
-      skipAuth: true,
-      skipAuthRedirect: true,
-    })
-      .then((response) => {
-        if (!cancelled) {
-          setResult(response);
-          setState("success");
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          if (isTransientError(err)) {
-            setErrorMessage(
-              "The security service is starting up. Your verification token was preserved; wait a moment and click Verify email token below.",
-            );
-            setState("error");
-            void wakeForVerification();
-          } else {
-            setErrorMessage(
-              formatApiError(
-                err,
-                "Verification could not be completed. The link may have expired or already been used.",
-              ),
-            );
-            setState("error");
-          }
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [queryToken]);
+  // Intentionally require explicit confirmation click before redeeming single-use
+  // verification tokens so email link-preview scanners cannot consume them on page load.
 
   const handleManualSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -167,12 +132,12 @@ function VerifyEmailInner() {
     e: React.FormEvent<HTMLFormElement>,
   ) => {
     e.preventDefault();
-    if (resending) return;
+    if (resending || resendCooldown > 0) return;
     const normalized = resendEmail.trim().toLowerCase();
     setResendFeedback(null);
     setResendError(null);
     if (!isValidEmail(normalized)) {
-      setResendError("Enter a valid institutional email address.");
+      setResendError("Enter a valid email address.");
       return;
     }
 
@@ -191,6 +156,7 @@ function VerifyEmailInner() {
         response.message ||
           "If an unverified account exists for that email, a fresh verification link has been sent.",
       );
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (err) {
       setResendError(
         formatApiError(
@@ -221,6 +187,50 @@ function VerifyEmailInner() {
       </div>
 
       <Card accent="blue" className="shadow-md">
+        {state === "ready" && queryToken && !preferManualEntry && (
+          <>
+            <CardHeader className="border-b border-border">
+              <h1 className="font-serif text-2xl font-semibold text-foreground">
+                Confirm email verification
+              </h1>
+              <CardTitle className="sr-only">
+                Confirm email verification
+              </CardTitle>
+              <CardDescription>
+                Confirm below to verify your email address and activate access.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4 text-sm">
+              <p className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground">
+                Single-use verification links require explicit confirmation so automated
+                email link-preview scanners cannot consume your token prematurely.
+              </p>
+              <Button
+                type="button"
+                onClick={() => void verifyToken(queryToken)}
+                className="w-full"
+              >
+                Confirm email verification
+              </Button>
+              <div className="flex items-center justify-between border-t border-border pt-3 text-xs text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreferManualEntry(true);
+                    setState("idle");
+                  }}
+                  className="text-primary hover:underline"
+                >
+                  Enter token manually
+                </button>
+                <Link href="/login" className="text-primary hover:underline">
+                  Back to sign in
+                </Link>
+              </div>
+            </CardContent>
+          </>
+        )}
+
         {state === "verifying" && (
           <CardContent className="flex flex-col gap-2 py-8 text-center">
             <h1 className="font-serif text-2xl font-semibold text-foreground">
@@ -251,7 +261,7 @@ function VerifyEmailInner() {
             <CardContent className="flex flex-col gap-4 text-sm">
               <p className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground">
                 {result.status === "active"
-                  ? "Your account is active. You can sign in immediately with your email and password."
+                  ? "Your email has been verified. You can now sign in."
                   : "Your email is verified and your account is awaiting administrator approval before sign-in."}
               </p>
               <div className="flex flex-wrap gap-3">
@@ -259,7 +269,7 @@ function VerifyEmailInner() {
                   href="/login"
                   className={buttonVariants({ variant: "default" })}
                 >
-                  Sign in
+                  Sign In
                 </Link>
                 <Link
                   href="/"
@@ -342,8 +352,8 @@ function VerifyEmailInner() {
                     id="verify-resend-email"
                     type="email"
                     autoComplete="email"
-                    placeholder="you@institution.edu"
-                    aria-label="Institutional email for resend"
+                    placeholder="you@gmail.com or you@institution.edu"
+                    aria-label="Email address for verification resend"
                     value={resendEmail}
                     onChange={(e) => {
                       setResendEmail(e.target.value);
@@ -353,10 +363,14 @@ function VerifyEmailInner() {
                   <Button
                     type="submit"
                     variant="outline"
-                    disabled={resending}
+                    disabled={resending || resendCooldown > 0}
                     className="shrink-0"
                   >
-                    {resending ? "Sending..." : "Resend link"}
+                    {resending
+                      ? "Sending..."
+                      : resendCooldown > 0
+                        ? `Wait ${resendCooldown}s`
+                        : "Resend link"}
                   </Button>
                 </div>
                 {resendError && (

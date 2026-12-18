@@ -276,14 +276,14 @@ export default function ScanLinkMessagePage() {
         </CardHeader>
 
         <CardContent>
-          {user?.is_demo && (
+          {(user?.is_demo || user?.is_evaluation) && (
             <div
               role="note"
               className="mb-4 rounded-md border border-border bg-sky-100/60 px-3.5 py-2.5 text-xs text-muted-foreground"
             >
-              Demo mode runs the full ML and heuristic threat scanner locally and
-              uses deterministic explanations without sending judge inputs to
-              external LLM services.
+              {user?.is_demo
+                ? "Demo mode runs the full ML and heuristic threat scanner locally and uses deterministic explanations without sending judge inputs to external LLM services."
+                : "Evaluation accounts run the full ML and rule-based threat scanner locally with deterministic explanations by default."}
             </div>
           )}
           <form onSubmit={(e) => void handleAnalyze(e)} className="flex flex-col gap-4">
