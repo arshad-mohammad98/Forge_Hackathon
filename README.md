@@ -7,9 +7,10 @@ A multi-institution cybersecurity web platform where students and faculty report
 ### Implemented Routes & Modules
 - `/` — Security-operations landing page with primary **Explore Live Demo** (`/demo`) CTA alongside **Sign in** and **Create account**
 - `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 5-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
-- `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, with friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
-- `/register` — Role-card onboarding (`Student`, `Faculty`, `Administrator`) loading real active institutions and departments from `/api/institutions`, enforcing domain + password policies, and validating admin invitations
-- `/verify-email` — Consumes `?token=...` against `POST /api/auth/verify-email` and transitions status (`active` for students, `pending_approval` for faculty/admins)
+- `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, password visibility toggle, `/forgot-password` recovery link, and friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
+- `/register` — Dual-mode registration: **Institutional Account** (`Student`, `Faculty`, invited `Administrator` loading active standard institutions from `/api/institutions`) and **Personal Email — Explore CampusGuard** (`EVALUATION_SIGNUP_ENABLED`-gated student onboarding into `CampusGuard Evaluation University` with Gmail/Outlook), plus link to `/demo`
+- `/verify-email` — Explicit button confirmation step (`Confirm email verification`) protecting single-use tokens from email preview scanners, transitioning verified students/evaluation accounts to `active` (`pending_approval` for faculty/admins), plus rate-limited resend with cooldown
+- `/forgot-password` & `/reset-password` — Non-enumerating password reset request and single-use hashed token reset flow that revokes all active refresh sessions upon completion
 - `/app` — Protected portal wrapped in `/app` auth guard and backend-verified role sidebar (`student`, `faculty`, `admin`, `super_admin`)
 - `/app/users` — Role-guarded Admin / Super Admin governance workspace: pending approvals (`approve`/`reject`), institution-scoped user directory (`suspend`/`reactivate`), one-time admin invitations (code shown once with copy button + revoke), and super-admin institution/department onboarding
 - `/app/profile` — User account summary, password update (`POST /api/auth/change-password`), and personal login history (`GET /api/auth/login-history`)
@@ -54,6 +55,7 @@ Copy-Item .env.example .env
 # and optionally GEMINI_API_KEY (leave placeholder to use deterministic template explanations)
 alembic upgrade head
 python -m scripts.seed_dev
+python -m scripts.seed_evaluation
 python -m scripts.seed_demo_incidents
 python -m scripts.seed_demo_logins
 python -m app.ml.train
@@ -180,6 +182,9 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Evaluation Signup & Account Separation Guide](docs/EVALUATION_SIGNUP.md)
+- [Brevo Transactional Email Setup](docs/BREVO_SETUP.md)
 - [Interactive Judge Demo Guide](docs/JUDGE_DEMO.md)
+- [Free Hosting Deployment Plan](docs/FREE_DEPLOYMENT.md)
 - [Project Context & Phase Plan](docs/PROJECT_CONTEXT.md)
 - [Agent & Engineering Rules](AGENTS.md)

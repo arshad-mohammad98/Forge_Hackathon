@@ -269,6 +269,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Wire `analysis_service` and `explainer` into `/api/scan`, incident creation/reanalysis, and add login anomaly detection (`/api/admin/security/login-anomalies*`)
 - [x] Replace mock `/app/scan`, incident AI panels, incidents list AI columns, and Security Signals (`/app/security`) views with real backend APIs
 - [x] Implement isolated per-judge Interactive Demo Environment (`demo_workspaces`, `/demo` role cards, persistent role-switch/reset/exit toolbar, 5-step guided tour, sample scanner inputs, and demo safeguards `DEMO_MODE_ENABLED=false` by default — see `docs/JUDGE_DEMO.md`)
+- [x] Implement persistent Hackathon Evaluation Registration (`CampusGuard Evaluation University`, `institution_type`/`is_evaluation` isolation, personal-email student registration gated by `EVALUATION_SIGNUP_ENABLED=false`, explicit `/verify-email` confirmation step, single-use `/forgot-password` & `/reset-password` with session revocation, and Brevo setup guide — see `docs/EVALUATION_SIGNUP.md` & `docs/BREVO_SETUP.md`)
 
 ### P3 — Threat Graph & AI Analyst Approval Workflow (M4, M5)
 - [ ] Link related incidents by indicators/patterns within each institution
