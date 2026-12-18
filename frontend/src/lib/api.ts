@@ -14,11 +14,12 @@ export interface ReadinessStatus {
   status: string;
   service: string;
   database: string;
-  active_institutions: number;
   ml_models: string;
-  email_backend: string;
+  database_backend?: string;
+  active_institutions?: number;
+  email_backend?: string;
   storage_backend?: string;
-  gemini_configured: boolean;
+  gemini_configured?: boolean;
 }
 
 export interface ValidationIssue {

@@ -1,0 +1,97 @@
+# Render Blueprint for CampusGuard FastAPI Backend (INR 0 Free Plan)
+# Deploy via Render Dashboard -> Blueprints or configure a Web Service manually
+# with rootDir=backend using these exact commands and environment variables.
+#
+# SECURITY: No secrets, passwords, API keys, or connection strings live here.
+# All sensitive variables use `sync: false` so Render prompts for them privately.
+
+services:
+  - type: web
+    name: campusguard-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # Provision pinned ML artifacts from private Supabase `ml-models` bucket (verifies SHA-256
+    # + compatibility before starting Uvicorn). Single worker preserves Free-tier 512 MiB RAM.
+    # Trusted proxy CIDRs match internal reverse-proxy/VPC hops without wildcard `*` spoofing.
+    startCommand: >-
+      python -m scripts.provision_ml_models --require-models &&
+      uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+      --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
+    healthCheckPath: /api/health
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.7"
+      - key: ENV
+        value: production
+      - key: SHARE_MODE
+        value: "true"
+      - key: ENABLE_TEST_ROUTES
+        value: "false"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: REQUIRE_ML_MODELS
+        value: "true"
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: DB_SSL_MODE
+        value: require
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "5"
+      - key: DB_POOL_RECYCLE
+        value: "300"
+      - key: STORAGE_BACKEND
+        value: supabase
+      - key: SUPABASE_STORAGE_BUCKET
+        value: incident-attachments
+      - key: ML_MODELS_BUCKET
+        value: ml-models
+      - key: ML_MODELS_RELEASE_PREFIX
+        value: releases/20261214T161922Z-375b7b5a
+      - key: ML_URL_MODEL_SHA256
+        value: 375b7b5af26c055cbbed5ecfa95b3fdf035bff6d14dce7072a534b559015461a
+      - key: ML_MESSAGE_MODEL_SHA256
+        value: e9f53090eaaee155952ca032d458774a7c43bee11a6179817b72a25ec271478f
+      - key: ML_METRICS_SHA256
+        value: 9062cd74f801dd64de862fad0a3ff886a99b5c770d38a34504ce9dbd22bd7c3a
+      - key: EMAIL_BACKEND
+        value: brevo
+      - key: BREVO_API_URL
+        value: https://api.brevo.com/v3/smtp/email
+      - key: BREVO_SENDER_NAME
+        value: CampusGuard
+      - key: DEMO_MODE_ENABLED
+        value: "true"
+      - key: EVALUATION_SIGNUP_ENABLED
+        value: "true"
+      - key: DEMO_ALLOW_EXTERNAL_LLM
+        value: "false"
+      - key: EVALUATION_ALLOW_EXTERNAL_LLM
+        value: "false"
+      - key: FORWARDED_ALLOW_IPS
+        value: 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
+      # Private secrets & environment-specific origins (set securely in Render Dashboard):
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

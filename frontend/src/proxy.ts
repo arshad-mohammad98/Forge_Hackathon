@@ -25,9 +25,22 @@ export function proxy(request: NextRequest) {
 
   let target: URL;
   try {
+    const parsedBase = new URL(backendBase);
+    if (
+      process.env.VERCEL === "1" &&
+      (parsedBase.protocol !== "https:" ||
+        ["localhost", "127.0.0.1", "0.0.0.0"].includes(
+          parsedBase.hostname.toLowerCase()
+        ))
+    ) {
+      return NextResponse.json(
+        { detail: "Frontend API proxy requires a public HTTPS BACKEND_INTERNAL_URL on Vercel." },
+        { status: 503 }
+      );
+    }
     target = new URL(
       `${request.nextUrl.pathname}${request.nextUrl.search}`,
-      backendBase
+      parsedBase.origin
     );
   } catch {
     return NextResponse.json(
