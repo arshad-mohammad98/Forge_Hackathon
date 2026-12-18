@@ -22,8 +22,7 @@
   5. Balanced classes with a fixed seed (`42`) if imbalance exceeded `3:1` (downsample majority to `2:1`) and stratified-sampled to `100,000` rows max if larger (`seed=42`).
 
 ---
-
-## 2. Message / SMS Dataset
+## 2. Message 
 
 - **Name:** SMS Spam Collection (Almeida and Hidalgo)
 - **Source:** https://archive.ics.uci.edu/dataset/228/sms+spam+collection
@@ -38,12 +37,11 @@
 
 ---
 
-## Reproducing Normalized Datasets
+## Reproducing Normalized Data
 
 Run from `backend/`:
 
 ```bash
 python -m scripts.prepare_datasets
 ```
-
 Default column mappings and label polarity are configurable via `DEFAULT_CONFIG` at the top of `backend/scripts/prepare_datasets.py` or via CLI flags (`--help`).
