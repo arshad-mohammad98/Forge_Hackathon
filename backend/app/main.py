@@ -21,6 +21,7 @@ from app.api.notifications import (
     router as notifications_router,
 )
 from app.api.scan import router as scan_router
+from app.api.threat_graph import router as threat_graph_router
 from app.api.users_admin import router as admin_router, superadmin_router
 from app.core.config import (
     Settings,
@@ -73,6 +74,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     fastapi_app.include_router(admin_dashboard_router, prefix="/api")
     fastapi_app.include_router(admin_audit_router, prefix="/api")
     fastapi_app.include_router(admin_announcements_router, prefix="/api")
+    fastapi_app.include_router(threat_graph_router, prefix="/api")
     fastapi_app.include_router(superadmin_router, prefix="/api")
 
     # Mount RBAC test routes ONLY when explicitly enabled in development mode.
