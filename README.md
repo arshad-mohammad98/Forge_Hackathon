@@ -1,6 +1,6 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P2 & M3 AI Threat Detection complete — Live threat scanner, incident AI triage/explanations, and login anomaly detection wired end-to-end (M4 Threat Graph & M5 AI Analyst next)
+Status: P2, M3 AI Threat Detection & M4 Threat Correlation Graph complete — Live threat scanner, incident AI triage/explanations, login anomaly detection, and admin Threat Graph wired end-to-end (M5 AI Analyst next)
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
@@ -21,8 +21,9 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/app` — Role-aware portal overview: reporter stats & faculty department aggregate summary for students/faculty; Recharts incident timeseries, department risk breakdown, announcement broadcaster, and recent activity feed for admins
 - `/app/incidents` & `/app/incidents/[id]` — Admin triage queue (filterable by status, severity, type, assignee, department, search, severity & AI score sorting, AI score & classification columns) and detail workspace (valid status transitions, assignment, severity override with reason, AI analysis card with signals table, summary auto-retry & **Re-run analysis**, internal vs. reporter-visible notes, resolution workflow, and full timeline)
 - `/app/security` — Admin Security Signals view: 30-day login anomaly summary stats, filterable login anomaly table, **Run scan** batch trigger (rule detectors + Isolation Forest), interactive detail review/dismiss panel, and ML model metrics/confusion matrix/feature-set transparency panel (`/api/scan/model-info`)
+- `/app/threat-graph` — Administrator-only Interactive Threat Correlation Graph (`react-force-graph-2d` + accessible list view): offline deterministic correlation linking shared URLs, normalized hostnames, TF-IDF message patterns, departments, and advisory potential campaigns within each institution (`docs/THREAT_GRAPH.md`)
 - `/app/audit-logs` — Institution-scoped (or global for `super_admin`) read-only audit trail with multi-field filtering and formula-injection-hardened CSV export
-- `/app/awareness`, `/app/threat-graph`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions` — Planned module placeholders reserved for later milestones (M4–M9)
+- `/app/awareness`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions` — Planned module placeholders reserved for later milestones (M5–M9)
 
 ## Core Loop
 
