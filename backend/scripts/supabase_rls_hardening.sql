@@ -1,11 +1,14 @@
 -- CampusGuard Supabase Data API (PostgREST) Lockdown Script
 -- Run once after `alembic upgrade head` on Supabase PostgreSQL (idempotent).
 -- Purpose:
---   1. Enable Row Level Security (RLS) on every application table (default-deny for
---      Supabase Data API `anon` and `authenticated` roles since zero permissive policies exist).
---   2. Explicitly revoke public schema table/sequence/routine grants from `anon` and
---      `authenticated` so direct Data API requests cannot enumerate or mutate app data.
---   3. Preserve FastAPI backend access through the privileged `postgres` / service connection.
+--   1. Enable Row Level Security (RLS) strictly on CampusGuard's 21 tables
+--      (default-deny for Supabase Data API `anon` and `authenticated` roles since zero permissive policies exist).
+--   2. Explicitly revoke table grants on every CampusGuard table (and default table/sequence
+--      privileges for newly created objects) from `anon`, `authenticated`, and `PUBLIC`.
+--   3. Avoid blanket schema-wide `REVOKE USAGE` or `REVOKE ALL ON ALL FUNCTIONS` so
+--      unrelated Supabase managed helpers (e.g., `rls_auto_enable`), extensions, `storage`,
+--      `auth`, and `realtime` services are never disrupted.
+--   4. Preserve FastAPI backend access through the privileged `postgres` connection.
 
 BEGIN;
 
@@ -31,38 +34,65 @@ ALTER TABLE IF EXISTS public.login_anomalies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.scan_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.demo_workspaces ENABLE ROW LEVEL SECURITY;
 
--- Belt-and-suspenders: lock any additional tables in `public` and revoke Data API privileges.
+-- Restrict table-level Data API grants and future table/sequence defaults strictly for CampusGuard tables.
 DO $$
 DECLARE
-    tbl RECORD;
+    campusguard_tables TEXT[] := ARRAY[
+        'alembic_version',
+        'institutions',
+        'departments',
+        'users',
+        'admin_invitations',
+        'audit_logs',
+        'email_verification_tokens',
+        'password_reset_tokens',
+        'login_history',
+        'refresh_tokens',
+        'staff_profiles',
+        'student_profiles',
+        'incident_counters',
+        'incidents',
+        'incident_attachments',
+        'incident_events',
+        'incident_notes',
+        'notifications',
+        'login_anomalies',
+        'scan_results',
+        'demo_workspaces'
+    ];
+    tbl_name TEXT;
+    has_anon BOOLEAN;
+    has_authenticated BOOLEAN;
 BEGIN
-    FOR tbl IN
-        SELECT tablename
-        FROM pg_tables
-        WHERE schemaname = 'public'
+    SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') INTO has_anon;
+    SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') INTO has_authenticated;
+
+    FOREACH tbl_name IN ARRAY campusguard_tables
     LOOP
-        EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl.tablename);
+        IF to_regclass('public.' || quote_ident(tbl_name)) IS NOT NULL THEN
+            EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY;', tbl_name);
+            EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC;', tbl_name);
+            IF has_anon THEN
+                EXECUTE format('REVOKE ALL ON TABLE public.%I FROM anon;', tbl_name);
+            END IF;
+            IF has_authenticated THEN
+                EXECUTE format('REVOKE ALL ON TABLE public.%I FROM authenticated;', tbl_name);
+            END IF;
+        END IF;
     END LOOP;
 
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
-        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
-        REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
-        REVOKE USAGE ON SCHEMA public FROM anon;
+    IF has_anon THEN
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon;
     END IF;
 
-    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-        REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;
-        REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM authenticated;
-        REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM authenticated;
-        REVOKE USAGE ON SCHEMA public FROM authenticated;
+    IF has_authenticated THEN
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM authenticated;
         ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM authenticated;
-        ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM authenticated;
     END IF;
+
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM PUBLIC;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM PUBLIC;
 END $$;
 
 COMMIT;
