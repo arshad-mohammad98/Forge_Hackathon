@@ -515,3 +515,272 @@ def test_missing_ml_artifacts_report_honest_degraded_mode_and_provision_sha256(
     assert degraded_scan.model_version == "rules-only"
     analysis_service.clear_model_cache()
 
+
+def test_provision_ml_models_strict_host_no_redirect_sb_secret_and_require_models(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ML provisioning checks exact Supabase hosts, handles sb_secret_ vs JWT, blocks redirects, and fails closed."""
+    import hashlib
+    import joblib
+    import httpx
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from app.ml.features import FEATURE_NAMES, extract_feature_vector
+    from scripts.provision_ml_models import provision_models
+
+    # Build lightweight valid sklearn bundles purely in tmp_path
+    src_dir = tmp_path / "src_bundles"
+    src_dir.mkdir()
+    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+    url_clf = LogisticRegression().fit([vec0, vec1], [0, 1])
+    msg_pipe = Pipeline(
+        [("vec", CountVectorizer()), ("clf", LogisticRegression())]
+    ).fit(["class reminder monday room 204", "urgent verify password bank otp"], [0, 1])
+
+    url_bytes_path = src_dir / "url_model.joblib"
+    msg_bytes_path = src_dir / "message_model.joblib"
+    joblib.dump(
+        {"model": url_clf, "feature_names": list(FEATURE_NAMES), "model_version": "url-test-v1"},
+        url_bytes_path,
+    )
+    joblib.dump(
+        {"model": msg_pipe, "model_version": "msg-test-v1"},
+        msg_bytes_path,
+    )
+    url_bytes = url_bytes_path.read_bytes()
+    msg_bytes = msg_bytes_path.read_bytes()
+    url_sha = hashlib.sha256(url_bytes).hexdigest()
+    msg_sha = hashlib.sha256(msg_bytes).hexdigest()
+
+    monkeypatch.setenv("SUPABASE_URL", "https://proj123.supabase.co/rest/v1")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_unit_test_value")
+    monkeypatch.delenv("SUPABASE_SERVICE_ROLE_KEY", raising=False)
+
+    # 1. Exact Supabase Storage host receives apikey ONLY (never Bearer) for sb_secret_
+    seen_headers: list[tuple[str, dict[str, str]]] = []
+
+    def _sb_secret_transport(request: httpx.Request) -> httpx.Response:
+        seen_headers.append((str(request.url), dict(request.headers)))
+        if str(request.url).endswith("url_model.joblib"):
+            return httpx.Response(200, content=url_bytes)
+        return httpx.Response(200, content=msg_bytes)
+
+    dest1 = tmp_path / "dest_sb"
+    monkeypatch.setenv("ML_URL_MODEL_URL", "https://proj123.supabase.co/storage/v1/object/ml-models/url_model.joblib")
+    monkeypatch.setenv("ML_URL_MODEL_SHA256", url_sha)
+    monkeypatch.setenv("ML_MESSAGE_MODEL_URL", "https://proj123.supabase.co/storage/v1/object/ml-models/message_model.joblib")
+    monkeypatch.setenv("ML_MESSAGE_MODEL_SHA256", msg_sha)
+    res1 = provision_models(
+        models_dir=dest1,
+        require_models=True,
+        transport=httpx.MockTransport(_sb_secret_transport),
+    )
+    assert res1["status"] == "ready"
+    assert len(seen_headers) == 2
+    for _u, hdrs in seen_headers:
+        assert hdrs.get("apikey") == "sb_secret_unit_test_value"
+        assert "authorization" not in {k.lower() for k in hdrs}
+
+    # 2. Lookalike host must NEVER receive Supabase credentials
+    evil_headers: list[dict[str, str]] = []
+
+    def _evil_host_transport(request: httpx.Request) -> httpx.Response:
+        evil_headers.append(dict(request.headers))
+        return httpx.Response(200, content=url_bytes)
+
+    dest2 = tmp_path / "dest_evil"
+    monkeypatch.setenv("ML_URL_MODEL_URL", "https://proj123.supabase.co.evil.test/storage/v1/object/ml-models/url_model.joblib")
+    monkeypatch.delenv("ML_MESSAGE_MODEL_URL", raising=False)
+    provision_models(
+        models_dir=dest2,
+        require_models=False,
+        transport=httpx.MockTransport(_evil_host_transport),
+    )
+    assert len(evil_headers) == 1
+    assert "apikey" not in {k.lower() for k in evil_headers[0]}
+    assert "authorization" not in {k.lower() for k in evil_headers[0]}
+
+    # 3. Redirects are refused cleanly without following
+    dest3 = tmp_path / "dest_redirect"
+    monkeypatch.setenv("ML_URL_MODEL_URL", "https://proj123.supabase.co/storage/v1/object/ml-models/url_model.joblib")
+    with pytest.raises(ValueError, match="redirect"):
+        provision_models(
+            models_dir=dest3,
+            require_models=True,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(302, headers={"Location": "https://attacker.test/steal"})
+            ),
+        )
+
+    # 4. Private/loopback destinations are refused when allow_http=False
+    monkeypatch.setenv("ML_URL_MODEL_URL", "https://127.0.0.1/url_model.joblib")
+    with pytest.raises(ValueError, match="untrusted"):
+        provision_models(models_dir=dest3, require_models=True)
+
+    # 5. Strict require_models fails when trained models are missing
+    monkeypatch.delenv("ML_URL_MODEL_URL", raising=False)
+    monkeypatch.delenv("ML_URL_MODEL_SHA256", raising=False)
+    monkeypatch.delenv("ML_MESSAGE_MODEL_SHA256", raising=False)
+    with pytest.raises(RuntimeError, match="unavailable"):
+        provision_models(models_dir=tmp_path / "still_missing", require_models=True)
+
+
+def test_production_readiness_fails_closed_redacts_details_and_checks_security_bounds(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ENV=production fails /api/ready without valid models, redacts details, and blocks weak keys/wildcard proxies."""
+    import joblib
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from app.core.config import validate_runtime_security
+    from app.ml.features import FEATURE_NAMES, extract_feature_vector
+    from app.services import analysis_service
+
+    db = _isolated_session()
+    seed_institutions_only(db)
+
+    empty_dir = tmp_path / "prod_empty_models"
+    empty_dir.mkdir()
+    monkeypatch.setattr(settings, "ML_MODELS_DIR", str(empty_dir))
+    analysis_service.clear_model_cache()
+
+    prod_cfg = Settings(
+        ENV="production",
+        SHARE_MODE=True,
+        SECRET_KEY="a-very-strong-production-secret-key",
+        ML_MODELS_DIR=str(empty_dir),
+    )
+    app_instance = create_app(prod_cfg)
+
+    def _override_prod_db() -> Generator[Session, None, None]:
+        yield db
+
+    app_instance.dependency_overrides[get_db] = _override_prod_db
+    client = TestClient(app_instance)
+
+    fail_ready = client.get("/api/ready")
+    assert fail_ready.status_code == 503
+    fail_body = fail_ready.json()
+    assert fail_body["status"] == "not_ready"
+    assert fail_body["ml_models"] == "rules_fallback"
+    for redacted_key in (
+        "database_backend",
+        "active_institutions",
+        "email_backend",
+        "storage_backend",
+        "gemini_configured",
+    ):
+        assert redacted_key not in fail_body
+
+    # Populate valid models -> returns 200 ready while keeping details redacted
+    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+    joblib.dump(
+        {
+            "model": LogisticRegression().fit([vec0, vec1], [0, 1]),
+            "feature_names": list(FEATURE_NAMES),
+            "model_version": "url-prod-check",
+        },
+        empty_dir / "url_model.joblib",
+    )
+    joblib.dump(
+        {
+            "model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(
+                ["class room 204", "urgent verify otp password"], [0, 1]
+            ),
+            "model_version": "msg-prod-check",
+        },
+        empty_dir / "message_model.joblib",
+    )
+    analysis_service.clear_model_cache()
+
+    ok_ready = client.get("/api/ready")
+    assert ok_ready.status_code == 200
+    ok_body = ok_ready.json()
+    assert ok_body == {
+        "status": "ready",
+        "service": "cyber-platform-api",
+        "database": "ok",
+        "ml_models": "loaded",
+    }
+
+    with pytest.raises(RuntimeError, match="32 characters"):
+        validate_runtime_security(Settings(ENV="production", SECRET_KEY="too-short"))
+    with pytest.raises(RuntimeError, match="FORWARDED_ALLOW_IPS"):
+        validate_runtime_security(
+            Settings(
+                ENV="production",
+                SECRET_KEY="a-very-strong-production-secret-key",
+                FORWARDED_ALLOW_IPS="*",
+            )
+        )
+
+    analysis_service.clear_model_cache()
+    db.close()
+
+
+def test_upload_ml_models_refuses_public_bucket_and_overwrites(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Uploader aborts if bucket is public or versioned objects already exist."""
+    import json
+    import joblib
+    import httpx
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from app.ml.features import FEATURE_NAMES, extract_feature_vector
+    from scripts.upload_ml_models import upload_and_verify_artifacts
+
+    models_dir = tmp_path / "models"
+    models_dir.mkdir()
+    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+    joblib.dump(
+        {"model": LogisticRegression().fit([vec0, vec1], [0, 1]), "feature_names": list(FEATURE_NAMES), "model_version": "url-v1"},
+        models_dir / "url_model.joblib",
+    )
+    joblib.dump(
+        {"model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(["hello world", "urgent otp"], [0, 1]), "model_version": "msg-v1"},
+        models_dir / "message_model.joblib",
+    )
+    (models_dir / "metrics.json").write_text(json.dumps({"data_source": "real", "trained_at": "2026-12-14T16:19:22+00:00"}), encoding="utf-8")
+
+    monkeypatch.setenv("SUPABASE_URL", "https://proj123.supabase.co")
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_unit_test_value")
+    env_file = tmp_path / "empty.env"
+    env_file.write_text("", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="not private"):
+        upload_and_verify_artifacts(
+            models_dir=models_dir,
+            bucket="ml-models",
+            env_path=env_file,
+            transport=httpx.MockTransport(
+                lambda _r: httpx.Response(200, json={"name": "ml-models", "public": True})
+            ),
+        )
+
+    def _existing_obj_transport(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET" and "/storage/v1/bucket/" in str(request.url):
+            return httpx.Response(200, json={"name": "ml-models", "public": False})
+        if request.method == "HEAD":
+            return httpx.Response(200)
+        raise AssertionError(f"Unexpected write/request attempted: {request.method} {request.url}")
+
+    with pytest.raises(RuntimeError, match="already exists"):
+        upload_and_verify_artifacts(
+            models_dir=models_dir,
+            bucket="ml-models",
+            release_tag="v-existing",
+            env_path=env_file,
+            transport=httpx.MockTransport(_existing_obj_transport),
+        )
+
+

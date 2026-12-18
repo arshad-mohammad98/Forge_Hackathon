@@ -113,12 +113,14 @@ class Settings(BaseSettings):
     # Proxy, CORS, cookies, storage, ML paths, and public sharing configuration
     CORS_ORIGINS: str = "http://localhost:3000"
     COOKIE_SECURE: bool = False
+    FORWARDED_ALLOW_IPS: str = "127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1"
     FRONTEND_BASE_URL: str = Field(
         default="http://localhost:3000",
         validation_alias=AliasChoices("FRONTEND_BASE_URL", "FRONTEND_URL"),
     )
     UPLOAD_DIR: str = ""
     ML_MODELS_DIR: str = ""
+    REQUIRE_ML_MODELS: bool = False
     ENABLE_TEST_ROUTES: bool = False
     SHARE_MODE: bool = False
 
@@ -134,12 +136,15 @@ class Settings(BaseSettings):
     )
     SUPABASE_STORAGE_BUCKET: str = "incident-attachments"
 
-    # Trusted ML artifact provisioning URLs & SHA-256 checksums (optional)
+    # Trusted ML artifact provisioning URLs & SHA-256 checksums
+    ML_MODELS_BUCKET: str = "ml-models"
+    ML_MODELS_RELEASE_PREFIX: str = ""
     ML_URL_MODEL_URL: str = ""
     ML_URL_MODEL_SHA256: str = ""
     ML_MESSAGE_MODEL_URL: str = ""
     ML_MESSAGE_MODEL_SHA256: str = ""
     ML_METRICS_URL: str = ""
+    ML_METRICS_SHA256: str = ""
 
     # Email delivery backend ("console", "brevo", "smtp", or "noop")
     EMAIL_BACKEND: str = "console"
@@ -215,10 +220,23 @@ def validate_runtime_security(cfg: Settings) -> None:
 
     if is_prod:
         key = cfg.SECRET_KEY.strip()
-        if not key or key == PLACEHOLDER_SECRET_KEY:
+        if not key or key == PLACEHOLDER_SECRET_KEY or len(key) < 32:
             raise RuntimeError(
-                "SECRET_KEY must be configured with a secure non-placeholder value "
-                "when ENV=production."
+                "SECRET_KEY must be configured with a strong non-placeholder secret "
+                "(at least 32 characters) when ENV=production."
+            )
+        if cfg.FORWARDED_ALLOW_IPS.strip() == "*":
+            raise RuntimeError(
+                "FORWARDED_ALLOW_IPS='*' is unsafe in production; specify trusted proxy "
+                "IPs or private VPC CIDRs instead."
+            )
+        if not cfg.COOKIE_SECURE:
+            logger.warning(
+                "ENV=production with COOKIE_SECURE=false; set COOKIE_SECURE=true behind HTTPS."
+            )
+        if not cfg.SHARE_MODE:
+            logger.warning(
+                "ENV=production with SHARE_MODE=false; set SHARE_MODE=true to disable API docs."
             )
         if email_backend == "console":
             logger.warning(

@@ -1,15 +1,18 @@
 """Health and deployment readiness check endpoints."""
 
-from fastapi import APIRouter, Depends, Response, status
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import Settings, settings
 from app.core.database import get_db
+from app.ml.features import FEATURE_NAMES
 from app.models import Institution
-from app.services.analysis_service import get_models_dir
+from app.services.analysis_service import _load_joblib_bundle, get_models_dir
 from app.services.email_service import PLACEHOLDER_BREVO_API_KEY
 from app.services.storage_service import (
     PLACEHOLDER_SUPABASE_SECRET_KEYS,
@@ -27,36 +30,43 @@ class HealthResponse(BaseModel):
 
 
 class ReadinessResponse(BaseModel):
-    """Response payload summarizing DB, schema, ML model, email, and storage readiness."""
+    """Response payload summarizing DB, schema, and ML model readiness.
+
+    Detailed backend topology fields are omitted when `ENV=production` or `SHARE_MODE=true`.
+    """
 
     status: str
     service: str
     database: str
-    database_backend: str = "unknown"
-    active_institutions: int
     ml_models: str
-    email_backend: str
-    storage_backend: str
-    gemini_configured: bool
+    database_backend: str | None = None
+    active_institutions: int | None = None
+    email_backend: str | None = None
+    storage_backend: str | None = None
+    gemini_configured: bool | None = None
 
 
-def _resolved_email_status() -> str:
-    email_backend = settings.EMAIL_BACKEND.strip().lower()
-    if settings.ENV.strip().lower() == "production" and email_backend == "console":
+def _active_settings(request: Request) -> Settings:
+    return getattr(request.app.state, "settings", None) or settings
+
+
+def _resolved_email_status(cfg: Settings) -> str:
+    email_backend = cfg.EMAIL_BACKEND.strip().lower()
+    if cfg.ENV.strip().lower() == "production" and email_backend == "console":
         return "disabled"
     if email_backend == "brevo":
-        key = settings.BREVO_API_KEY.strip()
-        sender = settings.BREVO_SENDER_EMAIL.strip()
+        key = cfg.BREVO_API_KEY.strip()
+        sender = cfg.BREVO_SENDER_EMAIL.strip()
         if not key or key == PLACEHOLDER_BREVO_API_KEY or not sender:
             return "brevo_unconfigured"
     return email_backend
 
 
-def _resolved_storage_status() -> str:
-    storage_backend = settings.STORAGE_BACKEND.strip().lower()
+def _resolved_storage_status(cfg: Settings) -> str:
+    storage_backend = cfg.STORAGE_BACKEND.strip().lower()
     if storage_backend == "supabase":
-        url = settings.SUPABASE_URL.strip()
-        key = settings.SUPABASE_SERVICE_ROLE_KEY.strip()
+        url = cfg.SUPABASE_URL.strip()
+        key = cfg.SUPABASE_SERVICE_ROLE_KEY.strip()
         if (
             not url
             or url == PLACEHOLDER_SUPABASE_URL
@@ -67,31 +77,63 @@ def _resolved_storage_status() -> str:
     return storage_backend
 
 
+def _check_ml_models_status(cfg: Settings | None = None) -> str:
+    models_dir = (
+        Path(cfg.ML_MODELS_DIR).resolve()
+        if (cfg and cfg.ML_MODELS_DIR.strip())
+        else get_models_dir()
+    )
+    url_path = models_dir / "url_model.joblib"
+    msg_path = models_dir / "message_model.joblib"
+    if not url_path.is_file() or not msg_path.is_file():
+        return "rules_fallback"
+
+    url_bundle = _load_joblib_bundle(str(url_path))
+    msg_bundle = _load_joblib_bundle(str(msg_path))
+    if not url_bundle or not msg_bundle:
+        return "unavailable"
+
+    url_model = url_bundle.get("model")
+    msg_model = msg_bundle.get("model")
+    if not hasattr(url_model, "predict_proba") or not hasattr(msg_model, "predict_proba"):
+        return "unavailable"
+    if list(url_bundle.get("feature_names") or []) != list(FEATURE_NAMES):
+        return "unavailable"
+    return "loaded"
+
+
 @router.get("/health", response_model=HealthResponse)
 def get_health() -> HealthResponse:
     """Return service liveness status without initializing ML models."""
     return HealthResponse(status="ok", service="cyber-platform-api")
 
 
-@router.get("/ready", response_model=ReadinessResponse)
+@router.get(
+    "/ready",
+    response_model=ReadinessResponse,
+    response_model_exclude_none=True,
+)
 def get_readiness(
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ) -> ReadinessResponse:
-    """Verify database connectivity, migrated schema, active institutions, and service readiness."""
-    models_dir = get_models_dir()
-    has_models = (models_dir / "url_model.joblib").is_file() and (
-        models_dir / "message_model.joblib"
-    ).is_file()
-    ml_status = "loaded" if has_models else "rules_fallback"
+    """Verify database connectivity, migrated schema, ML artifacts, and service readiness."""
+    cfg = _active_settings(request)
+    is_prod = cfg.ENV.strip().lower() == "production"
+    redact_details = is_prod or bool(cfg.SHARE_MODE)
+    require_models = bool(cfg.REQUIRE_ML_MODELS) or is_prod
 
-    email_backend = _resolved_email_status()
-    storage_backend = _resolved_storage_status()
+    ml_status = _check_ml_models_status(cfg)
+    email_backend = _resolved_email_status(cfg)
+    storage_backend = _resolved_storage_status(cfg)
 
-    gemini_key = settings.GEMINI_API_KEY.strip()
+    gemini_key = cfg.GEMINI_API_KEY.strip()
     gemini_configured = bool(gemini_key and gemini_key != "your-gemini-api-key")
 
     db_dialect = "unknown"
+    active_institutions = 0
+    db_ok = True
     try:
         db_dialect = db.get_bind().dialect.name
         db.execute(text("SELECT 1"))
@@ -106,27 +148,21 @@ def get_readiness(
             or 0
         )
     except SQLAlchemyError:
+        db_ok = False
+
+    models_ok = (ml_status == "loaded") or (not require_models)
+    overall_ready = db_ok and models_ok
+    if not overall_ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
-        return ReadinessResponse(
-            status="not_ready",
-            service="cyber-platform-api",
-            database="unavailable",
-            database_backend=db_dialect,
-            active_institutions=0,
-            ml_models=ml_status,
-            email_backend=email_backend,
-            storage_backend=storage_backend,
-            gemini_configured=gemini_configured,
-        )
 
     return ReadinessResponse(
-        status="ready",
+        status="ready" if overall_ready else "not_ready",
         service="cyber-platform-api",
-        database="ok",
-        database_backend=db_dialect,
-        active_institutions=active_institutions,
+        database="ok" if db_ok else "unavailable",
         ml_models=ml_status,
-        email_backend=email_backend,
-        storage_backend=storage_backend,
-        gemini_configured=gemini_configured,
+        database_backend=None if redact_details else db_dialect,
+        active_institutions=None if redact_details else (active_institutions if db_ok else 0),
+        email_backend=None if redact_details else email_backend,
+        storage_backend=None if redact_details else storage_backend,
+        gemini_configured=None if redact_details else gemini_configured,
     )

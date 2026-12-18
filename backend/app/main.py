@@ -48,6 +48,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
         redoc_url=None if active_cfg.SHARE_MODE else "/redoc",
         openapi_url=None if active_cfg.SHARE_MODE else "/openapi.json",
     )
+    fastapi_app.state.settings = active_cfg
 
     # Restrict browser CORS strictly to explicit allowed origins (never '*').
     fastapi_app.add_middleware(
