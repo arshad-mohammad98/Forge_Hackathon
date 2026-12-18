@@ -76,7 +76,11 @@ def run_user_scan(
     raw_text = _build_storage_text(content=payload.content, url=payload.url)
     preview = raw_text[:MAX_PREVIEW_CHARS]
     digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-    allow_llm = (not user.is_demo) or settings.DEMO_ALLOW_EXTERNAL_LLM
+    allow_llm = (
+        (not user.is_demo and not user.is_evaluation)
+        or (user.is_demo and settings.DEMO_ALLOW_EXTERNAL_LLM)
+        or (user.is_evaluation and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+    )
     explanation = explain(analysis, raw_text, allow_llm=allow_llm)
     serialized_signals = [sig.model_dump() for sig in analysis.signals]
 

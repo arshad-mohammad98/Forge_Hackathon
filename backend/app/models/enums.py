@@ -3,6 +3,14 @@
 from enum import Enum
 
 
+class InstitutionType(str, Enum):
+    """Classification controlling institution visibility and registration policy."""
+
+    STANDARD = "standard"
+    DEMO = "demo"
+    EVALUATION = "evaluation"
+
+
 class UserRole(str, Enum):
     """Platform authorization roles."""
 

@@ -86,6 +86,13 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         server_default=false(),
         index=True,
     )
+    is_evaluation: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+        index=True,
+    )
     department_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("departments.id", ondelete="SET NULL"),

@@ -20,6 +20,7 @@ def list_institutions(db: Session = Depends(get_db)) -> list[Institution]:
             .where(
                 Institution.is_active.is_(True),
                 Institution.is_demo.is_(False),
+                Institution.is_evaluation.is_(False),
             )
             .order_by(Institution.name.asc())
         ).all()
@@ -37,6 +38,7 @@ def list_institution_departments(
             Institution.id == institution_id,
             Institution.is_active.is_(True),
             Institution.is_demo.is_(False),
+            Institution.is_evaluation.is_(False),
         )
     )
     if institution is None:

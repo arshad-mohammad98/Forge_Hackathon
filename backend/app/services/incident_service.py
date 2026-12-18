@@ -1182,7 +1182,12 @@ def populate_incident_ai_summary(*, incident_id: str, db_bind: Engine) -> None:
         if analysis is not None:
             inst = bg_db.get(Institution, incident.institution_id)
             is_demo_inst = bool(inst and inst.is_demo)
-            allow_llm = (not is_demo_inst) or settings.DEMO_ALLOW_EXTERNAL_LLM
+            is_eval_inst = bool(inst and inst.is_evaluation)
+            allow_llm = (
+                (not is_demo_inst and not is_eval_inst)
+                or (is_demo_inst and settings.DEMO_ALLOW_EXTERNAL_LLM)
+                or (is_eval_inst and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+            )
             try:
                 summary = explain(analysis, raw_text, allow_llm=allow_llm)
             except Exception as exc:
@@ -1217,7 +1222,11 @@ def reanalyze_incident(
     )
     raw_text = _combined_incident_text(incident.description, incident.suspicious_url)
     analysis = analyze_content(incident.description, incident.suspicious_url or "")
-    allow_llm = (not actor.is_demo) or settings.DEMO_ALLOW_EXTERNAL_LLM
+    allow_llm = (
+        (not actor.is_demo and not actor.is_evaluation)
+        or (actor.is_demo and settings.DEMO_ALLOW_EXTERNAL_LLM)
+        or (actor.is_evaluation and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+    )
     try:
         summary = explain(analysis, raw_text, allow_llm=allow_llm)
     except Exception as exc:

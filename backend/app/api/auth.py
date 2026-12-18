@@ -19,13 +19,17 @@ from app.models import LoginHistory, User
 from app.schemas.auth import (
     AdminRegister,
     ChangePasswordRequest,
+    EvaluationConfigResponse,
+    EvaluationRegister,
     FacultyRegister,
+    ForgotPasswordRequest,
     LoginHistoryItem,
     LoginRequest,
     LoginResponse,
     MessageResponse,
     RegisterResponse,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     StudentRegister,
     UserSummary,
     VerifyEmailRequest,
@@ -64,6 +68,16 @@ def _clear_refresh_cookie(response: Response) -> None:
     response.delete_cookie(
         key=REFRESH_COOKIE_NAME,
         path=REFRESH_COOKIE_PATH,
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+    )
+
+
+def _clear_demo_session_cookie(response: Response) -> None:
+    response.delete_cookie(
+        key="demo_session",
+        path="/api",
         httponly=True,
         samesite="lax",
         secure=settings.COOKIE_SECURE,
@@ -139,6 +153,35 @@ def register_admin(
     )
 
 
+@router.get("/evaluation/config", response_model=EvaluationConfigResponse)
+def evaluation_config(db: Session = Depends(get_db)) -> EvaluationConfigResponse:
+    """Return whether personal-email evaluation signup is enabled and its departments."""
+    return auth_service.get_evaluation_config(db)
+
+
+@router.post(
+    "/register/evaluation",
+    response_model=RegisterResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("auth:register", max_requests=10, window_seconds=60))],
+)
+def register_evaluation(
+    payload: EvaluationRegister,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
+) -> RegisterResponse:
+    """Register a personal-email student account for the seeded evaluation institution."""
+    return auth_service.register_evaluation_student(
+        db,
+        payload,
+        email_service,
+        _client_ip(request),
+        background_tasks=background_tasks,
+    )
+
+
 @router.post(
     "/verify-email",
     response_model=VerifyEmailResponse,
@@ -162,6 +205,7 @@ def verify_email(
 )
 def resend_verification(
     payload: ResendVerificationRequest,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     email_service: EmailService = Depends(get_email_service),
@@ -172,7 +216,45 @@ def resend_verification(
         payload.email,
         email_service,
         background_tasks=background_tasks,
+        ip_address=_client_ip(request),
     )
+
+
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
+) -> MessageResponse:
+    """Initiate a single-use password reset link without account enumeration."""
+    return auth_service.request_password_reset(
+        db,
+        payload,
+        email_service,
+        _client_ip(request),
+        background_tasks=background_tasks,
+    )
+
+
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("auth:reset", max_requests=10, window_seconds=900))],
+)
+def reset_password_route(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> MessageResponse:
+    """Reset password via single-use token and revoke all existing refresh sessions."""
+    return auth_service.reset_password(db, payload, _client_ip(request))
 
 
 @router.post(
@@ -193,6 +275,7 @@ def login(
         _client_ip(request),
         _user_agent(request),
     )
+    _clear_demo_session_cookie(response)
     _set_refresh_cookie(response, raw_refresh)
     return login_response
 
@@ -232,6 +315,7 @@ def logout(
     raw_refresh = request.cookies.get(REFRESH_COOKIE_NAME)
     result = auth_service.logout_session(db, raw_refresh, _client_ip(request))
     _clear_refresh_cookie(response)
+    _clear_demo_session_cookie(response)
     return result
 
 

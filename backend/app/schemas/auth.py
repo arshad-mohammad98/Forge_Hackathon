@@ -180,6 +180,7 @@ class UserSummary(BaseModel):
     email: str
     email_verified: bool
     is_demo: bool = False
+    is_evaluation: bool = False
     phone: str | None
     last_login_at: datetime | None
     created_at: datetime
@@ -225,3 +226,97 @@ class MessageResponse(BaseModel):
     """Generic message response preventing account enumeration."""
 
     message: str
+
+
+class EvaluationDepartmentItem(BaseModel):
+    """Department choice exposed for personal-email evaluation signup."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    name: str
+
+
+class EvaluationConfigResponse(BaseModel):
+    """Public configuration for personal-email evaluation registration."""
+
+    enabled: bool
+    institution_name: str | None = None
+    departments: list[EvaluationDepartmentItem] = []
+    allow_attachments: bool = False
+    allow_external_llm: bool = False
+
+
+class EvaluationRegister(BaseModel):
+    """Strict schema for personal-email evaluation student registration."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    full_name: str = Field(min_length=2, max_length=150)
+    email: str
+    department_id: str = Field(min_length=1, max_length=36)
+    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    confirm_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    accepted_notice: bool
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        return _validate_password_complexity(value)
+
+    @model_validator(mode="after")
+    def validate_registration_rules(self) -> "EvaluationRegister":
+        if self.password != self.confirm_password:
+            raise ValueError("confirm_password must match password.")
+        if not self.accepted_notice:
+            raise ValueError(
+                "You must accept the hackathon evaluation terms and notice to register."
+            )
+        return self
+
+
+class ForgotPasswordRequest(BaseModel):
+    """Request schema for initiating a password reset link without account enumeration."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class ResetPasswordRequest(BaseModel):
+    """Request schema for completing a single-use token password reset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: str = Field(min_length=10, max_length=512)
+    new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+    confirm_new_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
+
+    @field_validator("token")
+    @classmethod
+    def strip_token(cls, value: str) -> str:
+        cleaned = value.strip()
+        if len(cleaned) < 10:
+            raise ValueError("Reset token is invalid.")
+        return cleaned
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_new_password(cls, value: str) -> str:
+        return _validate_password_complexity(value)
+
+    @model_validator(mode="after")
+    def validate_confirm_matches(self) -> "ResetPasswordRequest":
+        if self.new_password != self.confirm_new_password:
+            raise ValueError("confirm_new_password must match new_password.")
+        return self

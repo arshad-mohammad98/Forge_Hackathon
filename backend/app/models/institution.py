@@ -2,11 +2,12 @@
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, String, false
+from sqlalchemy import Boolean, Enum as SAEnum, String, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
-from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.enums import InstitutionType
+from app.models.mixins import TimestampMixin, UUIDPrimaryKeyMixin, enum_values
 
 if TYPE_CHECKING:
     from app.models.admin_invitation import AdminInvitation
@@ -26,7 +27,26 @@ class Institution(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     code: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
     email_domain: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    institution_type: Mapped[InstitutionType] = mapped_column(
+        SAEnum(
+            InstitutionType,
+            values_callable=enum_values,
+            native_enum=False,
+            length=32,
+        ),
+        nullable=False,
+        default=InstitutionType.STANDARD,
+        server_default=InstitutionType.STANDARD.value,
+        index=True,
+    )
     is_demo: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+        index=True,
+    )
+    is_evaluation: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,

@@ -97,6 +97,7 @@ def get_readiness(
                 select(func.count(Institution.id)).where(
                     Institution.is_active.is_(True),
                     Institution.is_demo.is_(False),
+                    Institution.is_evaluation.is_(False),
                 )
             )
             or 0

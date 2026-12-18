@@ -5,7 +5,7 @@ import secrets
 from datetime import datetime, timedelta
 
 from fastapi import BackgroundTasks, HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.rate_limit import (
     check_login_not_locked,
     clear_login_failures,
+    rate_limiter,
     record_login_failure,
 )
 from app.core.security import (
@@ -29,7 +30,9 @@ from app.models import (
     Department,
     EmailVerificationToken,
     Institution,
+    InstitutionType,
     LoginHistory,
+    PasswordResetToken,
     RefreshToken,
     StaffProfile,
     StudentProfile,
@@ -39,11 +42,16 @@ from app.models import (
 from app.schemas.auth import (
     AdminRegister,
     ChangePasswordRequest,
+    EvaluationConfigResponse,
+    EvaluationDepartmentItem,
+    EvaluationRegister,
     FacultyRegister,
+    ForgotPasswordRequest,
     LoginRequest,
     LoginResponse,
     MessageResponse,
     RegisterResponse,
+    ResetPasswordRequest,
     StudentRegister,
     UserSummary,
     VerifyEmailResponse,
@@ -59,13 +67,45 @@ from app.services.email_service import EmailService
 
 logger = logging.getLogger(__name__)
 
-VERIFICATION_TOKEN_TTL_HOURS = 24
 _DUPLICATE_ACCOUNT_DETAIL = (
     "Unable to complete registration with the provided email or institutional ID."
 )
 _GENERIC_RESEND_MESSAGE = (
     "If an unverified account exists for that email, a verification link has been sent."
 )
+_GENERIC_FORGOT_PASSWORD_MESSAGE = (
+    "If an eligible active account exists for that email, password reset instructions have been sent."
+)
+
+
+def _safe_send_verification_email(
+    email_service: EmailService,
+    recipient_email: str,
+    raw_token: str,
+) -> None:
+    """Deliver verification email safely so provider failures never disable verification."""
+    try:
+        email_service.send_verification_email(recipient_email, raw_token)
+    except Exception as exc:
+        logger.warning(
+            "Verification email dispatch failed safely (%s).",
+            type(exc).__name__,
+        )
+
+
+def _safe_send_password_reset_email(
+    email_service: EmailService,
+    recipient_email: str,
+    raw_token: str,
+) -> None:
+    """Deliver password reset email safely without exposing tokens or secrets."""
+    try:
+        email_service.send_password_reset_email(recipient_email, raw_token)
+    except Exception as exc:
+        logger.warning(
+            "Password reset email dispatch failed safely (%s).",
+            type(exc).__name__,
+        )
 
 
 def _get_active_institution_and_verify_domain(
@@ -78,6 +118,8 @@ def _get_active_institution_and_verify_domain(
             Institution.id == institution_id,
             Institution.is_active.is_(True),
             Institution.is_demo.is_(False),
+            Institution.is_evaluation.is_(False),
+            Institution.institution_type == InstitutionType.STANDARD,
         )
     )
     if institution is None:
@@ -174,7 +216,7 @@ def _issue_verification_token(db: Session, user_id: str, now: datetime) -> str:
         EmailVerificationToken(
             user_id=user_id,
             token_hash=hash_token(raw_token),
-            expires_at=now + timedelta(hours=VERIFICATION_TOKEN_TTL_HOURS),
+            expires_at=now + timedelta(hours=settings.EMAIL_VERIFICATION_TOKEN_TTL),
         )
     )
     return raw_token
@@ -192,6 +234,7 @@ def _create_pending_user(
     phone: str | None,
     consented: bool,
     now: datetime,
+    is_evaluation: bool = False,
 ) -> User:
     """Create a pending_verification user and flush to detect uniqueness conflicts."""
     user = User(
@@ -203,6 +246,8 @@ def _create_pending_user(
         email=email,
         password_hash=hash_password(password),
         email_verified=False,
+        is_demo=False,
+        is_evaluation=is_evaluation,
         phone=phone,
         consented_at=now if consented else None,
     )
@@ -227,6 +272,8 @@ def _finalize_registration(
     ip_address: str | None,
     email_service: EmailService,
     background_tasks: BackgroundTasks | None = None,
+    audit_action: str = "user.registered",
+    success_message: str = "Registration successful. Please verify your email address.",
 ) -> RegisterResponse:
     """Issue verification token, log registration audit event, commit, and email user."""
     raw_token = _issue_verification_token(db, user.id, now)
@@ -234,23 +281,27 @@ def _finalize_registration(
         db,
         institution_id=institution_id,
         actor_user_id=user.id,
-        action="user.registered",
+        action=audit_action,
         entity_type="user",
         entity_id=user.id,
-        metadata={"role": user.role.value},
+        metadata={
+            "role": user.role.value,
+            "is_evaluation": user.is_evaluation,
+        },
         ip_address=ip_address,
     )
     db.commit()
     if background_tasks is not None:
         background_tasks.add_task(
-            email_service.send_verification_email,
+            _safe_send_verification_email,
+            email_service,
             user.email,
             raw_token,
         )
     else:
-        email_service.send_verification_email(user.email, raw_token)
+        _safe_send_verification_email(email_service, user.email, raw_token)
     return RegisterResponse(
-        message="Registration successful. Please verify your email address.",
+        message=success_message,
         status=user.status,
         role=user.role,
     )
@@ -451,7 +502,11 @@ def verify_email(
         )
 
     user = db.get(User, token_row.user_id)
-    if user is None:
+    if (
+        user is None
+        or user.is_demo
+        or user.status != AccountStatus.PENDING_VERIFICATION
+    ):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid or expired verification token.",
@@ -472,14 +527,143 @@ def verify_email(
         action="user.email_verified",
         entity_type="user",
         entity_id=user.id,
-        metadata={"status": user.status.value},
+        metadata={
+            "status": user.status.value,
+            "is_evaluation": user.is_evaluation,
+        },
         ip_address=ip_address,
     )
     db.commit()
 
+    message = (
+        "Your email has been verified. You can now sign in."
+        if user.status == AccountStatus.ACTIVE
+        else "Your email is verified and your account is awaiting administrator approval."
+    )
     return VerifyEmailResponse(
-        message="Email verified successfully.",
+        message=message,
         status=user.status,
+    )
+
+
+def _generate_evaluation_enrollment_number(db: Session, institution_id: str) -> str:
+    """Generate a unique synthetic enrollment reference for an evaluation student."""
+    for _ in range(8):
+        candidate = f"EVAL-{secrets.token_hex(4).upper()}"
+        exists = db.scalar(
+            select(StudentProfile.user_id)
+            .join(User, User.id == StudentProfile.user_id)
+            .where(
+                User.institution_id == institution_id,
+                StudentProfile.enrollment_number == candidate,
+            )
+        )
+        if exists is None:
+            return candidate
+    return f"EVAL-{secrets.token_hex(6).upper()}"
+
+
+def get_evaluation_config(db: Session) -> EvaluationConfigResponse:
+    """Return whether personal-email evaluation signup is enabled and its seeded departments."""
+    if not settings.EVALUATION_SIGNUP_ENABLED:
+        return EvaluationConfigResponse(enabled=False)
+
+    institution = db.scalar(
+        select(Institution).where(
+            Institution.is_evaluation.is_(True),
+            Institution.institution_type == InstitutionType.EVALUATION,
+            Institution.is_demo.is_(False),
+            Institution.is_active.is_(True),
+        )
+    )
+    if institution is None:
+        return EvaluationConfigResponse(enabled=False)
+
+    departments = list(
+        db.scalars(
+            select(Department)
+            .where(Department.institution_id == institution.id)
+            .order_by(Department.name.asc())
+        ).all()
+    )
+    return EvaluationConfigResponse(
+        enabled=True,
+        institution_name=institution.name,
+        departments=[
+            EvaluationDepartmentItem.model_validate(dept) for dept in departments
+        ],
+        allow_attachments=settings.EVALUATION_ALLOW_ATTACHMENTS,
+        allow_external_llm=settings.EVALUATION_ALLOW_EXTERNAL_LLM,
+    )
+
+
+def register_evaluation_student(
+    db: Session,
+    payload: EvaluationRegister,
+    email_service: EmailService,
+    ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
+) -> RegisterResponse:
+    """Register a personal-email student exclusively inside the seeded evaluation university."""
+    if not settings.EVALUATION_SIGNUP_ENABLED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Personal-email evaluation registration is currently disabled.",
+        )
+
+    institution = db.scalar(
+        select(Institution).where(
+            Institution.is_evaluation.is_(True),
+            Institution.institution_type == InstitutionType.EVALUATION,
+            Institution.is_demo.is_(False),
+            Institution.is_active.is_(True),
+        )
+    )
+    if institution is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Evaluation environment is not provisioned yet.",
+        )
+
+    _validate_department(db, institution.id, payload.department_id)
+    _ensure_email_unused(db, payload.email)
+
+    now = _utc_now()
+    user = _create_pending_user(
+        db,
+        institution_id=institution.id,
+        department_id=payload.department_id,
+        role=UserRole.STUDENT,
+        full_name=payload.full_name,
+        email=payload.email,
+        password=payload.password,
+        phone=None,
+        consented=payload.accepted_notice,
+        now=now,
+        is_evaluation=True,
+    )
+    enrollment_number = _generate_evaluation_enrollment_number(db, institution.id)
+    db.add(
+        StudentProfile(
+            user_id=user.id,
+            enrollment_number=enrollment_number,
+            course="Hackathon Evaluation Program",
+            current_year="Evaluator",
+            semester="Evaluation",
+        )
+    )
+    return _finalize_registration(
+        db,
+        user=user,
+        institution_id=institution.id,
+        now=now,
+        ip_address=ip_address,
+        email_service=email_service,
+        background_tasks=background_tasks,
+        audit_action="user.registered_evaluation",
+        success_message=(
+            "Evaluation account created. Check your email inbox to verify your email address before signing in."
+        ),
     )
 
 
@@ -488,8 +672,16 @@ def resend_verification(
     email: str,
     email_service: EmailService,
     background_tasks: BackgroundTasks | None = None,
+    ip_address: str | None = None,
 ) -> MessageResponse:
-    """Issue a new verification token if an unverified account exists without leaking existence."""
+    """Issue a new verification token with uniform rate limiting and silent repeat cooldown."""
+    rate_limiter.check(
+        "auth:resend:email",
+        email,
+        max_requests=15,
+        window_seconds=3600,
+        detail="Too many verification requests for this email. Try again later.",
+    )
     user = db.scalar(select(User).where(User.email == email))
     if (
         user is not None
@@ -498,27 +690,190 @@ def resend_verification(
         and user.status == AccountStatus.PENDING_VERIFICATION
     ):
         now = _utc_now()
-        # Invalidate older unredeemed verification tokens for this user.
+        cooldown_cutoff = now - timedelta(
+            seconds=settings.RESEND_VERIFICATION_COOLDOWN_SECONDS
+        )
+        recent_count = (
+            db.scalar(
+                select(func.count(EmailVerificationToken.id)).where(
+                    EmailVerificationToken.user_id == user.id,
+                    EmailVerificationToken.created_at >= cooldown_cutoff,
+                )
+            )
+            or 0
+        )
+        # Allow immediate initial resend after signup, then throttle duplicates silently
+        # within RESEND_VERIFICATION_COOLDOWN_SECONDS to avoid account enumeration.
+        if recent_count < 2:
+            # Invalidate older unredeemed verification tokens for this user.
+            db.execute(
+                update(EmailVerificationToken)
+                .where(
+                    EmailVerificationToken.user_id == user.id,
+                    EmailVerificationToken.used_at.is_(None),
+                )
+                .values(used_at=now)
+            )
+            raw_token = _issue_verification_token(db, user.id, now)
+            _write_audit_log(
+                db,
+                institution_id=user.institution_id,
+                actor_user_id=user.id,
+                action="auth.verification_resent",
+                entity_type="user",
+                entity_id=user.id,
+                metadata={"is_evaluation": user.is_evaluation},
+                ip_address=ip_address,
+            )
+            db.commit()
+            if background_tasks is not None:
+                background_tasks.add_task(
+                    _safe_send_verification_email,
+                    email_service,
+                    user.email,
+                    raw_token,
+                )
+            else:
+                _safe_send_verification_email(email_service, user.email, raw_token)
+
+    return MessageResponse(message=_GENERIC_RESEND_MESSAGE)
+
+
+def request_password_reset(
+    db: Session,
+    payload: ForgotPasswordRequest,
+    email_service: EmailService,
+    ip_address: str | None,
+    background_tasks: BackgroundTasks | None = None,
+) -> MessageResponse:
+    """Send a single-use password reset link to active non-demo accounts without enumeration."""
+    ip_key = (ip_address or "unknown").strip() or "unknown"
+    rate_limiter.check(
+        "auth:forgot:ip",
+        ip_key,
+        max_requests=15,
+        window_seconds=900,
+        detail="Too many password reset requests. Please try again later.",
+    )
+    rate_limiter.check(
+        "auth:forgot:email",
+        payload.email,
+        max_requests=5,
+        window_seconds=900,
+        detail="Too many password reset requests. Please try again later.",
+    )
+
+    user = db.scalar(select(User).where(User.email == payload.email))
+    if (
+        user is not None
+        and not user.is_demo
+        and user.email_verified
+        and user.status == AccountStatus.ACTIVE
+    ):
+        now = _utc_now()
         db.execute(
-            update(EmailVerificationToken)
+            update(PasswordResetToken)
             .where(
-                EmailVerificationToken.user_id == user.id,
-                EmailVerificationToken.used_at.is_(None),
+                PasswordResetToken.user_id == user.id,
+                PasswordResetToken.used_at.is_(None),
             )
             .values(used_at=now)
         )
-        raw_token = _issue_verification_token(db, user.id, now)
+        raw_token = secrets.token_urlsafe(32)
+        db.add(
+            PasswordResetToken(
+                user_id=user.id,
+                token_hash=hash_token(raw_token),
+                expires_at=now + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_TTL),
+            )
+        )
+        _write_audit_log(
+            db,
+            institution_id=user.institution_id,
+            actor_user_id=user.id,
+            action="auth.password_reset_requested",
+            entity_type="user",
+            entity_id=user.id,
+            metadata={"is_evaluation": user.is_evaluation},
+            ip_address=ip_address,
+        )
         db.commit()
         if background_tasks is not None:
             background_tasks.add_task(
-                email_service.send_verification_email,
+                _safe_send_password_reset_email,
+                email_service,
                 user.email,
                 raw_token,
             )
         else:
-            email_service.send_verification_email(user.email, raw_token)
+            _safe_send_password_reset_email(email_service, user.email, raw_token)
 
-    return MessageResponse(message=_GENERIC_RESEND_MESSAGE)
+    return MessageResponse(message=_GENERIC_FORGOT_PASSWORD_MESSAGE)
+
+
+def reset_password(
+    db: Session,
+    payload: ResetPasswordRequest,
+    ip_address: str | None,
+) -> MessageResponse:
+    """Reset password using a valid single-use hashed token and revoke all refresh sessions."""
+    now = _utc_now()
+    token_row = db.scalar(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == hash_token(payload.token)
+        )
+    )
+    if (
+        token_row is None
+        or token_row.used_at is not None
+        or _ensure_utc(token_row.expires_at) <= now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token.",
+        )
+
+    user = db.get(User, token_row.user_id)
+    if (
+        user is None
+        or user.is_demo
+        or not user.email_verified
+        or user.status != AccountStatus.ACTIVE
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token.",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    _revoke_all_user_refresh_tokens(db, user.id, now)
+    clear_login_failures(user.email)
+    _write_audit_log(
+        db,
+        institution_id=user.institution_id,
+        actor_user_id=user.id,
+        action="auth.password_reset_completed",
+        entity_type="user",
+        entity_id=user.id,
+        metadata={
+            "revoked_all_refresh_tokens": True,
+            "is_evaluation": user.is_evaluation,
+        },
+        ip_address=ip_address,
+    )
+    db.commit()
+
+    return MessageResponse(
+        message="Password reset successfully. Sign in with your new password."
+    )
 
 
 def _record_failed_login(

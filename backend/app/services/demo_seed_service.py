@@ -31,6 +31,7 @@ from app.models import (
     IncidentStatus,
     IncidentType,
     Institution,
+    InstitutionType,
     LoginAnomaly,
     LoginHistory,
     NoteVisibility,
@@ -598,8 +599,10 @@ def create_demo_institution_and_identities(
         name=DEMO_INSTITUTION_NAME,
         code=f"CGDEMO-{workspace_tag.upper()}",
         email_domain=DEMO_EMAIL_DOMAIN,
+        institution_type=InstitutionType.DEMO,
         is_active=True,
         is_demo=True,
+        is_evaluation=False,
     )
     db.add(inst)
     db.flush()

@@ -12,6 +12,7 @@ from app.models.enums import (
     IncidentSeverity,
     IncidentStatus,
     IncidentType,
+    InstitutionType,
     NoteVisibility,
     NotificationType,
     ResolutionOutcome,
@@ -27,6 +28,7 @@ from app.models.institution import Institution
 from app.models.login_anomaly import LoginAnomaly
 from app.models.login_history import LoginHistory
 from app.models.notification import Notification
+from app.models.password_reset_token import PasswordResetToken
 from app.models.refresh_token import RefreshToken
 from app.models.scan_result import ScanResult
 from app.models.staff_profile import StaffProfile
@@ -51,11 +53,13 @@ __all__ = [
     "IncidentStatus",
     "IncidentType",
     "Institution",
+    "InstitutionType",
     "LoginAnomaly",
     "LoginHistory",
     "NoteVisibility",
     "Notification",
     "NotificationType",
+    "PasswordResetToken",
     "RefreshToken",
     "ResolutionOutcome",
     "ScanInputType",

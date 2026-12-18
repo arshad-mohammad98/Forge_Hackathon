@@ -89,6 +89,11 @@ async def submit_incident(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Uploading files or attachments is disabled in the live demo environment.",
         )
+    if actor.is_evaluation and has_files and not settings.EVALUATION_ALLOW_ATTACHMENTS:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="File attachments are disabled for hackathon evaluation accounts.",
+        )
 
     saved_files = await validate_and_save_incident_attachments(
         institution_id=institution_scope,

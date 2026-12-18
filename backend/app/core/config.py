@@ -140,6 +140,16 @@ class Settings(BaseSettings):
     DEMO_ALLOW_EXTERNAL_LLM: bool = False
     DEMO_ALLOW_ATTACHMENTS: bool = False
 
+    # Persistent Hackathon Evaluation Signup (strictly student-only, disabled by default)
+    EVALUATION_SIGNUP_ENABLED: bool = False
+    EVALUATION_ALLOW_EXTERNAL_LLM: bool = False
+    EVALUATION_ALLOW_ATTACHMENTS: bool = False
+
+    # Verification & password reset token TTLs and resend cooldown
+    EMAIL_VERIFICATION_TOKEN_TTL: int = Field(default=24, ge=1, le=168)  # hours
+    PASSWORD_RESET_TOKEN_TTL: int = Field(default=30, ge=5, le=120)  # minutes
+    RESEND_VERIFICATION_COOLDOWN_SECONDS: int = Field(default=60, ge=10, le=600)
+
     @property
     def APP_ENV(self) -> str:
         """Backward-compatible alias for ENV."""

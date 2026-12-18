@@ -317,6 +317,11 @@ def create_admin_invitation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Cannot issue invitation for an inactive institution.",
         )
+    if institution.is_demo or institution.is_evaluation:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Administrator invitations cannot be issued for demo or evaluation institutions.",
+        )
 
     now = utc_now()
     plain_code = f"{institution.code.upper()}-ADM-{secrets.token_urlsafe(18)}"
@@ -563,7 +568,10 @@ def list_all_institutions(
     return list(
         db.scalars(
             select(Institution)
-            .where(Institution.is_demo.is_(False))
+            .where(
+                Institution.is_demo.is_(False),
+                Institution.is_evaluation.is_(False),
+            )
             .order_by(Institution.created_at.desc())
             .limit(limit)
             .offset(offset)

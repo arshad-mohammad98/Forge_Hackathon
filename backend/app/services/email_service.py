@@ -29,11 +29,28 @@ def _verification_link(frontend_base_url: str, raw_token: str) -> str:
     return f"{base}/verify-email?token={quote(raw_token, safe='')}"
 
 
+def _password_reset_link(frontend_base_url: str, raw_token: str) -> str:
+    base = frontend_base_url.rstrip("/")
+    return f"{base}/reset-password?token={quote(raw_token, safe='')}"
+
+
 def _verification_email_text(verification_link: str) -> str:
+    ttl_hours = settings.EMAIL_VERIFICATION_TOKEN_TTL
     return (
         "Verify your email address to activate or advance your CampusGuard account:\n\n"
         f"{verification_link}\n\n"
-        "This link expires in 24 hours. If you did not create an account, ignore this email."
+        f"This link expires in {ttl_hours} hour{'s' if ttl_hours != 1 else ''}. "
+        "If you did not create an account, ignore this email."
+    )
+
+
+def _password_reset_email_text(reset_link: str) -> str:
+    ttl_minutes = settings.PASSWORD_RESET_TOKEN_TTL
+    return (
+        "A password reset was requested for your CampusGuard account.\n\n"
+        f"Reset your password here:\n{reset_link}\n\n"
+        f"This single-use link expires in {ttl_minutes} minutes. "
+        "If you did not request a reset, you can safely ignore this email."
     )
 
 
@@ -64,6 +81,9 @@ class EmailService(Protocol):
 
     def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
         """Deliver an email verification link to the user."""
+
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+        """Deliver a single-use password reset link to the user."""
 
     def send_account_status_email(
         self,
@@ -100,6 +120,29 @@ class ConsoleEmailService:
             f"To: {recipient_email}\n"
             f"Verification Link: {verification_link}\n"
             f"Verification Token: {raw_token}\n"
+            f"Expires In: {settings.EMAIL_VERIFICATION_TOKEN_TTL} hours\n"
+            "----------------------------------------",
+            flush=True,
+        )
+
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+        """Print password reset link to server console in non-production dev mode."""
+        if self.app_env == "production":
+            raise RuntimeError(
+                "ConsoleEmailService cannot print tokens when ENV=production."
+            )
+
+        reset_link = _password_reset_link(self.frontend_base_url, raw_token)
+
+        # DEV-ONLY EXCEPTION to the "never log tokens" rule:
+        # ConsoleEmailService prints the password reset link ONLY in dev mode
+        # when EMAIL_BACKEND=console so local developers can test password resets.
+        print(
+            "\n--- [DEV EMAIL] Password Reset ---\n"
+            f"To: {recipient_email}\n"
+            f"Reset Link: {reset_link}\n"
+            f"Reset Token: {raw_token}\n"
+            f"Expires In: {settings.PASSWORD_RESET_TOKEN_TTL} minutes\n"
             "----------------------------------------",
             flush=True,
         )
@@ -214,6 +257,16 @@ class BrevoEmailService:
             email_kind="verification",
         )
 
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+        """Deliver a single-use password reset link via Brevo HTTPS API."""
+        link = _password_reset_link(self.frontend_base_url, raw_token)
+        self._deliver_https(
+            recipient_email=recipient_email,
+            subject="Reset your CampusGuard password",
+            text_content=_password_reset_email_text(link),
+            email_kind="password_reset",
+        )
+
     def send_account_status_email(
         self,
         recipient_email: str,
@@ -314,6 +367,16 @@ class SMTPEmailService:
         msg.set_content(_verification_email_text(link))
         self._deliver_message(msg, "verification")
 
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+        """Send a password reset link generated from FRONTEND_BASE_URL."""
+        link = _password_reset_link(self.frontend_base_url, raw_token)
+        msg = EmailMessage()
+        msg["Subject"] = "Reset your CampusGuard password"
+        msg["From"] = self.from_address
+        msg["To"] = recipient_email
+        msg.set_content(_password_reset_email_text(link))
+        self._deliver_message(msg, "password_reset")
+
     def send_account_status_email(
         self,
         recipient_email: str,
@@ -343,6 +406,10 @@ class NoopEmailService:
 
     def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
         """No-op placeholder for non-console environments until provider is wired."""
+        return None
+
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+        """No-op placeholder for non-console environments."""
         return None
 
     def send_account_status_email(
