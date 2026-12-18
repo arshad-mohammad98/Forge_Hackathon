@@ -32,6 +32,7 @@ class ReadinessResponse(BaseModel):
     status: str
     service: str
     database: str
+    database_backend: str = "unknown"
     active_institutions: int
     ml_models: str
     email_backend: str
@@ -90,7 +91,9 @@ def get_readiness(
     gemini_key = settings.GEMINI_API_KEY.strip()
     gemini_configured = bool(gemini_key and gemini_key != "your-gemini-api-key")
 
+    db_dialect = "unknown"
     try:
+        db_dialect = db.get_bind().dialect.name
         db.execute(text("SELECT 1"))
         active_institutions = int(
             db.scalar(
@@ -108,6 +111,7 @@ def get_readiness(
             status="not_ready",
             service="cyber-platform-api",
             database="unavailable",
+            database_backend=db_dialect,
             active_institutions=0,
             ml_models=ml_status,
             email_backend=email_backend,
@@ -119,6 +123,7 @@ def get_readiness(
         status="ready",
         service="cyber-platform-api",
         database="ok",
+        database_backend=db_dialect,
         active_institutions=active_institutions,
         ml_models=ml_status,
         email_backend=email_backend,

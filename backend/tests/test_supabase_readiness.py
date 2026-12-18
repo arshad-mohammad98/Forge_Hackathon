@@ -188,6 +188,33 @@ def test_supabase_storage_supports_modern_sb_secret_and_legacy_jwt_keys() -> Non
     modern_storage.delete_object(institution_id="inst1", stored_filename="shot.png")
     assert len(seen_secret_requests) == 3
 
+    # Supabase Storage HTTP 400 with statusCode="404" / NoSuchKey maps cleanly to 404.
+    missing_storage = SupabasePrivateStorage(
+        supabase_url="https://projref.supabase.co",
+        service_role_key="sb_secret_live_key_mock",
+        bucket="incident-attachments",
+        transport=httpx.MockTransport(
+            lambda _req: httpx.Response(
+                400,
+                json={
+                    "statusCode": "404",
+                    "error": "not_found",
+                    "message": "Object not found",
+                    "code": "NoSuchKey",
+                },
+            )
+        ),
+    )
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as missing_exc:
+        missing_storage.read_for_download(
+            institution_id="inst1",
+            stored_filename="missing.png",
+            content_type="image/png",
+        )
+    assert missing_exc.value.status_code == 404
+
     seen_legacy_requests: list[tuple[str, str, dict[str, str]]] = []
     legacy_jwt = "eyJhbGciOiJIUzI1NiJ9.payload.sig"
 
@@ -255,11 +282,16 @@ def test_rls_hardening_sql_covers_every_table_and_blocks_data_api_roles() -> Non
     all_tables = set(Base.metadata.tables.keys()) | {"alembic_version"}
     for table_name in sorted(all_tables):
         assert f"ALTER TABLE IF EXISTS public.{table_name} ENABLE ROW LEVEL SECURITY;" in sql_text
+        assert f"'{table_name}'" in sql_text
 
-    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;" in sql_text
-    assert "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;" in sql_text
+    assert "REVOKE ALL ON TABLE public.%I FROM anon;" in sql_text
+    assert "REVOKE ALL ON TABLE public.%I FROM authenticated;" in sql_text
+    assert "REVOKE ALL ON TABLE public.%I FROM PUBLIC;" in sql_text
     assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon;" in sql_text
     assert "ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM authenticated;" in sql_text
+    # Ensure we do not perform broad schema-wide revocations affecting unrelated helpers/functions.
+    assert "REVOKE USAGE ON SCHEMA public" not in sql_text
+    assert "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public" not in sql_text
 
 
 def test_safe_diagnostic_redacts_secrets_and_validates_fresh_db() -> None:
@@ -401,3 +433,52 @@ def test_clean_cloud_seed_idempotency_no_admin_creds_plus_demo_and_eval_fastapi_
 
     db.close()
     Base.metadata.drop_all(bind=engine)
+
+
+def test_run_backend_cloud_overrides_keep_local_env_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.run_backend import build_runtime_overrides
+
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("STORAGE_BACKEND", raising=False)
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        env_file = Path(tmpdir) / ".env"
+        env_file.write_text(
+            "\n".join(
+                [
+                    "DATABASE_URL=sqlite:///./cyber_platform.db",
+                    "STORAGE_BACKEND=local",
+                    "SUPABASE_DATABASE_URL=postgresql://postgres.ref12345678901234:SuperSecret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
+                    "SUPABASE_URL=https://ref12345678901234.supabase.co",
+                    "SUPABASE_SECRET_KEY=sb_secret_mock_value",
+                    "EMAIL_BACKEND=brevo",
+                    "EVALUATION_SIGNUP_ENABLED=true",
+                    "DEMO_MODE_ENABLED=true",
+                    "COOKIE_SECURE=false",
+                    "FRONTEND_BASE_URL=http://localhost:3000",
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+        cloud_overrides, cloud_summary = build_runtime_overrides(
+            mode="cloud", env_path=env_file
+        )
+        assert cloud_overrides["STORAGE_BACKEND"] == "supabase"
+        assert "pooler.supabase.com" in cloud_overrides["DATABASE_URL"]
+        assert cloud_summary.db_dialect == "postgresql"
+        assert cloud_summary.db_host_pattern == "aws-*.pooler.supabase.com"
+        assert cloud_summary.storage_backend == "supabase"
+        assert cloud_summary.email_backend == "brevo"
+        assert cloud_summary.cookie_secure == "false"
+        assert "SuperSecret" not in repr(cloud_summary)
+
+        local_overrides, local_summary = build_runtime_overrides(
+            mode="local", env_path=env_file
+        )
+        assert local_overrides == {}
+        assert local_summary.db_dialect == "sqlite"
+        assert local_summary.storage_backend == "local"
+

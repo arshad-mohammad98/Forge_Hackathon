@@ -254,6 +254,24 @@ class SupabasePrivateStorage:
                 detail="Attachment storage service is temporarily unavailable.",
             ) from exc
 
+    @staticmethod
+    def _is_not_found_response(response: httpx.Response) -> bool:
+        """Supabase Storage frequently encodes missing objects as HTTP 400 with statusCode='404'."""
+        if response.status_code == 404:
+            return True
+        if response.status_code == 400:
+            try:
+                payload = response.json()
+            except ValueError:
+                return False
+            if isinstance(payload, dict):
+                return (
+                    str(payload.get("statusCode") or "") == "404"
+                    or str(payload.get("error") or "").lower() == "not_found"
+                    or str(payload.get("code") or "") == "NoSuchKey"
+                )
+        return False
+
     def read_for_download(
         self,
         *,
@@ -272,7 +290,7 @@ class SupabasePrivateStorage:
                 transport=self._transport,
             ) as client:
                 response = client.get(url, headers=self._auth_headers())
-            if response.status_code == 404:
+            if self._is_not_found_response(response):
                 raise HTTPException(status_code=404, detail="Attachment not found.")
             if response.status_code >= 400:
                 logger.warning(

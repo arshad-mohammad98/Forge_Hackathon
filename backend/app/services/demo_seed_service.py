@@ -43,6 +43,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.models.mixins import new_uuid
 from app.services.common import utc_now, write_audit_log
 
 DEMO_INSTITUTION_NAME = "CampusGuard Demo University"
@@ -596,6 +597,7 @@ def create_demo_institution_and_identities(
     unusable_hash = _unusable_demo_password_hash()
 
     inst = Institution(
+        id=new_uuid(),
         name=DEMO_INSTITUTION_NAME,
         code=f"CGDEMO-{workspace_tag.upper()}",
         email_domain=DEMO_EMAIL_DOMAIN,
@@ -607,19 +609,22 @@ def create_demo_institution_and_identities(
     db.add(inst)
     db.flush()
 
-    departments: list[Department] = []
-    for name in DEMO_DEPARTMENTS:
-        dept = Department(institution_id=inst.id, name=name)
-        db.add(dept)
-        departments.append(dept)
+    departments: list[Department] = [
+        Department(id=new_uuid(), institution_id=inst.id, name=name)
+        for name in DEMO_DEPARTMENTS
+    ]
+    db.add_all(departments)
     db.flush()
 
     students: list[User] = []
+    student_profiles: list[StudentProfile] = []
     for idx, (full_name, dept_idx, enroll_base, course, year_label) in enumerate(
         _STUDENT_FIXTURES,
         start=1,
     ):
+        user_id = new_uuid()
         user = User(
+            id=user_id,
             institution_id=inst.id,
             role=UserRole.STUDENT,
             status=AccountStatus.ACTIVE,
@@ -632,25 +637,26 @@ def create_demo_institution_and_identities(
             consented_at=current_now - timedelta(days=30),
             last_login_at=current_now - timedelta(hours=idx),
         )
-        db.add(user)
-        db.flush()
-        db.add(
+        students.append(user)
+        student_profiles.append(
             StudentProfile(
-                user_id=user.id,
+                user_id=user_id,
                 enrollment_number=f"{enroll_base}-{workspace_tag.upper()}",
                 course=course,
                 current_year=year_label,
                 semester="Semester 5",
             )
         )
-        students.append(user)
 
     faculty_users: list[User] = []
+    staff_profiles: list[StaffProfile] = []
     for idx, (full_name, dept_idx, emp_base, designation) in enumerate(
         _FACULTY_FIXTURES,
         start=1,
     ):
+        user_id = new_uuid()
         user = User(
+            id=user_id,
             institution_id=inst.id,
             role=UserRole.FACULTY,
             status=AccountStatus.ACTIVE,
@@ -662,18 +668,18 @@ def create_demo_institution_and_identities(
             department_id=departments[dept_idx].id,
             last_login_at=current_now - timedelta(hours=idx + 2),
         )
-        db.add(user)
-        db.flush()
-        db.add(
+        faculty_users.append(user)
+        staff_profiles.append(
             StaffProfile(
-                user_id=user.id,
+                user_id=user_id,
                 employee_id=f"{emp_base}-{workspace_tag.upper()}",
                 designation=designation,
             )
         )
-        faculty_users.append(user)
 
+    admin_id = new_uuid()
     admin_user = User(
+        id=admin_id,
         institution_id=inst.id,
         role=UserRole.ADMIN,
         status=AccountStatus.ACTIVE,
@@ -685,15 +691,21 @@ def create_demo_institution_and_identities(
         department_id=departments[0].id,
         last_login_at=current_now - timedelta(minutes=25),
     )
-    db.add(admin_user)
-    db.flush()
-    db.add(
+    staff_profiles.append(
         StaffProfile(
-            user_id=admin_user.id,
+            user_id=admin_id,
             employee_id=f"CGDEMO-ADM-001-{workspace_tag.upper()}",
             designation="Campus Security Administrator",
         )
     )
+    # Flush all 21 synthetic users first, then all 21 profile rows in two batched round-trips.
+    db.add_all(students)
+    db.add_all(faculty_users)
+    db.add(admin_user)
+    db.flush()
+
+    db.add_all(student_profiles)
+    db.add_all(staff_profiles)
     db.flush()
 
     actors = SeededDemoActors(
@@ -723,6 +735,8 @@ def seed_workspace_activity_data(
     primary_faculty = faculty_users[0]
 
     created_incidents: list[Incident] = []
+    event_rows: list[IncidentEvent] = []
+    note_rows: list[IncidentNote] = []
 
     for seq, spec in enumerate(_INCIDENT_SPECS, start=1):
         created_at = current_now - timedelta(days=spec.days_ago, hours=seq % 7)
@@ -746,7 +760,9 @@ def seed_workspace_activity_data(
             else None
         )
 
+        inc_id = new_uuid()
         incident = Incident(
+            id=inc_id,
             institution_id=inst.id,
             reference=f"INC-{year}-{seq:04d}",
             reporter_id=reporter.id,
@@ -771,13 +787,11 @@ def seed_workspace_activity_data(
             created_at=created_at,
             updated_at=closed_at or resolved_at or created_at,
         )
-        db.add(incident)
-        db.flush()
         created_incidents.append(incident)
 
-        db.add(
+        event_rows.append(
             IncidentEvent(
-                incident_id=incident.id,
+                incident_id=inc_id,
                 institution_id=inst.id,
                 actor_id=reporter.id,
                 event_type=IncidentEventType.CREATED,
@@ -787,9 +801,9 @@ def seed_workspace_activity_data(
             )
         )
         if spec.assigned:
-            db.add(
+            event_rows.append(
                 IncidentEvent(
-                    incident_id=incident.id,
+                    incident_id=inc_id,
                     institution_id=inst.id,
                     actor_id=admin_user.id,
                     event_type=IncidentEventType.ASSIGNED,
@@ -799,9 +813,9 @@ def seed_workspace_activity_data(
                 )
             )
         if spec.status != IncidentStatus.NEW:
-            db.add(
+            event_rows.append(
                 IncidentEvent(
-                    incident_id=incident.id,
+                    incident_id=inc_id,
                     institution_id=inst.id,
                     actor_id=admin_user.id,
                     event_type=(
@@ -816,9 +830,9 @@ def seed_workspace_activity_data(
             )
 
         if spec.internal_note:
-            db.add(
+            note_rows.append(
                 IncidentNote(
-                    incident_id=incident.id,
+                    incident_id=inc_id,
                     institution_id=inst.id,
                     author_id=admin_user.id,
                     body=spec.internal_note,
@@ -827,9 +841,9 @@ def seed_workspace_activity_data(
                 )
             )
         if spec.reporter_note:
-            db.add(
+            note_rows.append(
                 IncidentNote(
-                    incident_id=incident.id,
+                    incident_id=inc_id,
                     institution_id=inst.id,
                     author_id=admin_user.id,
                     body=spec.reporter_note,
@@ -837,6 +851,11 @@ def seed_workspace_activity_data(
                     created_at=created_at + timedelta(hours=4),
                 )
             )
+
+    db.add_all(created_incidents)
+    db.flush()
+    db.add_all(event_rows)
+    db.add_all(note_rows)
 
     # Synchronize per-year incident sequence counter so newly submitted judge incidents get INC-YYYY-0017+
     db.add(
