@@ -12,7 +12,7 @@ from app.models import Institution
 from app.services.analysis_service import get_models_dir
 from app.services.email_service import PLACEHOLDER_BREVO_API_KEY
 from app.services.storage_service import (
-    PLACEHOLDER_SUPABASE_SERVICE_KEY,
+    PLACEHOLDER_SUPABASE_SECRET_KEYS,
     PLACEHOLDER_SUPABASE_URL,
 )
 
@@ -60,7 +60,7 @@ def _resolved_storage_status() -> str:
             not url
             or url == PLACEHOLDER_SUPABASE_URL
             or not key
-            or key == PLACEHOLDER_SUPABASE_SERVICE_KEY
+            or key in PLACEHOLDER_SUPABASE_SECRET_KEYS
         ):
             return "supabase_unconfigured"
     return storage_backend

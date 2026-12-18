@@ -107,7 +107,13 @@ class Settings(BaseSettings):
     # Attachment storage backend ("local" for dev, "supabase" for private cloud bucket)
     STORAGE_BACKEND: str = "local"
     SUPABASE_URL: str = ""
-    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "SUPABASE_SERVICE_ROLE_KEY",
+            "SUPABASE_SECRET_KEY",
+        ),
+    )
     SUPABASE_STORAGE_BUCKET: str = "incident-attachments"
 
     # Trusted ML artifact provisioning URLs & SHA-256 checksums (optional)

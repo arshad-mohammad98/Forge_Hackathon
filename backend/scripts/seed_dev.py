@@ -27,6 +27,7 @@ from app.models import (
     AuditLog,
     Department,
     Institution,
+    InstitutionType,
     StaffProfile,
     StudentProfile,
     User,
@@ -85,7 +86,10 @@ def _get_or_create_institution(
             name=name,
             code=code,
             email_domain=email_domain,
+            institution_type=InstitutionType.STANDARD,
             is_active=True,
+            is_demo=False,
+            is_evaluation=False,
         )
         db.add(inst)
         db.flush()

@@ -182,6 +182,7 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Supabase PostgreSQL & Private Storage Integration](docs/SUPABASE_SETUP.md)
 - [Evaluation Signup & Account Separation Guide](docs/EVALUATION_SIGNUP.md)
 - [Brevo Transactional Email Setup](docs/BREVO_SETUP.md)
 - [Interactive Judge Demo Guide](docs/JUDGE_DEMO.md)

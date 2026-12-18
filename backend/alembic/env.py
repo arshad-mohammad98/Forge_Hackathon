@@ -20,7 +20,7 @@ config.set_main_option("sqlalchemy.url", _normalized_db_url.replace("%", "%%"))
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # add your model's MetaData object here
 # for 'autogenerate' support
@@ -65,7 +65,7 @@ def run_migrations_online() -> None:
 
     """
     connect_args = (
-        {"prepare_threshold": None}
+        {"prepare_threshold": None, "connect_timeout": 10}
         if _normalized_db_url.startswith("postgresql+psycopg")
         else {}
     )

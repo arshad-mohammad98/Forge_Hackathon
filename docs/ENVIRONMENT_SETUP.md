@@ -38,7 +38,7 @@
 | :--- | :--- | :--- | :--- |
 | `STORAGE_BACKEND` | `local` | `supabase` | Selects `LocalAttachmentStorage` vs `SupabasePrivateStorage` |
 | `SUPABASE_URL` | `https://your-project.supabase.co` *(placeholder)* | `https://<project-ref>.supabase.co` | Required when `STORAGE_BACKEND=supabase` |
-| `SUPABASE_SERVICE_ROLE_KEY` | `your-supabase-service-role-key` *(placeholder)* | Supabase service role secret | Backend-only secret; bucket must remain **private** |
+| `SUPABASE_SERVICE_ROLE_KEY` | `your-supabase-service-role-key` *(placeholder)* | Modern `sb_secret_...` key or legacy `service_role` JWT (`SUPABASE_SECRET_KEY` alias accepted) | Backend-only secret; bucket must remain **private** |
 | `SUPABASE_STORAGE_BUCKET` | `incident-attachments` | `incident-attachments` | Private bucket holding `incidents/<institution_id>/<uuid>.<ext>` |
 | `UPLOAD_DIR` | *(empty -> `backend/uploads`)* | *(optional volume path)* | Used when `STORAGE_BACKEND=local` |
 

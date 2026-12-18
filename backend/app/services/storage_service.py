@@ -19,6 +19,12 @@ logger = logging.getLogger(__name__)
 UPLOADS_ROOT = Path(__file__).resolve().parents[2] / "uploads"
 PLACEHOLDER_SUPABASE_URL = "https://your-project.supabase.co"
 PLACEHOLDER_SUPABASE_SERVICE_KEY = "your-supabase-service-role-key"
+PLACEHOLDER_SUPABASE_SECRET_KEYS = frozenset(
+    {
+        PLACEHOLDER_SUPABASE_SERVICE_KEY,
+        "your-supabase-secret-key",
+    }
+)
 
 _SAFE_SCOPE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 _SAFE_STORED_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -169,17 +175,22 @@ class SupabasePrivateStorage:
             )
         if (
             not self.service_role_key
-            or self.service_role_key == PLACEHOLDER_SUPABASE_SERVICE_KEY
+            or self.service_role_key in PLACEHOLDER_SUPABASE_SECRET_KEYS
         ):
             raise RuntimeError(
-                "SUPABASE_SERVICE_ROLE_KEY must be configured when STORAGE_BACKEND=supabase."
+                "SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_SECRET_KEY) must be configured when STORAGE_BACKEND=supabase."
             )
 
     def _auth_headers(self) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {self.service_role_key}",
+        headers = {
             "apikey": self.service_role_key,
+            "User-Agent": "CampusGuard-Backend/1.0",
         }
+        # Modern Supabase secret keys (sb_secret_...) are NOT JWTs and must be sent only
+        # via `apikey`; legacy service_role JWTs (eyJ...) still accept Bearer auth.
+        if not self.service_role_key.startswith("sb_secret_"):
+            headers["Authorization"] = f"Bearer {self.service_role_key}"
+        return headers
 
     def _object_endpoint(self, key: str, *, authenticated: bool = False) -> str:
         encoded_bucket = quote(self.bucket, safe="")
@@ -237,7 +248,10 @@ class SupabasePrivateStorage:
         content_type: str,
     ) -> AttachmentDownload:
         object_key = build_incident_object_key(institution_id, stored_filename)
-        url = self._object_endpoint(object_key, authenticated=True)
+        # Modern sb_secret_* keys have no Authorization JWT header and download cleanly
+        # via /storage/v1/object/<bucket>/<key>; legacy service_role JWTs use /object/authenticated.
+        use_authenticated_route = not self.service_role_key.startswith("sb_secret_")
+        url = self._object_endpoint(object_key, authenticated=use_authenticated_route)
         try:
             with httpx.Client(
                 timeout=self.timeout_seconds,

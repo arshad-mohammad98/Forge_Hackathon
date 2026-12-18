@@ -76,9 +76,12 @@ Create a **Web Service** on Render connected to your GitHub repo:
 - **Pre-Deploy / First-Time Release Commands (run once after setting env vars, or via Render Shell):**
   ```bash
   alembic upgrade head
+  python -m scripts.harden_supabase_exposure
   python -m scripts.seed_dev --institutions-only
+  python -m scripts.seed_evaluation
+  python -m scripts.check_db_connection
   ```
-  *(Use `--institutions-only` in production so no passworded dev test accounts are created; bootstrap your `super_admin` and admin invitations securely via one-off admin script or SQL + `/register`.)*
+  *(Use `--institutions-only` and `seed_evaluation` in production so no passworded dev test accounts are created, and `harden_supabase_exposure` so anonymous Supabase Data API access is blocked; see [docs/SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for full Supabase details.)*
 - **Start Command:**
   ```bash
   uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips *
