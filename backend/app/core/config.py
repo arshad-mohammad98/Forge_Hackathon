@@ -2,7 +2,8 @@
 
 from functools import lru_cache
 import logging
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+import re
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 import warnings
 
 from pydantic import AliasChoices, Field
@@ -24,6 +25,21 @@ def normalize_database_url(raw_url: str, *, ssl_mode: str = "") -> str:
 
     if not url.startswith("postgresql+psycopg://"):
         return url
+
+    # Safely percent-encode unescaped special characters (such as '@' in a raw password)
+    # before urlsplit / SQLAlchemy make_url parses userinfo vs host.
+    scheme_prefix = "postgresql+psycopg://"
+    rest = url[len(scheme_prefix) :]
+    slash_idx = rest.find("/")
+    auth_part = rest[:slash_idx] if slash_idx != -1 else rest
+    tail_part = rest[slash_idx:] if slash_idx != -1 else ""
+    if "@" in auth_part:
+        userinfo, hostport = auth_part.rsplit("@", 1)
+        if ":" in userinfo:
+            user, raw_pw = userinfo.split(":", 1)
+            safe_user = quote(re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", user), safe="-_.~%")
+            safe_pw = quote(re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", raw_pw), safe="-_.~%")
+            url = f"{scheme_prefix}{safe_user}:{safe_pw}@{hostport}{tail_part}"
 
     parsed = urlsplit(url)
     query_pairs = parse_qsl(parsed.query, keep_blank_values=True)
@@ -84,6 +100,8 @@ class Settings(BaseSettings):
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
     DB_POOL_RECYCLE: int = 300
+    # Optional dedicated URL for Supabase read-only connectivity verification without replacing DATABASE_URL.
+    SUPABASE_DATABASE_URL: str = ""
 
     SECRET_KEY: str = ""
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15

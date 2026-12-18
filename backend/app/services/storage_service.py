@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 import re
 from typing import Protocol
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit, urlunsplit
 
 from fastapi import HTTPException
 import httpx
@@ -151,6 +151,20 @@ class LocalAttachmentStorage:
             pass
 
 
+def normalize_supabase_project_url(raw_url: str) -> str:
+    """Normalize SUPABASE_URL, stripping accidental service subpaths like /rest/v1."""
+    cleaned = raw_url.strip().rstrip("/")
+    if not cleaned:
+        return ""
+    parsed = urlsplit(cleaned)
+    if parsed.scheme and parsed.netloc:
+        path = parsed.path.rstrip("/")
+        if path in {"/rest/v1", "/auth/v1", "/storage/v1", "/functions/v1", "/realtime/v1"}:
+            path = ""
+        return urlunsplit((parsed.scheme, parsed.netloc, path, "", "")).rstrip("/")
+    return cleaned
+
+
 class SupabasePrivateStorage:
     """Private Supabase Storage REST API backend (never exposes public bucket URLs)."""
 
@@ -163,7 +177,7 @@ class SupabasePrivateStorage:
         timeout_seconds: float = 20.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
-        self.supabase_url = supabase_url.strip().rstrip("/")
+        self.supabase_url = normalize_supabase_project_url(supabase_url)
         self.service_role_key = service_role_key.strip()
         self.bucket = bucket.strip() or "incident-attachments"
         self.timeout_seconds = timeout_seconds
@@ -299,6 +313,81 @@ class SupabasePrivateStorage:
                 "Supabase private delete skipped (%s).",
                 type(exc).__name__,
             )
+
+    def inspect_bucket_readonly(self) -> dict[str, object]:
+        """Verify bucket existence and private status using a read-only GET request."""
+        encoded_bucket = quote(self.bucket, safe="")
+        url = f"{self.supabase_url}/storage/v1/bucket/{encoded_bucket}"
+        try:
+            with httpx.Client(
+                timeout=self.timeout_seconds,
+                transport=self._transport,
+            ) as client:
+                response = client.get(url, headers=self._auth_headers())
+            if response.status_code == 200:
+                payload = response.json()
+                is_public = payload.get("public")
+                return {
+                    "connected": True,
+                    "http_status": 200,
+                    "bucket_exists": True,
+                    "bucket_private": (is_public is False) if is_public is not None else None,
+                    "bucket_name": payload.get("name") or self.bucket,
+                    "key_format": "sb_secret"
+                    if self.service_role_key.startswith("sb_secret_")
+                    else "legacy_jwt",
+                }
+            if response.status_code == 404:
+                error_detail = None
+                is_connected = True
+                try:
+                    payload_404 = response.json()
+                    if isinstance(payload_404, dict):
+                        code = str(payload_404.get("code") or "")
+                        if code.startswith("PGRST"):
+                            is_connected = False
+                            error_detail = (
+                                "SUPABASE_URL appears to point to PostgREST (/rest/v1) "
+                                "instead of the Supabase project root URL."
+                            )
+                except ValueError:
+                    pass
+                result: dict[str, object] = {
+                    "connected": is_connected,
+                    "http_status": 404,
+                    "bucket_exists": False,
+                    "bucket_private": None,
+                    "bucket_name": self.bucket,
+                    "key_format": "sb_secret"
+                    if self.service_role_key.startswith("sb_secret_")
+                    else "legacy_jwt",
+                }
+                if error_detail:
+                    result["error"] = error_detail
+                return result
+            return {
+                "connected": response.status_code < 500,
+                "http_status": response.status_code,
+                "bucket_exists": False,
+                "bucket_private": None,
+                "bucket_name": self.bucket,
+                "key_format": "sb_secret"
+                if self.service_role_key.startswith("sb_secret_")
+                else "legacy_jwt",
+                "error": f"Supabase Storage returned HTTP {response.status_code}.",
+            }
+        except httpx.HTTPError as exc:
+            return {
+                "connected": False,
+                "http_status": None,
+                "bucket_exists": False,
+                "bucket_private": None,
+                "bucket_name": self.bucket,
+                "key_format": "sb_secret"
+                if self.service_role_key.startswith("sb_secret_")
+                else "legacy_jwt",
+                "error": f"Supabase Storage request failed ({type(exc).__name__}).",
+            }
 
 
 def get_attachment_storage(local_root: Path | None = None) -> AttachmentStorage:

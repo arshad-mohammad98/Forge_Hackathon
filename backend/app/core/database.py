@@ -36,10 +36,10 @@ else:
 engine = create_engine(_db_url, **engine_kwargs)
 
 
-@event.listens_for(Engine, "connect")
+@event.listens_for(engine, "connect")
 def _set_sqlite_pragma(dbapi_connection: object, _connection_record: object) -> None:
     """Ensure SQLite enforces foreign key constraints like PostgreSQL."""
-    if _is_sqlite:
+    if _is_sqlite and type(dbapi_connection).__module__.startswith("sqlite3"):
         cursor = dbapi_connection.cursor()  # type: ignore[attr-defined]
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()

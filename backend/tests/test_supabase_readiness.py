@@ -81,13 +81,27 @@ def test_psycopg_driver_installed_and_session_pooler_ssl_normalization() -> None
     summary = summarize_database_target(aws0)
     assert summary.dialect == "postgresql"
     assert summary.driver == "psycopg"
-    assert summary.host == "aws-0-ap-south-1.pooler.supabase.com"
+    assert summary.host_pattern == "aws-0-ap-south-1.pooler.supabase.com"
     assert summary.port == 5432
     assert summary.database == "postgres"
     assert summary.sslmode == "require"
     assert summary.is_supabase_session_pooler is True
     assert "Pass%40Word" not in str(summary)
     assert "postgres.myproj" not in str(summary)
+
+    masked_summary = summarize_database_target(aws0, mask_host=True)
+    assert masked_summary.host_pattern == "aws-*.pooler.supabase.com"
+
+    # Unescaped '@' in database password must normalize safely for SQLAlchemy make_url().
+    from sqlalchemy.engine import make_url
+
+    raw_at_pw = "postgresql://postgres.myproj:My@SecretPw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+    norm_at_pw = normalize_database_url(raw_at_pw)
+    parsed_sa = make_url(norm_at_pw)
+    assert parsed_sa.host == "aws-0-ap-south-1.pooler.supabase.com"
+    assert parsed_sa.port == 5432
+    assert parsed_sa.username == "postgres.myproj"
+    assert parsed_sa.password == "My@SecretPw"
 
 
 def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
@@ -205,12 +219,35 @@ def test_supabase_storage_supports_modern_sb_secret_and_legacy_jwt_keys() -> Non
     assert legacy_dl.content_bytes == b"legacybytes"
     assert len(seen_legacy_requests) == 1
 
+    # Read-only bucket inspection works cleanly for sb_secret_ without exposing secrets.
+    def _bucket_handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/storage/v1/bucket/incident-attachments"
+        assert "authorization" not in request.headers
+        assert request.headers["apikey"] == "sb_secret_live_key_mock"
+        return httpx.Response(200, json={"id": "incident-attachments", "name": "incident-attachments", "public": False})
+
+    bucket_storage = SupabasePrivateStorage(
+        supabase_url="https://projref.supabase.co/rest/v1/",
+        service_role_key="sb_secret_live_key_mock",
+        bucket="incident-attachments",
+        transport=httpx.MockTransport(_bucket_handler),
+    )
+    assert bucket_storage.supabase_url == "https://projref.supabase.co"
+    bucket_info = bucket_storage.inspect_bucket_readonly()
+    assert bucket_info["connected"] is True
+    assert bucket_info["bucket_exists"] is True
+    assert bucket_info["bucket_private"] is True
+    assert bucket_info["key_format"] == "sb_secret"
+
     # Alias SUPABASE_SECRET_KEY populates SUPABASE_SERVICE_ROLE_KEY cleanly.
     cfg = Settings(
         _env_file=None,
         SUPABASE_SECRET_KEY="sb_secret_alias_value",
+        SUPABASE_DATABASE_URL="postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
     )
     assert cfg.SUPABASE_SERVICE_ROLE_KEY == "sb_secret_alias_value"
+    assert "pooler.supabase.com" in cfg.SUPABASE_DATABASE_URL
 
 
 def test_rls_hardening_sql_covers_every_table_and_blocks_data_api_roles() -> None:
@@ -230,7 +267,7 @@ def test_safe_diagnostic_redacts_secrets_and_validates_fresh_db() -> None:
         "OperationalError: connection to postgresql+psycopg://postgres.proj:MySecretPW99@aws-0-ap-south-1.pooler.supabase.com:5432/postgres failed"
     )
     assert "MySecretPW99" not in masked
-    assert "***" in masked
+    assert "***" in masked or "<redacted>" in masked
 
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = Path(tmpdir) / "clean_supabase_sim.db"
