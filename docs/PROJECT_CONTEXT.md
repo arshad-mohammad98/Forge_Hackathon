@@ -58,7 +58,9 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 
 - **`institutions`** — Multi-tenant root (`id`, `name`, `code` unique, `email_domain`, `is_active`).
 - **`departments`** — Scoped to `institutions.id` (`unique(institution_id, name)`).
-- **`users`** — Scoped to `institutions.id` (nullable only when `role = super_admin`), optional `departments.id`, lowercase unique `email`, `role` (`UserRole`), `status` (`AccountStatus`), `password_hash`, `email_verified`, `consented_at`, `last_login_at`.
+- **`users`** — Scoped to `institutions.id` (nullable only when `role = super_admin`), optional `departments.id`, lowercase unique `email`, `role` (`UserRole`), `status` (`AccountStatus`), `password_hash`, `email_verified`, `consented_at`, `ai_redacted_llm_consent`, `optional_analytics_consent`, `is_minor`, `guardian_consent_confirmed`, `consent_withdrawn_at`, `erased_at`, `last_login_at`.
+- **`consent_records`** — Append-only per-user consent ledger tracking purpose, grant/withdrawal status, policy version, and source.
+- **`privacy_grievances`** — Data Principal rights and grievance requests (`reference`, `institution_id`, `user_id`, category, status, resolution note) scoped per institution.
 - **`student_profiles`** — 1:1 with `users.id` (`enrollment_number`, `course`, `current_year`, `semester`).
 - **`staff_profiles`** — 1:1 with `users.id` for `faculty` and `admin` (`employee_id`, `designation`).
 - **`admin_invitations`** — Scoped to `institutions.id`; stores SHA-256 `code_hash`, `created_by` and `used_by` referencing `users.id`, `expires_at`, `used_at`.
@@ -288,6 +290,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [ ] Build cybersecurity awareness center for students and faculty
 
 ### P6 — Security Hardening, Testing & Hackathon Demo Polish
+- [x] Implement DPDP & Privacy Readiness controls (`docs/PRIVACY_AND_DPDP.md`: data minimization, collection notices, non-preselected granular consents, consent withdrawal, JSON export, account erasure/anonymization, retention enforcement, PII redaction before external AI, log/audit scrubbing, under-18 child protections, and accessible `/privacy` & `/grievance` pages)
 - [ ] Verify multi-institution isolation, backend authorization, Pydantic validation, and LLM prompt-injection defenses
 - [ ] Seed synthetic multi-institution demo datasets and end-to-end tests
 - [ ] Finalize documentation, `.env.example` files, and demo walkthrough

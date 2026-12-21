@@ -142,6 +142,8 @@ def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
         "login_anomalies",
         "scan_results",
         "demo_workspaces",
+        "consent_records",
+        "privacy_grievances",
     ]
     for tbl in expected_tables:
         assert f"CREATE TABLE {tbl}" in sql_text
@@ -150,6 +152,7 @@ def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
     assert "is_demo" in sql_text
     assert "TIMESTAMP WITH TIME ZONE" in sql_text
     assert "d4b2c8e19f03" in sql_text
+    assert "e7a4b9c21d08" in sql_text
 
 
 def test_supabase_storage_supports_modern_sb_secret_and_legacy_jwt_keys() -> None:

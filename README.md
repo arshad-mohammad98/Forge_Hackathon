@@ -23,6 +23,7 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/app/security` — Admin Security Signals view: 30-day login anomaly summary stats, filterable login anomaly table, **Run scan** batch trigger (rule detectors + Isolation Forest), interactive detail review/dismiss panel, and ML model metrics/confusion matrix/feature-set transparency panel (`/api/scan/model-info`)
 - `/app/threat-graph` — Administrator-only Interactive Threat Correlation Graph (`react-force-graph-2d` + accessible list view): offline deterministic correlation linking shared URLs, normalized hostnames, TF-IDF message patterns, departments, and advisory potential campaigns within each institution (`docs/THREAT_GRAPH.md`)
 - `/app/audit-logs` — Institution-scoped (or global for `super_admin`) read-only audit trail with multi-field filtering and formula-injection-hardened CSV export
+- `/privacy` & `/grievance` — Public DPDP readiness privacy notice, retention schedule, under-18 protection disclosures, optional analytics preference controls, and Data Principal Grievance Officer desk (`docs/PRIVACY_AND_DPDP.md`)
 - `/app/awareness`, `/app/ai-analyst`, `/app/approvals`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions` — Planned module placeholders reserved for later milestones (M5–M9)
 
 ## Core Loop
