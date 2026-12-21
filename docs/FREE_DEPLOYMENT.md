@@ -70,9 +70,9 @@ Create a **Web Service** on Render connected to your GitHub repo:
 - **Instance Type:** Free (`512 MB` RAM limit, sleeps after 15 minutes of inactivity)
 - **Build Command:**
   ```bash
-  pip install -r requirements.txt && python -m scripts.provision_ml_models
+  pip install -r requirements.txt && python -m scripts.provision_ml_models --require-models
   ```
-  *(If you do not host external artifacts and only want rules-only fallback, `pip install -r requirements.txt` alone is valid; never train inside FastAPI startup.)*
+  *(Bakes SHA-256 verified ML models into the Render build image so cold starts never download 23.66 MiB at runtime. Never train inside FastAPI startup.)*
 - **Pre-Deploy / First-Time Release Commands (run once after setting env vars, or via Render Shell):**
   ```bash
   alembic upgrade head
@@ -84,9 +84,9 @@ Create a **Web Service** on Render connected to your GitHub repo:
   *(Use `--institutions-only` and `seed_evaluation` in production so no passworded dev test accounts are created, and `harden_supabase_exposure` so anonymous Supabase Data API access is blocked; see [docs/SUPABASE_SETUP.md](./SUPABASE_SETUP.md) for full Supabase details.)*
 - **Start Command:**
   ```bash
-  uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips *
+  uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
   ```
-  > **Critical:** Keep `--workers 1` and set `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` so the combined FastAPI + Scikit-learn process stays within `512 MB` RAM (~`94 MB` startup, ~`217–227 MB` after loading ML models). Never train ML models on startup.
+  > **Critical:** Keep `--workers 1` and set `OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1` so the combined FastAPI + Scikit-learn process stays within `512 MiB` RAM (~`172 MiB` boot, ~`222–231 MiB` peak after loading ML models). Never specify `FORWARDED_ALLOW_IPS=*` in production and never train ML models on startup.
 - **Health Check Path:** `/api/health` (lightweight liveness without initializing ML libraries)
 
 ---

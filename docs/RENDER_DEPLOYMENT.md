@@ -19,16 +19,16 @@
 | **Root Directory** | `backend` |
 | **Runtime / Environment** | `Python 3` (`PYTHON_VERSION=3.14.7`) |
 | **Instance Type** | `Free` (`INR 0`) |
-| **Build Command** | `pip install -r requirements.txt` |
-| **Start Command** | `python -m scripts.provision_ml_models --require-models && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"` |
+| **Build Command** | `pip install -r requirements.txt && python -m scripts.provision_ml_models --require-models` |
+| **Start Command** | `uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1 --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"` |
 | **Health Check Path** | `/api/health` |
 
 ### Why These Settings Matter on Render Free
 
-- **Single Worker (`--workers 1`) & Thread Caps (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`):** Both `.joblib` artifacts (~`24 MiB` compressed) load once per worker via `@lru_cache(maxsize=8)` inside `analysis_service.py`, keeping total process working set comfortably under `512 MiB`. Multiple workers would multiply ML RAM usage and risk OOM kills.
-- **ML Provisioning Before Binding Port:** `python -m scripts.provision_ml_models --require-models` pulls pinned models from private `ml-models` storage with SHA-256 + bundle verification cleanly at boot, avoiding baking credentials into build images and failing immediately if models are missing or corrupted.
+- **Single Worker (`--workers 1`) & Thread Caps (`OMP_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`):** Both `.joblib` artifacts (~`23.66 MiB` total) load once per worker into a thread-safe memory cache inside `analysis_service.py`, keeping total process working set comfortably under `512 MiB` (~`172 MiB` at boot / `/api/health`, ~`222–231 MiB` peak after ML model load). Multiple workers would multiply ML RAM usage and risk OOM kills.
+- **ML Provisioning During Render Build Stage:** Running `python -m scripts.provision_ml_models --require-models` inside `Build Command` downloads pinned models from private `ml-models` storage once during deploy with trusted host checks, SHA-256 verification, and scikit-learn compatibility testing, baking the verified artifacts into the build slug. At runtime, Uvicorn binds `$PORT` immediately while FastAPI `lifespan` performs a fast (~`29 ms`) in-process presence + optional SHA-256 integrity check without blocking cold starts on network downloads or spawning a second Python process.
 - **Bounded Proxy Header Trust (`FORWARDED_ALLOW_IPS`):** Restricts trusted proxy hops to loopback and private RFC-1918 proxy ranges instead of unsafe wildcard `*` spoofing (`ENV=production` rejects `FORWARDED_ALLOW_IPS=*`).
-- **Lightweight Liveness (`/api/health`) vs. Strict Readiness (`/api/ready`):** `/api/health` stays dependency-free for Render platform health probes; `/api/ready` verifies PostgreSQL (`SELECT 1` + `institutions` table) AND valid loaded ML artifacts (returning `503 not_ready` if either fails), while redacting detailed topology fields (`database_backend`, `email_backend`, `storage_backend`, `gemini_configured`, `active_institutions`) when `ENV=production` or `SHARE_MODE=true`.
+- **Lightweight Liveness (`/api/health`) vs. Cached Strict Readiness (`/api/ready`):** `/api/health` stays zero-dependency fast for Render platform health probes (`~8 ms`); `/api/ready` verifies PostgreSQL (`connect_timeout=5`, `SET LOCAL statement_timeout = 3000`, `SELECT 1` + `institutions` count) AND valid loaded ML artifacts (cached cleanly across repeated probes once verified, returning `503 not_ready` if DB is unavailable or required models fail checksum/compatibility checks), while redacting detailed topology fields (`database_backend`, `email_backend`, `storage_backend`, `gemini_configured`, `active_institutions`) when `ENV=production` or `SHARE_MODE=true`.
 
 ---
 

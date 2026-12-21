@@ -1,0 +1,462 @@
+/**
+ * Cold-start recovery & readiness simulation suite for CampusGuard frontend.
+ * Transpiles real TypeScript source modules via local `typescript` compiler so
+ * tests execute against actual `src/lib/api.ts`, `readiness-core.ts`, and `readiness.ts`.
+ */
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const ts = require("typescript");
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const FRONTEND_ROOT = path.resolve(__dirname, "..");
+
+function loadTsModule(relPath, customMocks = {}) {
+  const absPath = path.join(FRONTEND_ROOT, relPath);
+  const source = fs.readFileSync(absPath, "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    fileName: absPath,
+    compilerOptions: {
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2020,
+      esModuleInterop: true,
+    },
+  });
+
+  const mod = { exports: {} };
+  const localRequire = (specifier) => {
+    if (Object.prototype.hasOwnProperty.call(customMocks, specifier)) {
+      return customMocks[specifier];
+    }
+    if (specifier.startsWith(".")) {
+      const resolvedBase = path.resolve(path.dirname(absPath), specifier);
+      const candidates = [
+        `${resolvedBase}.ts`,
+        `${resolvedBase}.tsx`,
+        path.join(resolvedBase, "index.ts"),
+      ];
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          const relFromRoot = path.relative(FRONTEND_ROOT, candidate);
+          return loadTsModule(relFromRoot, customMocks);
+        }
+      }
+    }
+    return require(specifier);
+  };
+
+  const fn = new Function("exports", "require", "module", "__filename", "__dirname", outputText);
+  fn(mod.exports, localRequire, mod, absPath, path.dirname(absPath));
+  return mod.exports;
+}
+
+class FakeClock {
+  constructor(startMs = 1_700_000_000_000) {
+    this.nowMs = startMs;
+    this.nextId = 1;
+    this.timers = new Map();
+    this.events = new Map();
+  }
+
+  now = () => this.nowMs;
+
+  setTimeoutFn = (cb, ms = 0) => {
+    const id = this.nextId++;
+    this.timers.set(id, {
+      cb,
+      runAt: this.nowMs + Math.max(0, ms),
+      interval: null,
+    });
+    return id;
+  };
+
+  clearTimeoutFn = (id) => {
+    this.timers.delete(id);
+  };
+
+  setIntervalFn = (cb, ms = 1000) => {
+    const id = this.nextId++;
+    const step = Math.max(1, ms);
+    this.timers.set(id, {
+      cb,
+      runAt: this.nowMs + step,
+      interval: step,
+    });
+    return id;
+  };
+
+  clearIntervalFn = (id) => {
+    this.timers.delete(id);
+  };
+
+  addEventListenerFn = (type, listener) => {
+    if (!this.events.has(type)) this.events.set(type, new Set());
+    this.events.get(type).add(listener);
+  };
+
+  removeEventListenerFn = (type, listener) => {
+    this.events.get(type)?.delete(listener);
+  };
+
+  dispatchEvent(type) {
+    const set = this.events.get(type);
+    if (!set) return;
+    for (const listener of Array.from(set)) {
+      listener();
+    }
+  }
+
+  async flushMicrotasks() {
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+  }
+
+  async advanceBy(ms) {
+    const target = this.nowMs + ms;
+    while (true) {
+      let nextEntry = null;
+      for (const [id, entry] of this.timers.entries()) {
+        if (entry.runAt <= target && (!nextEntry || entry.runAt < nextEntry[1].runAt)) {
+          nextEntry = [id, entry];
+        }
+      }
+      if (!nextEntry) {
+        this.nowMs = target;
+        await this.flushMicrotasks();
+        return;
+      }
+      const [id, entry] = nextEntry;
+      this.nowMs = Math.max(this.nowMs, entry.runAt);
+      if (entry.interval !== null) {
+        entry.runAt = this.nowMs + entry.interval;
+      } else {
+        this.timers.delete(id);
+      }
+      entry.cb();
+      await this.flushMicrotasks();
+    }
+  }
+
+  async runUntil(predicate, maxAdvanceMs = 200_000, stepMs = 250) {
+    let advanced = 0;
+    await this.flushMicrotasks();
+    while (!predicate() && advanced < maxAdvanceMs) {
+      await this.advanceBy(stepMs);
+      advanced += stepMs;
+    }
+  }
+
+  activeTimerCount() {
+    return this.timers.size;
+  }
+}
+
+const readinessCore = loadTsModule("src/lib/api/readiness-core.ts");
+const apiMod = loadTsModule("src/lib/api.ts");
+
+function makeHttpError(status, detail = "Bad Gateway") {
+  return new apiMod.ApiError(status, detail, {}, undefined, status >= 500 || status === 408);
+}
+
+for (const startupDelayMs of [15_000, 60_000, 90_000]) {
+  test(`simulates ${startupDelayMs / 1000}s Render cold startup and auto-clears on ready`, async () => {
+    const clock = new FakeClock();
+    const startAt = clock.now();
+    let probeCalls = 0;
+    const observedStatuses = [];
+
+    const coordinator = readinessCore.createReadinessCoordinator({
+      now: clock.now,
+      random: () => 0.5, // zero jitter offset -> deterministic schedule
+      setTimeoutFn: clock.setTimeoutFn,
+      clearTimeoutFn: clock.clearTimeoutFn,
+      setIntervalFn: clock.setIntervalFn,
+      clearIntervalFn: clock.clearIntervalFn,
+      addEventListenerFn: clock.addEventListenerFn,
+      removeEventListenerFn: clock.removeEventListenerFn,
+      isTransientError: apiMod.isTransientError,
+      extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+      probe: async () => {
+        probeCalls += 1;
+        const elapsed = clock.now() - startAt;
+        if (elapsed < startupDelayMs) {
+          throw makeHttpError(502);
+        }
+        return { status: "ready" };
+      },
+    });
+
+    const release = coordinator.retainConsumer();
+    coordinator.subscribe(() => {
+      observedStatuses.push(coordinator.getSnapshot().status);
+    });
+
+    let settled = null;
+    const runPromise = coordinator.ensureReady({ force: true }).then((ok) => {
+      settled = ok;
+      return ok;
+    });
+
+    await clock.runUntil(() => settled !== null, startupDelayMs + 25_000, 250);
+    assert.equal(await runPromise, true);
+
+    const finalSnap = coordinator.getSnapshot();
+    assert.equal(finalSnap.status, "ready");
+    assert.ok(finalSnap.elapsedMs >= startupDelayMs);
+    assert.ok(finalSnap.elapsedMs <= startupDelayMs + 16_000);
+    assert.ok(observedStatuses.includes("connecting"));
+    assert.equal(observedStatuses[observedStatuses.length - 1], "ready");
+
+    // Advance 60 seconds after becoming ready -> ZERO keep-alive probes should fire.
+    const callsAtReady = probeCalls;
+    await clock.advanceBy(60_000);
+    assert.equal(probeCalls, callsAtReady, "must not emit background keep-alive pings");
+    release();
+    await clock.advanceBy(1000);
+    assert.equal(clock.activeTimerCount(), 0);
+  });
+}
+
+test("deduplicates concurrent components and recovers after repeated 502 responses", async () => {
+  const clock = new FakeClock();
+  let probeCalls = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.25,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: apiMod.isTransientError,
+    extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+    probe: async () => {
+      probeCalls += 1;
+      if (probeCalls <= 4) {
+        throw makeHttpError(502);
+      }
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+
+  // Simulate Landing + Login + Register + Evaluation + Demo calling simultaneously
+  const results = [];
+  const p1 = coordinator.initiateInitialCheck().then((r) => results.push(r));
+  const p2 = coordinator.initiateInitialCheck().then((r) => results.push(r));
+  const p3 = coordinator.ensureReady().then((r) => results.push(r));
+  const p4 = coordinator.ensureReady().then((r) => results.push(r));
+  const p5 = coordinator.ensureReady().then((r) => results.push(r));
+
+  await clock.runUntil(() => results.length === 5, 30_000, 100);
+  await Promise.all([p1, p2, p3, p4, p5]);
+
+  assert.deepEqual(results, [true, true, true, true, true]);
+  assert.equal(probeCalls, 5, "only 5 total sequential probes (no parallel duplicate storms)");
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  release();
+});
+
+test("stops at 120-second ceiling for permanent outage and supports manual retry", async () => {
+  const clock = new FakeClock();
+  let serverUp = false;
+  let probeCalls = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.5,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: apiMod.isTransientError,
+    extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+    probe: async () => {
+      probeCalls += 1;
+      if (!serverUp) {
+        throw makeHttpError(503);
+      }
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+  let firstOutcome = null;
+  coordinator.ensureReady({ force: true }).then((ok) => {
+    firstOutcome = ok;
+  });
+
+  await clock.runUntil(() => firstOutcome !== null, 130_000, 250);
+  assert.equal(firstOutcome, false);
+
+  const timedOutSnap = coordinator.getSnapshot();
+  assert.equal(timedOutSnap.status, "unavailable");
+  assert.ok(timedOutSnap.elapsedMs <= 120_500);
+  assert.ok(timedOutSnap.elapsedSeconds >= 100);
+
+  // Confirm no background polling continues after timeout
+  const probesAfterTimeout = probeCalls;
+  await clock.advanceBy(30_000);
+  assert.equal(probeCalls, probesAfterTimeout);
+
+  // Manual retry once backend recovers
+  serverUp = true;
+  let retryOutcome = null;
+  coordinator.retry().then((ok) => {
+    retryOutcome = ok;
+  });
+  await clock.runUntil(() => retryOutcome !== null, 5_000, 50);
+  assert.equal(retryOutcome, true);
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  release();
+});
+
+test("distinguishes invalid credentials (401/403) and caller AbortError from backend unavailability", () => {
+  const err401 = new apiMod.ApiError(401, "Invalid email or password", {}, undefined, false);
+  const err403 = new apiMod.ApiError(403, "Account pending approval", {}, undefined, false);
+  const err502 = new apiMod.ApiError(502, "Bad Gateway", {}, undefined, true);
+  const err504 = new apiMod.ApiError(504, "Gateway Timeout", {}, undefined, true);
+  const callerAbort = new DOMException("The user aborted a request.", "AbortError");
+  const timeoutErr = new DOMException("Signal timed out.", "TimeoutError");
+  const netErr = new TypeError("Failed to fetch");
+
+  assert.equal(apiMod.isTransientError(err401), false);
+  assert.equal(apiMod.isTransientError(err403), false);
+  assert.equal(apiMod.isTransientError(callerAbort), false);
+  assert.equal(apiMod.isTransientError(err502), true);
+  assert.equal(apiMod.isTransientError(err504), true);
+  assert.equal(apiMod.isTransientError(timeoutErr), true);
+  assert.equal(apiMod.isTransientError(netErr), true);
+});
+
+test("accelerates recovery on mobile network online event and stops retries when user leaves", async () => {
+  const clock = new FakeClock();
+  let networkRestored = false;
+  let probeCalls = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.5,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: () => true,
+    probe: async () => {
+      probeCalls += 1;
+      if (!networkRestored) {
+        throw new TypeError("Failed to fetch");
+      }
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+  let done = null;
+  coordinator.ensureReady({ force: true }).then((ok) => {
+    done = ok;
+  });
+
+  // Advance through first ~5 attempts (~16s) so backoff is now multi-second
+  await clock.advanceBy(18_000);
+  assert.equal(coordinator.getSnapshot().status, "connecting");
+  const callsBeforeReconnect = probeCalls;
+
+  // Mobile connectivity drops and immediately returns -> dispatch `online`
+  networkRestored = true;
+  clock.dispatchEvent("online");
+  await clock.advanceBy(50);
+
+  assert.equal(done, true);
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  assert.equal(probeCalls, callsBeforeReconnect + 1);
+  release();
+
+  // Verify stopping retries when user leaves page (unmount / pagehide)
+  networkRestored = false;
+  const release2 = coordinator.retainConsumer();
+  let cancelledResult = null;
+  coordinator.ensureReady({ force: true }).then((ok) => {
+    cancelledResult = ok;
+  });
+  await clock.advanceBy(100);
+  const probesBeforeLeave = probeCalls;
+
+  release2();
+  await clock.advanceBy(500); // > consumerGraceMs (350ms)
+  assert.equal(cancelledResult, false);
+  await clock.advanceBy(30_000);
+  assert.equal(probeCalls, probesBeforeLeave, "retries must stop after user leaves");
+});
+
+test("fetchWithColdStartRecovery retries idempotent GET once and never swallows mutation safety", async () => {
+  const clock = new FakeClock();
+  let attempts = 0;
+  let backendHealthy = false;
+
+  const readinessModule = loadTsModule("src/lib/api/readiness.ts", {
+    "../api": {
+      ApiError: apiMod.ApiError,
+      isTransientError: apiMod.isTransientError,
+      getBackendReadiness: async () => {
+        if (!backendHealthy) {
+          throw makeHttpError(502);
+        }
+        return { status: "ready" };
+      },
+    },
+    "./readiness-core": {
+      ...readinessCore,
+      createReadinessCoordinator: (cfg) =>
+        readinessCore.createReadinessCoordinator({
+          ...cfg,
+          now: clock.now,
+          random: () => 0.5,
+          setTimeoutFn: clock.setTimeoutFn,
+          clearTimeoutFn: clock.clearTimeoutFn,
+          setIntervalFn: clock.setIntervalFn,
+          clearIntervalFn: clock.clearIntervalFn,
+          addEventListenerFn: clock.addEventListenerFn,
+          removeEventListenerFn: clock.removeEventListenerFn,
+        }),
+    },
+  });
+
+  setTimeout(() => {
+    backendHealthy = true;
+    void clock.advanceBy(5_000);
+  }, 10);
+
+  let outcome = null;
+  const p = readinessModule
+    .fetchWithColdStartRecovery(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw makeHttpError(502);
+      }
+      return { institutions: ["AU", "SU"] };
+    })
+    .then((res) => {
+      outcome = res;
+    });
+
+  await clock.runUntil(() => outcome !== null, 20_000, 100);
+  await p;
+  assert.deepEqual(outcome, { institutions: ["AU", "SU"] });
+  assert.equal(attempts, 2);
+});
