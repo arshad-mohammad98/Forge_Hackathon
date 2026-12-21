@@ -8,6 +8,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
+import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import { EvaluationSignupPanel } from "@/components/register/evaluation-form";
 import {
   ControlledSelect,
@@ -53,7 +54,6 @@ import {
   hasLetterAndNumber,
   isValidEmail,
   MIN_PASSWORD_LENGTH,
-  validateProfileImage,
 } from "@/lib/validation";
 
 interface InstitutionOption {
@@ -88,13 +88,16 @@ interface RegisterFormState {
   employeeId: string;
   facultyDesignation: string;
   adminDesignation: string;
-  phone: string;
-  profilePictureName: string;
   adminInvitationCode: string;
+  ageGroup: "" | "adult" | "minor";
+  guardianConsentConfirmed: boolean;
+  guardianEmail: string;
   acceptedTerms: boolean;
+  aiRedactedLlmConsent: boolean;
+  optionalAnalyticsConsent: boolean;
 }
 
-type FormErrors = Partial<Record<keyof RegisterFormState | "profilePicture", string>>;
+type FormErrors = Partial<Record<keyof RegisterFormState, string>>;
 
 const INITIAL_FORM_STATE: RegisterFormState = {
   fullName: "",
@@ -110,10 +113,13 @@ const INITIAL_FORM_STATE: RegisterFormState = {
   employeeId: "",
   facultyDesignation: "",
   adminDesignation: "",
-  phone: "",
-  profilePictureName: "",
   adminInvitationCode: "",
+  ageGroup: "",
+  guardianConsentConfirmed: false,
+  guardianEmail: "",
   acceptedTerms: false,
+  aiRedactedLlmConsent: false,
+  optionalAnalyticsConsent: false,
 };
 
 function mapBackendFieldErrors(
@@ -135,7 +141,8 @@ function mapBackendFieldErrors(
     employee_id: "employeeId",
     designation: role === "admin" ? "adminDesignation" : "facultyDesignation",
     invitation_code: "adminInvitationCode",
-    phone: "phone",
+    guardian_consent_confirmed: "guardianConsentConfirmed",
+    guardian_email: "guardianEmail",
     terms_accepted: "acceptedTerms",
   };
 
@@ -168,9 +175,6 @@ function RegisterContent() {
   );
   const [form, setForm] = useState<RegisterFormState>(INITIAL_FORM_STATE);
   const [errors, setErrors] = useState<FormErrors>({});
-  const [profilePictureError, setProfilePictureError] = useState<string | null>(
-    null,
-  );
 
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
   const [institutionsLoading, setInstitutionsLoading] = useState(true);
@@ -456,6 +460,14 @@ function RegisterContent() {
       if (key === "institutionId" && value !== prev.institutionId) {
         next.departmentId = "";
       }
+      if (key === "ageGroup" && value === "minor") {
+        next.aiRedactedLlmConsent = false;
+        next.optionalAnalyticsConsent = false;
+      }
+      if (key === "ageGroup" && value === "adult") {
+        next.guardianConsentConfirmed = false;
+        next.guardianEmail = "";
+      }
       return next;
     });
     if (key === "institutionId") {
@@ -507,8 +519,22 @@ function RegisterContent() {
       next.confirmPassword = "Passwords do not match.";
     }
 
-    if (profilePictureError) {
-      next.profilePicture = profilePictureError;
+    if (!form.ageGroup) {
+      next.ageGroup = "Select an age group to apply required privacy safeguards.";
+    }
+    if (form.ageGroup === "minor") {
+      if (!form.guardianConsentConfirmed) {
+        next.guardianConsentConfirmed =
+          "Verifiable parent or legal guardian consent is required for users under 18.";
+      }
+      if (form.guardianEmail.trim() && !isValidEmail(form.guardianEmail)) {
+        next.guardianEmail = "Enter a valid parent or guardian email address.";
+      }
+    }
+
+    if (!form.acceptedTerms) {
+      next.acceptedTerms =
+        "You must acknowledge the Privacy Notice and Terms of Use to register.";
     }
 
     if (role === "student") {
@@ -526,10 +552,6 @@ function RegisterContent() {
       }
       if (!form.semester) {
         next.semester = "Select your current semester.";
-      }
-      if (!form.acceptedTerms) {
-        next.acceptedTerms =
-          "You must agree to the Terms and Privacy Policy to register.";
       }
     }
 
@@ -576,13 +598,21 @@ function RegisterContent() {
     if (Object.keys(nextErrors).length > 0) return;
 
     const emailNormalized = form.email.trim().toLowerCase();
+    const isMinor = form.ageGroup === "minor";
     const basePayload = {
       full_name: form.fullName.trim(),
       email: emailNormalized,
       password: form.password,
       confirm_password: form.confirmPassword,
       institution_id: form.institutionId,
-      phone: form.phone.trim() || null,
+      ai_redacted_llm_consent: isMinor ? false : form.aiRedactedLlmConsent,
+      optional_analytics_consent: isMinor ? false : form.optionalAnalyticsConsent,
+      is_minor: isMinor,
+      guardian_consent_confirmed: isMinor ? form.guardianConsentConfirmed : false,
+      guardian_email:
+        isMinor && form.guardianEmail.trim()
+          ? form.guardianEmail.trim().toLowerCase()
+          : null,
     };
 
     let endpoint = "/api/auth/register/student";
@@ -715,7 +745,6 @@ function RegisterContent() {
     setDepartmentsError(null);
     setErrors({});
     setServerError(null);
-    setProfilePictureError(null);
   };
 
   return (
@@ -1268,64 +1297,6 @@ function RegisterContent() {
                   )}
 
                   <FieldWrapper
-                    id="reg-phone"
-                    label={selectedRole === "admin" ? "Contact Number" : "Phone"}
-                    optional
-                    error={errors.phone}
-                  >
-                    <Input
-                      id="reg-phone"
-                      type="tel"
-                      placeholder="+1 (555) 010-9988"
-                      value={form.phone}
-                      onChange={(e) => updateField("phone", e.target.value)}
-                    />
-                  </FieldWrapper>
-
-                  {(selectedRole === "student" ||
-                    selectedRole === "faculty") && (
-                    <FieldWrapper
-                      id="reg-avatar"
-                      label="Profile Picture"
-                      optional
-                      error={errors.profilePicture}
-                      hint={
-                        form.profilePictureName
-                          ? `Selected: ${form.profilePictureName}`
-                          : "PNG, JPG, or WebP up to 2 MB (validated locally)."
-                      }
-                    >
-                      <Input
-                        id="reg-avatar"
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp"
-                        aria-invalid={Boolean(errors.profilePicture)}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0] ?? null;
-                          const fileErr = validateProfileImage(file);
-                          setProfilePictureError(fileErr);
-                          if (fileErr) {
-                            updateField("profilePictureName", "");
-                            setErrors((prev) => ({
-                              ...prev,
-                              profilePicture: fileErr,
-                            }));
-                          } else {
-                            updateField(
-                              "profilePictureName",
-                              file ? file.name : "",
-                            );
-                            setErrors((prev) => ({
-                              ...prev,
-                              profilePicture: undefined,
-                            }));
-                          }
-                        }}
-                      />
-                    </FieldWrapper>
-                  )}
-
-                  <FieldWrapper
                     id="reg-password"
                     label="Password"
                     error={errors.password}
@@ -1360,7 +1331,104 @@ function RegisterContent() {
                   </FieldWrapper>
                 </div>
 
-                <div className="flex flex-col gap-1.5 rounded-md border border-border bg-background p-3.5">
+                <div className="space-y-3 rounded-md border border-border bg-background p-3.5">
+                  <p className="text-xs font-semibold text-foreground">
+                    Age confirmation and under-18 protection
+                  </p>
+                  <div
+                    className="grid gap-2.5 sm:grid-cols-2"
+                    role="radiogroup"
+                    aria-label="Age group confirmation"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={form.ageGroup === "adult"}
+                      onClick={() => updateField("ageGroup", "adult")}
+                      className={`rounded-md border px-3 py-2 text-left text-xs transition-colors duration-150 ${
+                        form.ageGroup === "adult"
+                          ? "border-primary bg-primary-tint font-medium text-foreground"
+                          : "border-border bg-surface text-muted-foreground hover:border-primary/40"
+                      }`}
+                    >
+                      I am 18 years or older
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={form.ageGroup === "minor"}
+                      onClick={() => updateField("ageGroup", "minor")}
+                      className={`rounded-md border px-3 py-2 text-left text-xs transition-colors duration-150 ${
+                        form.ageGroup === "minor"
+                          ? "border-primary bg-primary-tint font-medium text-foreground"
+                          : "border-border bg-surface text-muted-foreground hover:border-primary/40"
+                      }`}
+                    >
+                      I am under 18 (applies guardian &amp; child protections)
+                    </button>
+                  </div>
+                  {errors.ageGroup && (
+                    <p className="text-xs text-danger">{errors.ageGroup}</p>
+                  )}
+
+                  {form.ageGroup === "minor" && (
+                    <div className="space-y-3 rounded-md border border-primary/25 bg-primary-tint/50 p-3 text-xs">
+                      <p className="font-medium text-foreground">
+                        Under-18 protection safeguards active: optional external AI
+                        sharing and optional analytics tracking are locked off.
+                      </p>
+                      <label className="flex cursor-pointer items-start gap-2.5 text-muted-foreground">
+                        <input
+                          id="reg-guardian-consent"
+                          type="checkbox"
+                          checked={form.guardianConsentConfirmed}
+                          aria-invalid={Boolean(errors.guardianConsentConfirmed)}
+                          onChange={(e) =>
+                            updateField(
+                              "guardianConsentConfirmed",
+                              e.target.checked,
+                            )
+                          }
+                          className="mt-0.5 size-4 rounded border-border accent-primary"
+                        />
+                        <span>
+                          I confirm verifiable parent or legal guardian consent has
+                          been provided for institutional account registration
+                          (required).
+                        </span>
+                      </label>
+                      {errors.guardianConsentConfirmed && (
+                        <p className="text-xs text-danger">
+                          {errors.guardianConsentConfirmed}
+                        </p>
+                      )}
+                      <FieldWrapper
+                        id="reg-guardian-email"
+                        label="Parent or guardian email"
+                        optional
+                        error={errors.guardianEmail}
+                      >
+                        <Input
+                          id="reg-guardian-email"
+                          type="email"
+                          placeholder="guardian@example.test"
+                          value={form.guardianEmail}
+                          onChange={(e) =>
+                            updateField("guardianEmail", e.target.value)
+                          }
+                        />
+                      </FieldWrapper>
+                    </div>
+                  )}
+                </div>
+
+                <CollectionPrivacyNotice
+                  title="Data minimization and privacy notice at collection"
+                  purpose="We collect only your institutional identity, role/academic verification fields, and hashed credentials needed for domain verification, tenant isolation, and incident workflows. Optional profile photos and phone numbers are omitted."
+                  retention="Audit and login security records follow documented retention windows (90-365 days). You can export your data, withdraw consent, or erase your account anytime."
+                />
+
+                <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5">
                   <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
                     <input
                       id="reg-terms"
@@ -1373,16 +1441,62 @@ function RegisterContent() {
                       className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
                     />
                     <span>
-                      I agree to the{" "}
-                      <span className="font-medium text-foreground">
-                        {BRAND_NAME} Terms of Use and Privacy Policy
-                      </span>{" "}
-                      for institutional security monitoring and reporting
-                      {selectedRole === "student" ? " (required)." : " (optional)."}
+                      I acknowledge the{" "}
+                      <Link
+                        href="/privacy"
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {BRAND_NAME} Privacy Notice and Terms of Use
+                      </Link>{" "}
+                      for institutional security reporting and role access (required).
                     </span>
                   </label>
                   {errors.acceptedTerms && (
                     <p className="text-xs text-danger">{errors.acceptedTerms}</p>
+                  )}
+
+                  {form.ageGroup !== "minor" ? (
+                    <div className="space-y-2 border-t border-border pt-2.5">
+                      <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
+                        <input
+                          id="reg-ai-consent"
+                          type="checkbox"
+                          checked={form.aiRedactedLlmConsent}
+                          onChange={(e) =>
+                            updateField("aiRedactedLlmConsent", e.target.checked)
+                          }
+                          className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
+                        />
+                        <span>
+                          Optional: Allow PII-redacted external AI explanations for
+                          my scans and reports (unchecked by default; local offline
+                          explanations run otherwise).
+                        </span>
+                      </label>
+                      <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
+                        <input
+                          id="reg-analytics-consent"
+                          type="checkbox"
+                          checked={form.optionalAnalyticsConsent}
+                          onChange={(e) =>
+                            updateField(
+                              "optionalAnalyticsConsent",
+                              e.target.checked,
+                            )
+                          }
+                          className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
+                        />
+                        <span>
+                          Optional: Allow aggregated usability analytics (unchecked by
+                          default; zero third-party ad trackers).
+                        </span>
+                      </label>
+                    </div>
+                  ) : (
+                    <p className="border-t border-border pt-2 text-xs text-muted-foreground">
+                      Optional external AI sharing and optional analytics are
+                      disabled automatically for under-18 accounts.
+                    </p>
                   )}
                 </div>
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { PageHeader } from "@/components/app/page-header";
+import { AdminGrievancesCard } from "@/components/app/admin-grievances-card";
 import { RoleGuard } from "@/components/app/role-guard";
 import {
   ControlledSelect,
@@ -994,7 +995,10 @@ function UsersManagementContent() {
       )}
 
       {!isSuperAdmin ? (
-        renderApprovalsAndDirectory()
+        <div className="flex flex-col gap-6">
+          {renderApprovalsAndDirectory()}
+          <AdminGrievancesCard />
+        </div>
       ) : (
         <Tabs defaultValue="approvals" className="gap-5">
           <TabsList>
@@ -1003,6 +1007,7 @@ function UsersManagementContent() {
             <TabsTrigger value="institutions">
               Institutions and departments
             </TabsTrigger>
+            <TabsTrigger value="grievances">Privacy grievances</TabsTrigger>
           </TabsList>
 
           <TabsContent value="approvals">
@@ -1388,6 +1393,10 @@ function UsersManagementContent() {
                 </div>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="grievances">
+            <AdminGrievancesCard />
           </TabsContent>
         </Tabs>
       )}

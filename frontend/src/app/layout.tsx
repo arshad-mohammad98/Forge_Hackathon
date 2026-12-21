@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import { Inter, Source_Serif_4 } from "next/font/google";
 
 import { AppMotionProvider } from "@/components/motion/primitives";
+import { PrivacyConsentBanner } from "@/components/privacy/privacy-consent-banner";
 import { AuthProvider } from "@/lib/auth";
 import { BRAND_NAME, BRAND_TAGLINE } from "@/lib/brand";
+import { PrivacyConsentProvider } from "@/lib/privacy-consent";
 import "./globals.css";
 
 const inter = Inter({
@@ -39,7 +41,12 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     >
       <body className="min-h-full flex flex-col bg-background font-sans text-base text-foreground">
         <AppMotionProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider>
+            <PrivacyConsentProvider>
+              {children}
+              <PrivacyConsentBanner />
+            </PrivacyConsentProvider>
+          </AuthProvider>
         </AppMotionProvider>
       </body>
     </html>

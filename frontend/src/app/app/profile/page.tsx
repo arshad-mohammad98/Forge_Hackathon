@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { PageHeader } from "@/components/app/page-header";
 import { PasswordStrengthMeter } from "@/components/register/form-controls";
 import { Badge } from "@/components/ui/badge";
+import { PrivacyRightsPanel } from "@/components/app/privacy-rights-panel";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -212,9 +213,13 @@ export default function ProfilePage() {
                 </dd>
               </div>
               <div className="rounded-md border border-border bg-background p-3">
-                <dt className="text-xs text-muted-foreground">Phone</dt>
+                <dt className="text-xs text-muted-foreground">Privacy mode</dt>
                 <dd className="mt-1 text-xs font-medium text-foreground">
-                  {user.phone || "Not provided"}
+                  {user.is_minor
+                    ? "Under-18 protection active"
+                    : user.ai_redacted_llm_consent
+                      ? "Redacted AI opt-in"
+                      : "Standard local-only"}
                 </dd>
               </div>
               <div className="rounded-md border border-border bg-background p-3">
@@ -424,6 +429,8 @@ export default function ProfilePage() {
           )}
         </CardContent>
       </Card>
+
+      <PrivacyRightsPanel />
     </div>
   );
 }

@@ -47,6 +47,12 @@ export interface AuthUser {
   is_demo?: boolean;
   is_evaluation?: boolean;
   phone: string | null;
+  consented_at?: string | null;
+  ai_redacted_llm_consent?: boolean;
+  optional_analytics_consent?: boolean;
+  is_minor?: boolean;
+  guardian_consent_confirmed?: boolean;
+  consent_withdrawn_at?: string | null;
   last_login_at: string | null;
   created_at: string;
 }

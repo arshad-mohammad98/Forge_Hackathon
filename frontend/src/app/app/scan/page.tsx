@@ -16,6 +16,7 @@ import {
   TableRowsSkeleton,
 } from "@/components/app/portal-states";
 import { SafeUrlDisplay } from "@/components/app/safe-url-display";
+import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import {
   MotionCountUp,
   MotionFeedbackBanner,
@@ -275,7 +276,14 @@ export default function ScanLinkMessagePage() {
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="space-y-4">
+          <CollectionPrivacyNotice
+            title="Privacy notice for threat scans"
+            purpose="Only a 200-character preview and a SHA-256 hash are stored for your scan history; full submitted messages are not saved. Links are parsed lexically and never visited."
+            retention="Scan history entries are retained for up to 180 days or removed sooner upon account erasure."
+            aiNotice="Personal details are redacted before optional external AI explanation, which runs only when explicitly permitted."
+          />
+
           {(user?.is_demo || user?.is_evaluation) && (
             <div
               role="note"

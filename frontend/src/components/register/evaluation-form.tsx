@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 
 import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
+import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import {
   ControlledSelect,
   FieldWrapper,
@@ -43,7 +44,12 @@ interface EvaluationFormState {
   departmentId: string;
   password: string;
   confirmPassword: string;
+  ageGroup: "" | "adult" | "minor";
+  guardianConsentConfirmed: boolean;
+  guardianEmail: string;
   acceptedNotice: boolean;
+  aiRedactedLlmConsent: boolean;
+  optionalAnalyticsConsent: boolean;
 }
 
 type EvaluationField = keyof EvaluationFormState;
@@ -55,7 +61,12 @@ const INITIAL_EVAL_FORM: EvaluationFormState = {
   departmentId: "",
   password: "",
   confirmPassword: "",
+  ageGroup: "",
+  guardianConsentConfirmed: false,
+  guardianEmail: "",
   acceptedNotice: false,
+  aiRedactedLlmConsent: false,
+  optionalAnalyticsConsent: false,
 };
 
 const BACKEND_FIELD_MAP: Record<string, EvaluationField> = {
@@ -65,6 +76,8 @@ const BACKEND_FIELD_MAP: Record<string, EvaluationField> = {
   password: "password",
   confirm_password: "confirmPassword",
   accepted_notice: "acceptedNotice",
+  guardian_consent_confirmed: "guardianConsentConfirmed",
+  guardian_email: "guardianEmail",
 };
 
 interface EvaluationSignupPanelProps {
@@ -124,7 +137,18 @@ export function EvaluationSignupPanel({
     field: K,
     value: EvaluationFormState[K],
   ) => {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((prev) => {
+      const next = { ...prev, [field]: value };
+      if (field === "ageGroup" && value === "minor") {
+        next.aiRedactedLlmConsent = false;
+        next.optionalAnalyticsConsent = false;
+      }
+      if (field === "ageGroup" && value === "adult") {
+        next.guardianConsentConfirmed = false;
+        next.guardianEmail = "";
+      }
+      return next;
+    });
     setErrors((prev) => ({ ...prev, [field]: undefined }));
     setServerError(null);
   };
@@ -142,6 +166,18 @@ export function EvaluationSignupPanel({
     if (!form.departmentId) {
       next.departmentId = "Select an evaluation department.";
     }
+    if (!form.ageGroup) {
+      next.ageGroup = "Select your age confirmation to apply appropriate safeguards.";
+    }
+    if (form.ageGroup === "minor") {
+      if (!form.guardianConsentConfirmed) {
+        next.guardianConsentConfirmed =
+          "Parent or legal guardian consent confirmation is required for users under 18.";
+      }
+      if (form.guardianEmail.trim() && !isValidEmail(form.guardianEmail)) {
+        next.guardianEmail = "Enter a valid parent or guardian email address.";
+      }
+    }
     if (!form.password) {
       next.password = "Password is required.";
     } else if (form.password.length < MIN_PASSWORD_LENGTH) {
@@ -156,7 +192,7 @@ export function EvaluationSignupPanel({
     }
     if (!form.acceptedNotice) {
       next.acceptedNotice =
-        "Please acknowledge the hackathon evaluation notice before continuing.";
+        "Please acknowledge the evaluation and privacy notice before continuing.";
     }
     return next;
   };
@@ -171,6 +207,7 @@ export function EvaluationSignupPanel({
     if (Object.keys(validationErrors).length > 0) return;
 
     const normalizedEmail = form.email.trim().toLowerCase();
+    const isMinor = form.ageGroup === "minor";
     setSubmitting(true);
     try {
       const response = await registerEvaluationAccount({
@@ -180,6 +217,14 @@ export function EvaluationSignupPanel({
         password: form.password,
         confirm_password: form.confirmPassword,
         accepted_notice: form.acceptedNotice,
+        ai_redacted_llm_consent: isMinor ? false : form.aiRedactedLlmConsent,
+        optional_analytics_consent: isMinor ? false : form.optionalAnalyticsConsent,
+        is_minor: isMinor,
+        guardian_consent_confirmed: isMinor ? form.guardianConsentConfirmed : false,
+        guardian_email:
+          isMinor && form.guardianEmail.trim()
+            ? form.guardianEmail.trim().toLowerCase()
+            : null,
       });
       setSubmittedEmail(normalizedEmail);
       setSubmittedResult(response);
@@ -488,7 +533,94 @@ export function EvaluationSignupPanel({
           </FieldWrapper>
         </div>
 
-        <div className="flex flex-col gap-1.5 rounded-md border border-border bg-background p-3.5">
+        <div className="sm:col-span-2 space-y-3 rounded-md border border-border bg-background p-3.5">
+          <p className="text-xs font-semibold text-foreground">
+            Age confirmation and under-18 protection
+          </p>
+          <div className="grid gap-2.5 sm:grid-cols-2" role="radiogroup" aria-label="Evaluation age confirmation">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={form.ageGroup === "adult"}
+              onClick={() => updateField("ageGroup", "adult")}
+              className={`rounded-md border px-3 py-2 text-left text-xs transition-colors duration-150 ${
+                form.ageGroup === "adult"
+                  ? "border-primary bg-primary-tint font-medium text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:border-primary/40"
+              }`}
+            >
+              I am 18 years or older
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={form.ageGroup === "minor"}
+              onClick={() => updateField("ageGroup", "minor")}
+              className={`rounded-md border px-3 py-2 text-left text-xs transition-colors duration-150 ${
+                form.ageGroup === "minor"
+                  ? "border-primary bg-primary-tint font-medium text-foreground"
+                  : "border-border bg-surface text-muted-foreground hover:border-primary/40"
+              }`}
+            >
+              I am under 18 (applies guardian &amp; child protections)
+            </button>
+          </div>
+          {errors.ageGroup && (
+            <p className="text-xs text-danger">{errors.ageGroup}</p>
+          )}
+
+          {form.ageGroup === "minor" && (
+            <div className="space-y-3 rounded-md border border-primary/25 bg-primary-tint/50 p-3 text-xs">
+              <p className="font-medium text-foreground">
+                Under-18 protection safeguards active: optional external AI sharing and
+                optional tracking are disabled automatically.
+              </p>
+              <label className="flex cursor-pointer items-start gap-2.5 text-muted-foreground">
+                <input
+                  id="eval-guardian-consent"
+                  type="checkbox"
+                  checked={form.guardianConsentConfirmed}
+                  aria-invalid={Boolean(errors.guardianConsentConfirmed)}
+                  onChange={(e) =>
+                    updateField("guardianConsentConfirmed", e.target.checked)
+                  }
+                  className="mt-0.5 size-4 rounded border-border accent-primary"
+                />
+                <span>
+                  I confirm verifiable parent or legal guardian consent has been granted
+                  for this student evaluation account (required).
+                </span>
+              </label>
+              {errors.guardianConsentConfirmed && (
+                <p className="text-xs text-danger">
+                  {errors.guardianConsentConfirmed}
+                </p>
+              )}
+              <FieldWrapper
+                id="eval-guardian-email"
+                label="Parent or guardian email"
+                optional
+                error={errors.guardianEmail}
+              >
+                <Input
+                  id="eval-guardian-email"
+                  type="email"
+                  placeholder="guardian@example.test"
+                  value={form.guardianEmail}
+                  onChange={(e) => updateField("guardianEmail", e.target.value)}
+                />
+              </FieldWrapper>
+            </div>
+          )}
+        </div>
+
+        <CollectionPrivacyNotice
+          title="Privacy notice at collection"
+          purpose="Personal evaluation accounts collect only your name, email, department, and hashed password to verify inbox delivery and isolate evaluation tests."
+          retention="You can export your data, withdraw consent, or erase this evaluation account anytime from Profile."
+        />
+
+        <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3.5">
           <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
             <input
               id="eval-notice"
@@ -500,6 +632,10 @@ export function EvaluationSignupPanel({
             />
             <span>
               I accept the{" "}
+              <Link href="/privacy" className="font-medium text-primary hover:underline">
+                {`${""}`}Privacy Notice
+              </Link>{" "}
+              and{" "}
               <span className="font-medium text-foreground">
                 CampusGuard Hackathon Evaluation Notice
               </span>
@@ -510,6 +646,45 @@ export function EvaluationSignupPanel({
           </label>
           {errors.acceptedNotice && (
             <p className="text-xs text-danger">{errors.acceptedNotice}</p>
+          )}
+
+          {form.ageGroup !== "minor" ? (
+            <div className="space-y-2 border-t border-border pt-2.5">
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
+                <input
+                  id="eval-ai-consent"
+                  type="checkbox"
+                  checked={form.aiRedactedLlmConsent}
+                  onChange={(e) =>
+                    updateField("aiRedactedLlmConsent", e.target.checked)
+                  }
+                  className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
+                />
+                <span>
+                  Optional: Allow PII-redacted external AI explanations for my scans
+                  (unchecked by default; local templates run otherwise).
+                </span>
+              </label>
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs text-muted-foreground">
+                <input
+                  id="eval-analytics-consent"
+                  type="checkbox"
+                  checked={form.optionalAnalyticsConsent}
+                  onChange={(e) =>
+                    updateField("optionalAnalyticsConsent", e.target.checked)
+                  }
+                  className="mt-0.5 size-4 rounded border-border bg-surface accent-primary"
+                />
+                <span>
+                  Optional: Allow aggregated usability analytics (unchecked by default; no
+                  ad tracking).
+                </span>
+              </label>
+            </div>
+          ) : (
+            <p className="border-t border-border pt-2 text-xs text-muted-foreground">
+              Optional external AI and optional tracking are disabled for under-18 accounts.
+            </p>
           )}
         </div>
 

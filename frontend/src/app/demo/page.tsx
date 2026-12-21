@@ -479,10 +479,15 @@ function DemoSelectionContent() {
               </p>
               <p className="mt-1">
                 Each demo session runs in its own isolated server-verified
-                CampusGuard Demo University workspace. File attachments, password
-                changes, invitation creation, platform super-administration,
-                outbound emails, and external LLM transmission of judge inputs
-                remain disabled by default.
+                CampusGuard Demo University workspace with synthetic data only (no
+                personal details are collected, and workspaces purge after expiry or
+                exit). File attachments, password changes, invitation creation,
+                platform super-administration, outbound emails, and external LLM
+                transmission of judge inputs remain disabled by default.{" "}
+                <Link href="/privacy" className="font-medium text-primary hover:underline">
+                  Read privacy notice
+                </Link>
+                .
               </p>
             </div>
           </>

@@ -56,6 +56,7 @@ import {
 } from "@/lib/api/notifications";
 import { useAuth, type UserRole } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
+import { usePrivacyConsent } from "@/lib/privacy-consent";
 
 interface NavItem {
   label: string;
@@ -165,6 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, demoSessionEpoch, logout } = useAuth();
+  const { openPreferences } = usePrivacyConsent();
   const prefersReduced = useSafeReducedMotion();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -383,9 +385,44 @@ export function AppShell({ children }: { children: ReactNode }) {
         </ul>
       </nav>
 
-      <div className="border-t border-border px-4 py-3 text-xs">
-        <p className="truncate font-medium text-foreground">{user.full_name}</p>
-        <p className="mt-0.5 truncate text-muted-foreground">{user.email}</p>
+      <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
+        <div>
+          <p className="truncate font-medium text-foreground">{user.full_name}</p>
+          <p className="mt-0.5 truncate text-muted-foreground">{user.email}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+          <Link
+            href="/privacy"
+            onClick={() => {
+              closeMenus();
+              onNavigate?.();
+            }}
+            className="hover:text-primary hover:underline"
+          >
+            Privacy notice
+          </Link>
+          <Link
+            href="/grievance"
+            onClick={() => {
+              closeMenus();
+              onNavigate?.();
+            }}
+            className="hover:text-primary hover:underline"
+          >
+            Grievance desk
+          </Link>
+          <button
+            type="button"
+            onClick={() => {
+              closeMenus();
+              onNavigate?.();
+              openPreferences();
+            }}
+            className="hover:text-primary hover:underline"
+          >
+            Privacy choices
+          </button>
+        </div>
       </div>
     </div>
   );

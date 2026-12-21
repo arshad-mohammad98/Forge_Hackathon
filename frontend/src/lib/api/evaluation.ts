@@ -21,6 +21,11 @@ export interface EvaluationRegisterPayload {
   password: string;
   confirm_password: string;
   accepted_notice: boolean;
+  ai_redacted_llm_consent?: boolean;
+  optional_analytics_consent?: boolean;
+  is_minor?: boolean;
+  guardian_consent_confirmed?: boolean;
+  guardian_email?: string | null;
 }
 
 export interface EvaluationRegisterResponse {

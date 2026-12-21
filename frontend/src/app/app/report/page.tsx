@@ -19,6 +19,7 @@ import {
 import { PageHeader } from "@/components/app/page-header";
 import { TableRowsSkeleton } from "@/components/app/portal-states";
 import { RoleGuard } from "@/components/app/role-guard";
+import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -327,7 +328,14 @@ function ReportIncidentContent() {
             </CardDescription>
           </CardHeader>
 
-          <CardContent>
+          <CardContent className="space-y-4">
+            <CollectionPrivacyNotice
+              title="Privacy notice for incident reporting"
+              purpose="Submitted descriptions, optional URLs, and attachments are isolated inside your institution solely for threat investigation. Avoid entering unrelated passwords, bank card numbers, or third-party personal IDs."
+              retention="Closed incidents follow institutional security retention (up to 365 days)."
+              aiNotice="If external AI explanations are enabled by your opt-in consent, personal data is redacted automatically first; otherwise local templates run offline."
+            />
+
             {serverError && (
               <div
                 role="alert"
