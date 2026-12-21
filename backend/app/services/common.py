@@ -6,7 +6,51 @@ from typing import Any
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.core.privacy import redact_log_message
 from app.models import AuditLog, RefreshToken
+
+_SAFE_PASSTHROUGH_KEYS = frozenset(
+    {
+        "id",
+        "user_id",
+        "target_user_id",
+        "from_assignee_id",
+        "to_assignee_id",
+        "author_id",
+        "entity_id",
+        "incident_id",
+        "reference",
+        "action",
+        "type",
+        "category",
+        "classification",
+        "model_version",
+        "role",
+        "target_role",
+        "last_role",
+        "from_severity",
+        "to_severity",
+        "from_status",
+        "to_status",
+        "visibility",
+        "resolution_outcome",
+        "scope",
+        "erasure_mode",
+        "status",
+    }
+)
+
+
+def _sanitize_audit_value(key: str, value: Any) -> Any:
+    if isinstance(value, str):
+        if key in _SAFE_PASSTHROUGH_KEYS:
+            return value
+        return redact_log_message(value)
+    if isinstance(value, dict):
+        return {str(k): _sanitize_audit_value(str(k), v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_sanitize_audit_value(key, item) for item in value]
+    return value
 
 
 def utc_now() -> datetime:
@@ -32,15 +76,20 @@ def write_audit_log(
     metadata: dict[str, Any],
     ip_address: str | None,
 ) -> None:
-    """Stage an AuditLog entry on the current database session."""
+    """Stage an AuditLog entry with free-text metadata redacted for PII/secrets."""
+    sanitized_metadata = {
+        str(k): _sanitize_audit_value(str(k), v) for k, v in metadata.items()
+    }
     db.add(
         AuditLog(
             institution_id=institution_id,
             actor_user_id=actor_user_id,
             action=action,
             entity_type=entity_type,
-            entity_id=entity_id,
-            metadata_json=metadata,
+            entity_id=redact_log_message(entity_id)
+            if entity_type != "user" or not entity_id.startswith("unregistered:")
+            else entity_id,
+            metadata_json=sanitized_metadata,
             ip_address=ip_address,
         )
     )

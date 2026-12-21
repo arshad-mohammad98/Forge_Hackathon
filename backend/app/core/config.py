@@ -15,6 +15,25 @@ PLACEHOLDER_SECRET_KEY = "replace-with-a-secure-random-secret-key"
 PLACEHOLDER_SEED_PASSWORD = "replace-with-dev-seed-password"
 
 
+def is_configured_contact_email(value: str) -> bool:
+    """Return True when a configured contact mailbox is syntactically valid and non-placeholder."""
+    cleaned = value.strip().lower()
+    if not cleaned or "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+        return False
+    domain = cleaned.split("@", 1)[-1]
+    placeholder_domains = (
+        "example.com",
+        "example.org",
+        "example.net",
+        "example.test",
+    )
+    if domain in placeholder_domains or domain.endswith(
+        (".example.test", ".example", ".test", ".invalid", ".localhost")
+    ):
+        return False
+    return "your-domain" not in domain and "placeholder" not in cleaned
+
+
 def normalize_database_url(raw_url: str, *, ssl_mode: str = "") -> str:
     """Normalize PostgreSQL URLs for SQLAlchemy + psycopg v3 portability and TLS."""
     url = raw_url.strip()
@@ -181,9 +200,9 @@ class Settings(BaseSettings):
 
     # Privacy, DPDP readiness retention windows, and Grievance Officer metadata
     PRIVACY_POLICY_VERSION: str = "dpdp-readiness-v1"
-    PRIVACY_CONTACT_EMAIL: str = "privacy-desk@campusguard.example.test"
-    GRIEVANCE_OFFICER_NAME: str = "CampusGuard Privacy & Grievance Desk (Prototype)"
-    GRIEVANCE_OFFICER_EMAIL: str = "grievance-officer@campusguard.example.test"
+    PRIVACY_CONTACT_EMAIL: str = ""
+    GRIEVANCE_OFFICER_NAME: str = "CampusGuard Privacy & Grievance Desk"
+    GRIEVANCE_OFFICER_EMAIL: str = ""
     GRIEVANCE_RESPONSE_SLA_HOURS: int = Field(default=48, ge=1, le=720)
     RETENTION_LOGIN_HISTORY_DAYS: int = Field(default=90, ge=7, le=3650)
     RETENTION_SCAN_RESULTS_DAYS: int = Field(default=180, ge=7, le=3650)
@@ -264,6 +283,13 @@ def validate_runtime_security(cfg: Settings) -> None:
             logger.warning(
                 "STORAGE_BACKEND=local writes to ephemeral container disk; "
                 "configure STORAGE_BACKEND=supabase for persistent attachments."
+            )
+        if not is_configured_contact_email(cfg.GRIEVANCE_OFFICER_EMAIL) or not is_configured_contact_email(
+            cfg.PRIVACY_CONTACT_EMAIL
+        ):
+            logger.warning(
+                "GRIEVANCE_OFFICER_EMAIL or PRIVACY_CONTACT_EMAIL is unset or placeholder; "
+                "configure monitored grievance contact emails for production."
             )
 
     if email_backend == "brevo" and (

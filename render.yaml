@@ -79,6 +79,12 @@ services:
         value: "false"
       - key: FORWARDED_ALLOW_IPS
         value: 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1
+      - key: PRIVACY_POLICY_VERSION
+        value: dpdp-readiness-v1
+      - key: GRIEVANCE_OFFICER_NAME
+        value: CampusGuard Privacy and Grievance Desk
+      - key: GRIEVANCE_RESPONSE_SLA_HOURS
+        value: "48"
       # Private secrets & environment-specific origins (set securely in Render Dashboard):
       - key: DATABASE_URL
         sync: false
@@ -91,6 +97,10 @@ services:
       - key: BREVO_API_KEY
         sync: false
       - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: PRIVACY_CONTACT_EMAIL
+        sync: false
+      - key: GRIEVANCE_OFFICER_EMAIL
         sync: false
       - key: GEMINI_API_KEY
         sync: false

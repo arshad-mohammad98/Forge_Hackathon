@@ -30,8 +30,11 @@ class GrievanceOfficerInfo(BaseModel):
     """Accessible contact & SLA details for the Privacy & Grievance Officer."""
 
     name: str
-    email: str
-    privacy_contact_email: str
+    email: str | None = None
+    privacy_contact_email: str | None = None
+    grievance_portal_path: str = "/grievance"
+    email_contact_configured: bool = False
+    contact_note: str = ""
     response_sla_hours: int
 
 
@@ -59,6 +62,9 @@ class UserConsentState(BaseModel):
     consent_withdrawn_at: datetime | None
     is_minor: bool
     guardian_consent_confirmed: bool
+    guardian_verification_status: Literal["not_applicable", "self_attested_unverified"] = (
+        "not_applicable"
+    )
 
 
 class ConsentLedgerItem(BaseModel):

@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 import secrets
 
 from fastapi import HTTPException, status
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_institution_record
-from app.core.config import settings
+from app.core.config import is_configured_contact_email, settings
+from app.core.privacy import redact_pii
 from app.core.security import verify_password
 from app.models import (
     AccountStatus,
     AdminInvitation,
+    AuditLog,
     ConsentRecord,
     EmailVerificationToken,
     GrievanceStatus,
@@ -94,8 +97,8 @@ _PURPOSES: list[ProcessingPurposeItem] = [
         key="threat_scanning",
         title="Link/message threat scan & privacy-preserving history",
         description=(
-            "URL and message scans run local ML and pattern checks; only a 200-character preview "
-            "and SHA-256 hash are stored so full raw message text is not persisted."
+            "URL and message scans run local ML and pattern checks; personal identifiers are redacted "
+            "before storing a 200-character preview alongside a SHA-256 hash so full text is not persisted."
         ),
         legal_basis="Requested threat analysis utility",
         optional=False,
@@ -134,9 +137,11 @@ _PURPOSES: list[ProcessingPurposeItem] = [
 ]
 
 _MINOR_PROTECTION_SUMMARY = (
-    "Accounts declared as under 18 require verifiable parent or legal guardian consent, "
-    "cannot enable optional external AI sharing or optional usability analytics/tracking, "
-    "and always run local deterministic threat explanations on CampusGuard infrastructure."
+    "Accounts declared as under 18 require an affirmative parent or legal guardian "
+    "consent declaration checkbox during signup (recorded strictly as a self-attested "
+    "declaration in this prototype, not independent identity verification), permanently "
+    "disable optional external AI sharing and optional usability analytics/tracking, and "
+    "always run local deterministic threat explanations on CampusGuard infrastructure."
 )
 
 _AI_REDACTION_SUMMARY = (
@@ -148,10 +153,32 @@ _AI_REDACTION_SUMMARY = (
 
 
 def _grievance_officer_info() -> GrievanceOfficerInfo:
+    officer_email = (
+        settings.GRIEVANCE_OFFICER_EMAIL.strip()
+        if is_configured_contact_email(settings.GRIEVANCE_OFFICER_EMAIL)
+        else None
+    )
+    privacy_email = (
+        settings.PRIVACY_CONTACT_EMAIL.strip()
+        if is_configured_contact_email(settings.PRIVACY_CONTACT_EMAIL)
+        else None
+    )
+    configured = bool(officer_email or privacy_email)
+    contact_note = (
+        "Contact the configured privacy mailbox or submit directly via the tracked Grievance Desk (/grievance)."
+        if configured
+        else (
+            "Direct external mailbox not yet set for this environment; submit grievances directly via the "
+            "tracked CampusGuard Grievance Desk (/grievance) for institution or platform review."
+        )
+    )
     return GrievanceOfficerInfo(
         name=settings.GRIEVANCE_OFFICER_NAME,
-        email=settings.GRIEVANCE_OFFICER_EMAIL,
-        privacy_contact_email=settings.PRIVACY_CONTACT_EMAIL,
+        email=officer_email,
+        privacy_contact_email=privacy_email,
+        grievance_portal_path="/grievance",
+        email_contact_configured=configured,
+        contact_note=contact_note,
         response_sla_hours=settings.GRIEVANCE_RESPONSE_SLA_HOURS,
     )
 
@@ -175,6 +202,11 @@ def _to_consent_state(user: User) -> UserConsentState:
         consent_withdrawn_at=user.consent_withdrawn_at,
         is_minor=bool(user.is_minor),
         guardian_consent_confirmed=bool(user.guardian_consent_confirmed),
+        guardian_verification_status=(
+            "self_attested_unverified"
+            if (user.is_minor and user.guardian_consent_confirmed)
+            else "not_applicable"
+        ),
     )
 
 
@@ -441,10 +473,13 @@ def export_user_personal_data(
             "designation": staff_prof.designation,
         }
 
+    consent_filters = [ConsentRecord.user_id == user.id]
+    if user.institution_id is not None:
+        consent_filters.append(ConsentRecord.institution_id == user.institution_id)
     consent_rows = list(
         db.scalars(
             select(ConsentRecord)
-            .where(ConsentRecord.user_id == user.id)
+            .where(*consent_filters)
             .order_by(ConsentRecord.created_at.desc())
         ).all()
     )
@@ -456,10 +491,13 @@ def export_user_personal_data(
             .limit(100)
         ).all()
     )
+    scan_filters = [ScanResult.user_id == user.id]
+    if user.institution_id is not None:
+        scan_filters.append(ScanResult.institution_id == user.institution_id)
     scan_rows = list(
         db.scalars(
             select(ScanResult)
-            .where(ScanResult.user_id == user.id)
+            .where(*scan_filters)
             .order_by(ScanResult.created_at.desc())
             .limit(200)
         ).all()
@@ -475,18 +513,24 @@ def export_user_personal_data(
             .limit(200)
         ).all()
     )
+    notif_filters = [Notification.user_id == user.id]
+    if user.institution_id is not None:
+        notif_filters.append(Notification.institution_id == user.institution_id)
     notif_rows = list(
         db.scalars(
             select(Notification)
-            .where(Notification.user_id == user.id)
+            .where(*notif_filters)
             .order_by(Notification.created_at.desc())
             .limit(200)
         ).all()
     )
+    grievance_filters = [PrivacyGrievance.user_id == user.id]
+    if user.institution_id is not None:
+        grievance_filters.append(PrivacyGrievance.institution_id == user.institution_id)
     grievance_rows = list(
         db.scalars(
             select(PrivacyGrievance)
-            .where(PrivacyGrievance.user_id == user.id)
+            .where(*grievance_filters)
             .order_by(PrivacyGrievance.created_at.desc())
         ).all()
     )
@@ -589,6 +633,24 @@ def export_user_personal_data(
     )
 
 
+def _scrub_erased_text(
+    text: str | None,
+    personal_tokens: list[str],
+    *,
+    run_pii_redact: bool = True,
+) -> str | None:
+    if text is None or not text:
+        return text
+    cleaned = text
+    for token in sorted(personal_tokens, key=len, reverse=True):
+        if len(token) < 3:
+            continue
+        cleaned = re.sub(re.escape(token), "[USER_REDACTED]", cleaned, flags=re.IGNORECASE)
+    if run_pii_redact:
+        cleaned = redact_pii(cleaned).redacted_text
+    return cleaned
+
+
 def erase_user_account_and_data(
     db: Session,
     *,
@@ -617,6 +679,23 @@ def erase_user_account_and_data(
     inst_id = user.institution_id
     short_tag = user_id.replace("-", "")[:12]
     erased_email = f"erased-{short_tag}@erased.invalid"
+
+    # Capture caller's own identifiers before deleting profiles/overwriting user columns.
+    student_prof = db.get(StudentProfile, user_id)
+    staff_prof = db.get(StaffProfile, user_id)
+    raw_tokens: list[str] = [
+        val.strip()
+        for val in (
+            user.full_name if user.full_name != "Erased User" else None,
+            user.email if not user.email.endswith("@erased.invalid") else None,
+            user.phone,
+            user.guardian_email,
+            student_prof.enrollment_number if student_prof else None,
+            staff_prof.employee_id if staff_prof else None,
+        )
+        if val and val.strip()
+    ]
+    personal_tokens = list(dict.fromkeys(raw_tokens))
 
     # Purge direct user-owned PII records in safe child order.
     purged: dict[str, int] = {
@@ -666,16 +745,79 @@ def erase_user_account_and_data(
         .where(LoginAnomaly.user_id == user_id)
         .values(user_id=None, email_attempted=erased_email)
     )
-    db.execute(
-        update(PrivacyGrievance)
-        .where(PrivacyGrievance.user_id == user_id)
-        .values(user_id=None, contact_name="Erased User", contact_email=erased_email)
+    user_grievances = list(
+        db.scalars(select(PrivacyGrievance).where(PrivacyGrievance.user_id == user_id)).all()
     )
+    for grv in user_grievances:
+        grv.user_id = None
+        grv.contact_name = "Erased User"
+        grv.contact_email = erased_email
+        grv.details = _scrub_erased_text(grv.details, personal_tokens) or "Erased"
+        if grv.resolution_note:
+            grv.resolution_note = _scrub_erased_text(grv.resolution_note, personal_tokens)
+
+    # Scrub IP addresses on prior audit records tied to the user while preserving audit integrity.
+    db.execute(
+        update(AuditLog)
+        .where(or_(AuditLog.actor_user_id == user_id, AuditLog.entity_id == user_id))
+        .values(ip_address=None)
+    )
+
+    # Scrub identifying PII from retained incidents/notes authored by or reported by the erased user.
+    reported_incidents = list(
+        db.scalars(select(Incident).where(Incident.reporter_id == user_id)).all()
+    )
+    scrubbed_incidents = 0
+    for inc in reported_incidents:
+        new_desc = _scrub_erased_text(inc.description, personal_tokens, run_pii_redact=True) or "[USER_REDACTED]"
+        new_url = (
+            _scrub_erased_text(inc.suspicious_url, personal_tokens, run_pii_redact=True)
+            if inc.suspicious_url
+            else None
+        )
+        new_summary = (
+            _scrub_erased_text(inc.ai_summary, personal_tokens, run_pii_redact=True)
+            if inc.ai_summary
+            else None
+        )
+        new_res = (
+            _scrub_erased_text(inc.resolution_summary, personal_tokens, run_pii_redact=True)
+            if inc.resolution_summary
+            else None
+        )
+        if (
+            new_desc != inc.description
+            or new_url != inc.suspicious_url
+            or new_summary != inc.ai_summary
+            or new_res != inc.resolution_summary
+        ):
+            inc.description = new_desc
+            inc.suspicious_url = new_url
+            inc.ai_summary = new_summary
+            inc.resolution_summary = new_res
+            scrubbed_incidents += 1
+
+    reported_inc_ids = [inc.id for inc in reported_incidents]
+    note_filter = (
+        or_(IncidentNote.author_id == user_id, IncidentNote.incident_id.in_(reported_inc_ids))
+        if reported_inc_ids
+        else (IncidentNote.author_id == user_id)
+    )
+    retained_notes = list(db.scalars(select(IncidentNote).where(note_filter)).all())
+    scrubbed_notes = 0
+    for note in retained_notes:
+        new_body = _scrub_erased_text(note.body, personal_tokens, run_pii_redact=True) or "[USER_REDACTED]"
+        if new_body != note.body:
+            note.body = new_body
+            scrubbed_notes += 1
+
+    purged["scrubbed_incidents"] = scrubbed_incidents
+    purged["scrubbed_notes"] = scrubbed_notes
 
     # Check institutional incident / invitation RESTRICT foreign keys.
     has_retained_refs = any(
         [
-            db.scalar(select(Incident.id).where(Incident.reporter_id == user_id)) is not None,
+            bool(reported_incidents),
             db.scalar(select(IncidentNote.id).where(IncidentNote.author_id == user_id)) is not None,
             db.scalar(select(IncidentEvent.id).where(IncidentEvent.actor_id == user_id)) is not None,
             db.scalar(
@@ -716,7 +858,7 @@ def erase_user_account_and_data(
         entity_type="user",
         entity_id=user_id,
         metadata={"erasure_mode": erasure_mode, "purged_records": purged},
-        ip_address=ip_address,
+        ip_address=None,
     )
     db.commit()
     invalidate_institution_threat_graph_cache(inst_id)

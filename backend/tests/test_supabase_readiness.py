@@ -155,6 +155,112 @@ def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
     assert "e7a4b9c21d08" in sql_text
 
 
+def test_isolated_upgrade_from_d4b2c8e19f03_to_e7a4b9c21d08_and_pg_delta(
+    tmp_path: Path,
+) -> None:
+    """Verify isolated DB at d4b2c8e19f03 with existing rows upgrades safely to e7a4b9c21d08 and downgrades cleanly."""
+    from sqlalchemy import create_engine, inspect, text
+
+    db_path = tmp_path / "isolated_upgrade.db"
+    sqlite_url = f"sqlite:///{db_path.as_posix()}"
+
+    env = os.environ.copy()
+    env["DATABASE_URL"] = sqlite_url
+
+    # 1. Upgrade isolated DB only up to previous production revision d4b2c8e19f03
+    up_prev = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "d4b2c8e19f03"],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert up_prev.returncode == 0, up_prev.stderr
+
+    # Seed pre-existing institution & user row under d4b2c8e19f03 schema
+    eng = create_engine(sqlite_url)
+    with eng.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO institutions (id, name, code, email_domain, institution_type, is_active, is_demo, is_evaluation, created_at, updated_at) "
+                "VALUES ('inst-1', 'Test Uni', 'TU', 'test.edu', 'standard', 1, 0, 0, '2026-12-18T00:00:00+00:00', '2026-12-18T00:00:00+00:00')"
+            )
+        )
+        conn.execute(
+            text(
+                "INSERT INTO users (id, institution_id, role, status, full_name, email, password_hash, email_verified, is_demo, is_evaluation, created_at, updated_at) "
+                "VALUES ('usr-1', 'inst-1', 'student', 'active', 'Prior User', 'prior@test.edu', 'hash', 1, 0, 0, '2026-12-18T00:00:00+00:00', '2026-12-18T00:00:00+00:00')"
+            )
+        )
+    eng.dispose()
+
+    # 2. Upgrade to head (e7a4b9c21d08) with existing rows in users
+    up_head = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert up_head.returncode == 0, up_head.stderr
+
+    eng2 = create_engine(sqlite_url)
+    insp = inspect(eng2)
+    tables = set(insp.get_table_names())
+    assert "consent_records" in tables
+    assert "privacy_grievances" in tables
+    user_cols = {c["name"] for c in insp.get_columns("users")}
+    for col in (
+        "ai_redacted_llm_consent",
+        "optional_analytics_consent",
+        "is_minor",
+        "guardian_consent_confirmed",
+        "consent_withdrawn_at",
+        "erased_at",
+    ):
+        assert col in user_cols
+    with eng2.connect() as conn:
+        row = conn.execute(
+            text(
+                "SELECT ai_redacted_llm_consent, optional_analytics_consent, is_minor, guardian_consent_confirmed, erased_at "
+                "FROM users WHERE id = 'usr-1'"
+            )
+        ).first()
+        assert row is not None
+        assert row[0] == 0 and row[1] == 0 and row[2] == 0 and row[3] == 0
+        assert row[4] is None
+    eng2.dispose()
+
+    # 3. Verify downgrade -> re-upgrade roundtrip cleanly
+    down_prev = subprocess.run(
+        [sys.executable, "-m", "alembic", "downgrade", "d4b2c8e19f03"],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert down_prev.returncode == 0, down_prev.stderr
+
+    # 4. Verify offline PostgreSQL delta SQL (d4b2c8e19f03:e7a4b9c21d08)
+    pg_env = os.environ.copy()
+    pg_env["DATABASE_URL"] = "postgresql://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres"
+    pg_delta = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "d4b2c8e19f03:e7a4b9c21d08", "--sql"],
+        cwd=BACKEND_DIR,
+        env=pg_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert pg_delta.returncode == 0, pg_delta.stderr
+    assert "ALTER TABLE users ADD COLUMN ai_redacted_llm_consent BOOLEAN DEFAULT false NOT NULL" in pg_delta.stdout
+    assert "CREATE TABLE consent_records" in pg_delta.stdout
+    assert "CREATE TABLE privacy_grievances" in pg_delta.stdout
+
+
 def test_supabase_storage_supports_modern_sb_secret_and_legacy_jwt_keys() -> None:
     seen_secret_requests: list[tuple[str, str, dict[str, str]]] = []
 

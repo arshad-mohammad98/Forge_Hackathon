@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.explainer import explain
 from app.core.config import settings
-from app.core.privacy import can_send_content_to_external_ai
+from app.core.privacy import can_send_content_to_external_ai, redact_pii
 from app.ml.features import FEATURE_NAMES
 from app.models import ScanInputType, ScanResult, User
 from app.schemas.scan import (
@@ -75,7 +75,7 @@ def run_user_scan(
             analysis = analyze_content(payload.content or "", "", models_dir=models_dir)
 
     raw_text = _build_storage_text(content=payload.content, url=payload.url)
-    preview = raw_text[:MAX_PREVIEW_CHARS]
+    preview = redact_pii(raw_text).redacted_text[:MAX_PREVIEW_CHARS]
     digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
     allow_llm = can_send_content_to_external_ai(
         is_minor=user.is_minor,

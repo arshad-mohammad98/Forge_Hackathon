@@ -676,3 +676,211 @@ def test_retention_policy_grievance_scoping_and_log_redaction(
     assert failed_audit is not None
     assert "mistyped.secret.email@demo-it.edu" not in failed_audit.entity_id
     assert failed_audit.entity_id.startswith("unregistered:")
+
+
+def test_phase07c_scan_preview_redaction_incident_erasure_minor_honesty_and_grievance_config(
+    privacy_env: tuple,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Phase 07C fixes: redacted scan previews, deep erasure, unverified guardian label, real vs placeholder grievance config, and dry-run demo counts."""
+    client, db, insts, depts, users, mailer = privacy_env
+    student = users["student"]
+    dit_admin = users["dit_admin"]
+    student_hdr = _hdr(student)
+    admin_hdr = _hdr(dit_admin)
+
+    # 1. Scan preview must redact PII before storing in DB or history
+    scan_res = client.post(
+        "/api/scan",
+        headers=student_hdr,
+        json={
+            "content": "My email is aarav.privacy@demo-it.edu phone +91 98765 43210 OTP 445566 at https://alice:SecretPass@login.example.test/auth?token=tok123"
+        },
+    )
+    assert scan_res.status_code == 200
+    preview = scan_res.json()["input_preview"]
+    assert "aarav.privacy@demo-it.edu" not in preview
+    assert "98765" not in preview
+    assert "SecretPass" not in preview
+    assert "tok123" not in preview
+    assert "[EMAIL_REDACTED]" in preview
+
+    # 2. Grievance officer hides .example.test placeholder defaults and shows real configured mailbox
+    monkeypatch.setattr(settings, "GRIEVANCE_OFFICER_EMAIL", "grievance-officer@campusguard.example.test")
+    monkeypatch.setattr(settings, "PRIVACY_CONTACT_EMAIL", "")
+    pol_placeholder = client.get("/api/privacy/policy").json()
+    assert pol_placeholder["grievance_officer"]["email"] is None
+    assert pol_placeholder["grievance_officer"]["email_contact_configured"] is False
+    assert pol_placeholder["grievance_officer"]["grievance_portal_path"] == "/grievance"
+
+    monkeypatch.setattr(settings, "GRIEVANCE_OFFICER_EMAIL", "privacy-officer@campusguard-portal.org")
+    monkeypatch.setattr(settings, "PRIVACY_CONTACT_EMAIL", "security-privacy@campusguard-portal.org")
+    pol_real = client.get("/api/privacy/policy").json()
+    assert pol_real["grievance_officer"]["email"] == "privacy-officer@campusguard-portal.org"
+    assert pol_real["grievance_officer"]["privacy_contact_email"] == "security-privacy@campusguard-portal.org"
+    assert pol_real["grievance_officer"]["email_contact_configured"] is True
+
+    # 3. Minor registration reports self_attested_unverified rather than verified
+    assert (
+        client.post(
+            "/api/auth/register/student",
+            json={
+                "full_name": "Young Learner",
+                "email": "young.learner@demo-it.edu",
+                "password": "MinorPassword1",
+                "confirm_password": "MinorPassword1",
+                "institution_id": insts["dit"].id,
+                "department_id": depts["dit"].id,
+                "enrollment_number": "DIT-MIN-99",
+                "course": "Foundation",
+                "current_year": "1st Year",
+                "semester": "Semester 1",
+                "terms_accepted": True,
+                "is_minor": True,
+                "guardian_consent_confirmed": True,
+            },
+        ).status_code
+        == 201
+    )
+    tok = mailer.verifications[-1][1]
+    assert client.post("/api/auth/verify-email", json={"token": tok}).status_code == 200
+    minor_u = db.scalar(select(User).where(User.email == "young.learner@demo-it.edu"))
+    assert minor_u is not None
+    minor_priv = client.get("/api/privacy/me", headers=_hdr(minor_u)).json()
+    assert minor_priv["consents"]["guardian_verification_status"] == "self_attested_unverified"
+    assert "not independent identity verification" in client.get("/api/privacy/policy").json()["minor_protections"].lower()
+
+    # 4. Retained incidents & notes scrub user's identifiers + PII on erasure, and admin cannot reactivate erased/withdrawn users
+    rep = User(
+        institution_id=insts["dit"].id,
+        department_id=depts["dit"].id,
+        role=UserRole.STUDENT,
+        status=AccountStatus.ACTIVE,
+        full_name="Meera Scrub",
+        email="meera.scrub@demo-it.edu",
+        phone="+91 98765 11223",
+        password_hash=hash_password(TEST_PASSWORD),
+        email_verified=True,
+    )
+    db.add(rep)
+    db.flush()
+    db.add(
+        StudentProfile(
+            user_id=rep.id,
+            enrollment_number="ENR-2026-5511",
+            course="CS",
+            current_year="3rd Year",
+            semester="Semester 6",
+        )
+    )
+    db.commit()
+    rep_hdr = _hdr(rep)
+
+    inc_res = client.post(
+        "/api/incidents",
+        headers=rep_hdr,
+        data={
+            "type": "phishing",
+            "description": "Meera Scrub (meera.scrub@demo-it.edu, ENR-2026-5511, +91 98765 11223) received a suspicious portal link.",
+            "suspicious_url": "https://phish.example.test/login?token=tok99&email=meera.scrub@demo-it.edu",
+        },
+    )
+    assert inc_res.status_code == 201
+    inc_id = inc_res.json()["id"]
+    assert (
+        client.post(
+            f"/api/admin/incidents/{inc_id}/notes",
+            headers=admin_hdr,
+            json={
+                "visibility": "internal",
+                "body": "Contacted Meera Scrub at meera.scrub@demo-it.edu regarding ENR-2026-5511.",
+            },
+        ).status_code
+        == 201
+    )
+
+    erase_rep = client.post(
+        "/api/privacy/erasure",
+        headers=rep_hdr,
+        json={"confirm_phrase": "DELETE MY DATA", "current_password": TEST_PASSWORD},
+    )
+    assert erase_rep.status_code == 200
+    assert erase_rep.json()["erasure_mode"] == "tombstone_anonymized"
+    assert erase_rep.json()["purged_records"]["scrubbed_incidents"] == 1
+    assert erase_rep.json()["purged_records"]["scrubbed_notes"] == 1
+
+    db.expire_all()
+    scrubbed_inc = db.get(Incident, inc_id)
+    assert scrubbed_inc is not None
+    assert "Meera Scrub" not in scrubbed_inc.description
+    assert "meera.scrub@demo-it.edu" not in scrubbed_inc.description
+    assert "ENR-2026-5511" not in scrubbed_inc.description
+    assert "tok99" not in (scrubbed_inc.suspicious_url or "")
+    assert "meera.scrub@demo-it.edu" not in (scrubbed_inc.suspicious_url or "")
+
+    from app.models import IncidentNote
+
+    note_row = db.scalar(select(IncidentNote).where(IncidentNote.incident_id == inc_id))
+    assert note_row is not None
+    assert "meera.scrub@demo-it.edu" not in note_row.body
+    assert "Meera Scrub" not in note_row.body
+
+    # Admin reactivation endpoint cannot reactivate consent-withdrawn or erased user
+    client.post(
+        "/api/privacy/withdraw-consent",
+        headers=student_hdr,
+        json={"scope": "all", "current_password": TEST_PASSWORD},
+    )
+    assert (
+        client.post(
+            f"/api/admin/users/{student.id}/reactivate",
+            headers=admin_hdr,
+            json={"reason": "Manual test"},
+        ).status_code
+        == 400
+    )
+
+    # 5. Dry-run retention counts expired demo workspaces accurately & audit metadata redacts PII in free-text reasons
+    from app.models import DemoWorkspace
+
+    now = datetime.now(timezone.utc)
+    demo_inst = Institution(
+        name="Expired Demo Inst",
+        code="DEMOX",
+        email_domain="demo-expired.invalid",
+        is_active=False,
+        is_demo=True,
+    )
+    db.add(demo_inst)
+    db.flush()
+    db.add(
+        DemoWorkspace(
+            institution_id=demo_inst.id,
+            session_hash=hash_token("demo-exp-tok"),
+            current_role=UserRole.STUDENT,
+            student_user_id=dit_admin.id,
+            faculty_user_id=dit_admin.id,
+            admin_user_id=dit_admin.id,
+            is_active=False,
+            expires_at=now - timedelta(hours=2),
+        )
+    )
+    db.commit()
+    dry_demo = apply_retention_policies(db, dry_run=True, now=now)
+    assert dry_demo.expired_demo_workspaces == 1
+
+    # Free-text reason containing email is redacted inside AuditLog.metadata
+    client.patch(
+        f"/api/admin/incidents/{inc_id}/severity",
+        headers=admin_hdr,
+        json={"severity": "high", "reason": "Escalated after reporter@demo-it.edu alert"},
+    )
+    sev_audit = db.scalar(
+        select(AuditLog).where(
+            AuditLog.action == "incident.severity_overridden",
+            AuditLog.entity_id == inc_id,
+        )
+    )
+    assert sev_audit is not None
+    assert "reporter@demo-it.edu" not in str(sev_audit.metadata_json.get("reason", ""))
+

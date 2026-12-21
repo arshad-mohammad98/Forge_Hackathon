@@ -231,6 +231,16 @@ def set_user_suspension(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Only suspended accounts can be reactivated.",
             )
+        if target.erased_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot reactivate an erased account.",
+            )
+        if target.consent_withdrawn_at is not None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot reactivate an account whose processing consent was withdrawn.",
+            )
         if not target.email_verified:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

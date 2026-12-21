@@ -85,7 +85,7 @@ class _BaseRegisterRequest(BaseModel):
         if self.is_minor:
             if not self.guardian_consent_confirmed:
                 raise ValueError(
-                    "Verifiable parent or legal guardian consent is required for users under 18."
+                    "Parent or guardian consent confirmation is required to register an under-18 account."
                 )
             if self.ai_redacted_llm_consent or self.optional_analytics_consent:
                 raise ValueError(
@@ -319,7 +319,7 @@ class EvaluationRegister(BaseModel):
         if self.is_minor:
             if not self.guardian_consent_confirmed:
                 raise ValueError(
-                    "Verifiable parent or legal guardian consent is required for users under 18."
+                    "Parent or guardian consent confirmation is required to register an under-18 account."
                 )
             if self.ai_redacted_llm_consent or self.optional_analytics_consent:
                 raise ValueError(

@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import (
+    DemoWorkspace,
     EmailVerificationToken,
+    Institution,
     LoginHistory,
     Notification,
     PasswordResetToken,
@@ -57,7 +59,7 @@ def get_documented_retention_schedule() -> list[dict[str, object]]:
         {
             "record_type": "Scan previews & SHA-256 digests",
             "retention_days": settings.RETENTION_SCAN_RESULTS_DAYS,
-            "purpose": "User scan history (200-character preview and hash only).",
+            "purpose": "User scan history (PII-redacted 200-character preview and hash only).",
         },
         {
             "record_type": "Read in-app notifications",
@@ -67,7 +69,10 @@ def get_documented_retention_schedule() -> list[dict[str, object]]:
         {
             "record_type": "Closed security incident records",
             "retention_days": settings.RETENTION_CLOSED_INCIDENTS_DAYS,
-            "purpose": "Institutional security investigation and audit defense.",
+            "purpose": (
+                "Institutional security investigation & audit retention guideline "
+                "(reviewed manually rather than auto-deleted blindly)."
+            ),
         },
         {
             "record_type": "Interactive judge demo workspaces",
@@ -139,7 +144,20 @@ def apply_retention_policies(
         notif_cnt = int(
             db.scalar(select(func.count(Notification.id)).where(notif_filter)) or 0
         )
-        demo_cnt = 0
+        demo_cnt = int(
+            db.scalar(
+                select(func.count(DemoWorkspace.id))
+                .join(Institution, DemoWorkspace.institution_id == Institution.id)
+                .where(
+                    Institution.is_demo.is_(True),
+                    or_(
+                        DemoWorkspace.expires_at <= current_now,
+                        DemoWorkspace.is_active.is_(False),
+                    ),
+                )
+            )
+            or 0
+        )
     else:
         verif_cnt = int(
             db.execute(delete(EmailVerificationToken).where(verif_filter)).rowcount or 0
