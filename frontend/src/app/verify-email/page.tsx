@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
@@ -22,9 +25,9 @@ import { Label } from "@/components/ui/label";
 import { apiFetch, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
 import {
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
-  type BackendWakeState,
+  ensureBackendReady,
+  markBackendReady,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
@@ -56,8 +59,7 @@ function VerifyEmailInner() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendFeedback, setResendFeedback] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -66,16 +68,6 @@ function VerifyEmailInner() {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
-
-  const wakeForVerification = async () => {
-    const ready = await waitForBackendReady({ onProgress: setWakeState });
-    if (ready) {
-      setWakeState(INITIAL_WAKE_STATE);
-      setErrorMessage(
-        "The security service finished starting up. Click Verify email token below to finish.",
-      );
-    }
-  };
 
   const verifyToken = async (tokenValue: string) => {
     if (state === "verifying") return;
@@ -92,16 +84,16 @@ function VerifyEmailInner() {
           skipAuthRedirect: true,
         },
       );
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
       setResult(response);
       setState("success");
     } catch (err) {
       if (isTransientError(err)) {
-        setErrorMessage(
-          "The security service is starting up. Your verification token was preserved; wait a moment and click Verify email token below.",
-        );
-        setState("error");
-        void wakeForVerification();
+        // Preserve token in React state, never auto-replay single-use POST verification,
+        // and display only the unified BackendStartupBanner ("Connecting to CampusGuard").
+        setErrorMessage(null);
+        setState(queryToken && !preferManualEntry ? "ready" : "idle");
+        void ensureBackendReady({ force: true });
       } else {
         setErrorMessage(
           formatApiError(
@@ -157,13 +149,19 @@ function VerifyEmailInner() {
           "If an unverified account exists for that email, a fresh verification link has been sent.",
       );
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      markBackendReady();
     } catch (err) {
-      setResendError(
-        formatApiError(
-          err,
-          "Unable to resend verification instructions right now.",
-        ),
-      );
+      if (isTransientError(err)) {
+        setResendError(null);
+        void ensureBackendReady({ force: true });
+      } else {
+        setResendError(
+          formatApiError(
+            err,
+            "Unable to resend verification instructions right now.",
+          ),
+        );
+      }
     } finally {
       setResending(false);
     }
@@ -201,6 +199,11 @@ function VerifyEmailInner() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4 text-sm">
+              <BackendStartupBanner
+                wakeState={wakeState}
+                showImmediately={false}
+                onRetry={() => void retryBackendConnection()}
+              />
               <p className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground">
                 Single-use verification links require explicit confirmation so automated
                 email link-preview scanners cannot consume your token prematurely.
@@ -259,6 +262,11 @@ function VerifyEmailInner() {
               <CardDescription>{result.message}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-4 text-sm">
+              <BackendStartupBanner
+                wakeState={wakeState}
+                showImmediately={false}
+                onRetry={() => void retryBackendConnection()}
+              />
               <p className="rounded-md border border-border bg-background p-3 text-xs leading-relaxed text-muted-foreground">
                 {result.status === "active"
                   ? "Your email has been verified. You can now sign in."
@@ -314,7 +322,8 @@ function VerifyEmailInner() {
 
               <BackendStartupBanner
                 wakeState={wakeState}
-                onRetry={() => void wakeForVerification()}
+                showImmediately={false}
+                onRetry={() => void retryBackendConnection()}
               />
 
               <form

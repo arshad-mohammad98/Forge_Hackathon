@@ -5,7 +5,10 @@ import { Suspense, useEffect, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { AppShell } from "@/components/app/app-shell";
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
@@ -17,6 +20,7 @@ import { BRAND_NAME } from "@/lib/brand";
  * The backend remains the authoritative source of truth for authorization.
  */
 function AppAuthGuard({ children }: { children: ReactNode }) {
+  useBackendReadiness();
   const router = useRouter();
   const pathname = usePathname();
   const {

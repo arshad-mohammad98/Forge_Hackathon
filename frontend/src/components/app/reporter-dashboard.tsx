@@ -6,6 +6,10 @@ import { BellRing, CheckCircle2, FileText, PlusCircle } from "lucide-react";
 import { cn } from "cn";
 
 import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
+import {
   SeverityBadge,
   StatusBadge,
   TypeBadge,
@@ -41,11 +45,16 @@ import {
   listNotifications,
   type NotificationItem,
 } from "@/lib/api/notifications";
+import {
+  fetchWithColdStartRecovery,
+  retryBackendConnection,
+} from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
 
 export function ReporterDashboard() {
   const { user } = useAuth();
   const isFaculty = user?.role === "faculty";
+  const wakeState = useBackendReadiness();
 
   const [recentReports, setRecentReports] = useState<ReporterIncidentSummary[]>(
     [],
@@ -64,17 +73,26 @@ export function ReporterDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
-  const loadDashboard = useCallback(async () => {
+  const loadDashboard = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const [allMine, resolvedRes, closedRes, notifsRes, unread] =
-        await Promise.all([
-          listMyIncidents({ limit: 5, offset: 0 }),
-          listMyIncidents({ status: "resolved", limit: 1, offset: 0 }),
-          listMyIncidents({ status: "closed", limit: 1, offset: 0 }),
-          listNotifications({ limit: 5, offset: 0 }),
-          getUnreadNotificationCount(),
-        ]);
+      const [allMine, resolvedRes, closedRes, notifsRes, unread, fac] =
+        await fetchWithColdStartRecovery(
+          async () => {
+            const base = await Promise.all([
+              listMyIncidents({ limit: 5, offset: 0 }),
+              listMyIncidents({ status: "resolved", limit: 1, offset: 0 }),
+              listMyIncidents({ status: "closed", limit: 1, offset: 0 }),
+              listNotifications({ limit: 5, offset: 0 }),
+              getUnreadNotificationCount(),
+            ]);
+            const facRes = isFaculty
+              ? await getFacultyDepartmentSummary()
+              : null;
+            return [...base, facRes] as const;
+          },
+          { signal },
+        );
 
       const resolvedCombined = resolvedRes.total + closedRes.total;
       setRecentReports(allMine.items);
@@ -83,14 +101,12 @@ export function ReporterDashboard() {
       setOpenReportsCount(Math.max(0, allMine.total - resolvedCombined));
       setRecentNotifications(notifsRes.items);
       setUnreadCount(unread);
-
-      if (isFaculty) {
-        const fac = await getFacultyDepartmentSummary();
-        setFacultySummary(fac);
-      }
+      setFacultySummary(fac);
       setError(null);
     } catch (err) {
-      setError(err);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
     }
@@ -98,18 +114,26 @@ export function ReporterDashboard() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
     const run = async () => {
       try {
-        const [allMine, resolvedRes, closedRes, notifsRes, unread] =
-          await Promise.all([
-            listMyIncidents({ limit: 5, offset: 0 }),
-            listMyIncidents({ status: "resolved", limit: 1, offset: 0 }),
-            listMyIncidents({ status: "closed", limit: 1, offset: 0 }),
-            listNotifications({ limit: 5, offset: 0 }),
-            getUnreadNotificationCount(),
-          ]);
-
-        const fac = isFaculty ? await getFacultyDepartmentSummary() : null;
+        const [allMine, resolvedRes, closedRes, notifsRes, unread, fac] =
+          await fetchWithColdStartRecovery(
+            async () => {
+              const base = await Promise.all([
+                listMyIncidents({ limit: 5, offset: 0 }),
+                listMyIncidents({ status: "resolved", limit: 1, offset: 0 }),
+                listMyIncidents({ status: "closed", limit: 1, offset: 0 }),
+                listNotifications({ limit: 5, offset: 0 }),
+                getUnreadNotificationCount(),
+              ]);
+              const facRes = isFaculty
+                ? await getFacultyDepartmentSummary()
+                : null;
+              return [...base, facRes] as const;
+            },
+            { signal: controller.signal },
+          );
         if (!active) return;
 
         const resolvedCombined = resolvedRes.total + closedRes.total;
@@ -122,7 +146,9 @@ export function ReporterDashboard() {
         setFacultySummary(fac);
         setError(null);
       } catch (err) {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -130,6 +156,7 @@ export function ReporterDashboard() {
     void run();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [isFaculty]);
 
@@ -194,6 +221,18 @@ export function ReporterDashboard() {
       )}
 
       {/* Summary Cards */}
+      {loading && (
+        <BackendStartupBanner
+          wakeState={wakeState}
+          showImmediately={false}
+          onRetry={() => {
+            void retryBackendConnection().then((ok) => {
+              if (ok) void loadDashboard();
+            });
+          }}
+        />
+      )}
+
       {loading ? (
         <CardGridSkeleton count={3} />
       ) : (

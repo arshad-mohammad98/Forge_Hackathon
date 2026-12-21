@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import {
@@ -25,9 +28,9 @@ import {
   registerEvaluationAccount,
 } from "@/lib/api/evaluation";
 import {
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
-  type BackendWakeState,
+  ensureBackendReady,
+  markBackendReady,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { errorSlideVariants } from "@/lib/motion";
 import {
@@ -106,15 +109,7 @@ export function EvaluationSignupPanel({
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
-  const wakeAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      wakeAbortRef.current?.abort();
-    };
-  }, []);
+  const wakeState = useBackendReadiness();
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -229,7 +224,7 @@ export function EvaluationSignupPanel({
       setSubmittedEmail(normalizedEmail);
       setSubmittedResult(response);
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
       setForm((prev) => ({
         ...prev,
         password: "",
@@ -237,20 +232,10 @@ export function EvaluationSignupPanel({
       }));
     } catch (err) {
       if (isTransientError(err)) {
-        setServerError(
-          "The security service is waking up from inactivity and your registration was not submitted twice. Wait for readiness below, then try again.",
-        );
-        wakeAbortRef.current?.abort();
-        const controller = new AbortController();
-        wakeAbortRef.current = controller;
-        void waitForBackendReady({
-          onProgress: (state) => {
-            if (!controller.signal.aborted) {
-              setWakeState(state);
-            }
-          },
-          signal: controller.signal,
-        });
+        // Keep form values in memory, never auto-replay POST signup, and show only
+        // the unified BackendStartupBanner ("Connecting to CampusGuard").
+        setServerError(null);
+        void ensureBackendReady({ force: true });
       } else if (err instanceof ApiError) {
         const mapped: EvaluationErrors = {};
         for (const [key, value] of Object.entries(err.fieldErrors)) {
@@ -326,6 +311,18 @@ export function EvaluationSignupPanel({
   }
 
   if (configError) {
+    if (wakeState.status === "connecting" || wakeState.status === "unavailable") {
+      return (
+        <BackendStartupBanner
+          wakeState={wakeState}
+          onRetry={() => {
+            void retryBackendConnection().then((ok) => {
+              if (ok) onRetryConfig();
+            });
+          }}
+        />
+      );
+    }
     return (
       <div
         role="alert"
@@ -431,7 +428,15 @@ export function EvaluationSignupPanel({
         </p>
       </div>
 
-      <BackendStartupBanner wakeState={wakeState} onRetry={onRetryConfig} />
+      <BackendStartupBanner
+        wakeState={wakeState}
+        showImmediately={false}
+        onRetry={() => {
+          void retryBackendConnection().then((ok) => {
+            if (ok && configError) onRetryConfig();
+          });
+        }}
+      />
 
       <AnimatePresence initial={false}>
         {serverError && (

@@ -5,6 +5,10 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import {
@@ -21,9 +25,14 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import { ApiError } from "@/lib/api";
+import { ApiError, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
 import { resetPasswordWithToken } from "@/lib/api/evaluation";
+import {
+  ensureBackendReady,
+  markBackendReady,
+  retryBackendConnection,
+} from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import { hasLetterAndNumber, MIN_PASSWORD_LENGTH } from "@/lib/validation";
@@ -46,6 +55,7 @@ function ResetPasswordContent() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   const activeToken = (urlToken || manualToken).trim();
 
@@ -86,10 +96,16 @@ function ResetPasswordContent() {
         confirm_new_password: confirmNewPassword,
       });
       setSuccessMessage(res.message);
+      markBackendReady();
       setNewPassword("");
       setConfirmNewPassword("");
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (isTransientError(err)) {
+        // Keep form inputs in component memory, never auto-replay POST reset,
+        // and show only the single unified BackendStartupBanner.
+        setServerError(null);
+        void ensureBackendReady({ force: true });
+      } else if (err instanceof ApiError) {
         setServerError(err.detail);
       } else {
         setServerError(
@@ -134,6 +150,12 @@ function ResetPasswordContent() {
         </CardHeader>
 
         <CardContent className="flex flex-col gap-5">
+          <BackendStartupBanner
+            wakeState={wakeState}
+            showImmediately={false}
+            onRetry={() => void retryBackendConnection()}
+          />
+
           <AnimatePresence initial={false}>
             {serverError && (
               <motion.div

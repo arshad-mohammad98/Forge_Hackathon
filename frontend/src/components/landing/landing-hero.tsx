@@ -7,11 +7,16 @@ import { motion } from "motion/react";
 import { cn } from "cn";
 
 import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
+import {
   MotionProgressBar,
   useSafeReducedMotion,
 } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
+import { retryBackendConnection } from "@/lib/api/readiness";
 import { BASE_TRANSITION, MOTION_EASE } from "@/lib/motion";
 
 const SAMPLE_STEPS = [
@@ -24,6 +29,7 @@ const SAMPLE_STEPS = [
 
 export function LandingHero() {
   const prefersReduced = useSafeReducedMotion();
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
   const [stepIndex, setStepIndex] = useState(0);
   const [notifVisible, setNotifVisible] = useState(false);
 
@@ -171,12 +177,17 @@ export function LandingHero() {
                 ? { duration: 0 }
                 : { ...BASE_TRANSITION, delay: 0.32 }
             }
-            className="pt-1"
+            className="w-full space-y-3 pt-1"
           >
             <p className="text-xs text-muted-foreground">
               Every action is recorded. Important actions need administrator
               approval.
             </p>
+            <BackendStartupBanner
+              wakeState={wakeState}
+              showImmediately={false}
+              onRetry={() => void retryBackendConnection()}
+            />
           </motion.div>
         </div>
 

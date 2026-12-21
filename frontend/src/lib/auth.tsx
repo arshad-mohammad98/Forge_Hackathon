@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import { useRouter } from "next/navigation";
@@ -21,8 +22,12 @@ import {
   type DemoWorkspaceSessionInfo,
 } from "@/lib/api/demo";
 import {
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
+  ensureBackendReady,
+  getReadinessSnapshot,
+  getServerReadinessSnapshot,
+  markBackendReady,
+  retryBackendConnection,
+  subscribeReadiness,
   type BackendWakeState,
 } from "@/lib/api/readiness";
 
@@ -107,8 +112,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [bootstrapStatus, setBootstrapStatus] =
     useState<AuthBootstrapStatus>("checking");
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
+  const wakeState = useSyncExternalStore(
+    subscribeReadiness,
+    getReadinessSnapshot,
+    getServerReadinessSnapshot,
+  );
 
   const accessTokenRef = useRef<string | null>(null);
   const wasDemoRef = useRef(false);
@@ -202,7 +210,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const runBootstrapSession = useCallback(async (): Promise<void> => {
     const startEpoch = sessionEpochRef.current;
     setBootstrapStatus("checking");
-    setWakeState(INITIAL_WAKE_STATE);
 
     let result = await attemptRefreshOnce();
     const isPortalRoute =
@@ -215,13 +222,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       sessionEpochRef.current === startEpoch
     ) {
       setBootstrapStatus("waking");
-      const ready = await waitForBackendReady({
-        onProgress: (state) => {
-          if (sessionEpochRef.current === startEpoch) {
-            setWakeState(state);
-          }
-        },
-      });
+      const ready = await ensureBackendReady({ force: true });
       if (!ready) {
         if (sessionEpochRef.current === startEpoch) {
           setBootstrapStatus("unavailable");
@@ -238,6 +239,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (result.token && sessionEpochRef.current === startEpoch) {
+      markBackendReady();
       try {
         const me = await apiFetch<AuthUser>("/api/auth/me", {
           skipAuthRedirect: true,
@@ -255,13 +257,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     if (sessionEpochRef.current === startEpoch) {
       setBootstrapStatus("ready");
-      setWakeState(INITIAL_WAKE_STATE);
     }
   }, [attemptRefreshOnce, clearAuthState, syncDemoInfoIfNeeded]);
 
   const retryBootstrap = useCallback(async (): Promise<void> => {
+    setBootstrapStatus("waking");
     setIsLoading(true);
     try {
+      const ok = await retryBackendConnection();
+      if (!ok) {
+        setBootstrapStatus("unavailable");
+        return;
+      }
       await runBootstrapSession();
     } finally {
       setIsLoading(false);
@@ -309,7 +316,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoWorkspace(null);
       setDemoTourOpen(false);
       setBootstrapStatus("ready");
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
       return res.user;
     },
     [],
@@ -383,7 +390,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoWorkspace(res.workspace);
       setDemoSessionEpoch((prev) => prev + 1);
       setBootstrapStatus("ready");
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
       if (options.startTour) {
         setDemoTourStep(0);
         setDemoTourOpen(true);

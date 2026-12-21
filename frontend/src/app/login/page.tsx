@@ -1,11 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -22,9 +25,9 @@ import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { ApiError, apiFetch, isTransientError } from "@/lib/api";
 import {
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
-  type BackendWakeState,
+  ensureBackendReady,
+  markBackendReady,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { type UserRole, useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
@@ -67,15 +70,6 @@ function getSafeRedirectTarget(
 }
 
 function classifyLoginError(err: unknown): LoginBanner {
-  if (isTransientError(err)) {
-    return {
-      tone: "warning",
-      title: "Security service is waking up",
-      message:
-        "Free hosting puts inactive servers to sleep. Wait for the readiness check below to finish, then click Sign in again.",
-    };
-  }
-
   if (!(err instanceof ApiError)) {
     return {
       tone: "danger",
@@ -161,32 +155,7 @@ function LoginInner() {
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendMessage, setResendMessage] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
-  const wakeAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      wakeAbortRef.current?.abort();
-    };
-  }, []);
-
-  const triggerWakeCheck = async () => {
-    wakeAbortRef.current?.abort();
-    const controller = new AbortController();
-    wakeAbortRef.current = controller;
-    const ready = await waitForBackendReady({
-      onProgress: setWakeState,
-      signal: controller.signal,
-    });
-    if (ready && !controller.signal.aborted) {
-      setBanner({
-        tone: "success",
-        title: "Security service is ready",
-        message: "The server finished starting up. Click Sign in to continue.",
-      });
-    }
-  };
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   const validate = (): LoginErrors => {
     const next: LoginErrors = {};
@@ -203,6 +172,7 @@ function LoginInner() {
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (submitting) return;
     setResendMessage(null);
 
     const nextErrors = validate();
@@ -217,12 +187,16 @@ function LoginInner() {
     try {
       const signedInUser = await login(email.trim().toLowerCase(), password);
       setPassword("");
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
       router.push(getSafeRedirectTarget(signedInUser.role, requestedNext));
     } catch (err) {
-      setBanner(classifyLoginError(err));
       if (isTransientError(err)) {
-        void triggerWakeCheck();
+        // Keep form values in memory, never auto-replay POST login, and show only
+        // the single unified BackendStartupBanner ("Connecting to CampusGuard").
+        setBanner(null);
+        void ensureBackendReady({ force: true });
+      } else {
+        setBanner(classifyLoginError(err));
       }
     } finally {
       setSubmitting(false);
@@ -373,7 +347,8 @@ function LoginInner() {
 
             <BackendStartupBanner
               wakeState={wakeState}
-              onRetry={() => void triggerWakeCheck()}
+              showImmediately={false}
+              onRetry={() => void retryBackendConnection()}
             />
 
             <form

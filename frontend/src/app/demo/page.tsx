@@ -13,7 +13,10 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { LandingNavbar } from "@/components/landing/landing-navbar";
 import { MotionReveal } from "@/components/motion/primitives";
 import { Badge } from "@/components/ui/badge";
@@ -25,12 +28,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { ApiError } from "@/lib/api";
+import {
+  ApiError,
+  getExplicitServerDetail,
+  isTransientError,
+} from "@/lib/api";
 import { type DemoConfigResponse, getDemoConfig } from "@/lib/api/demo";
 import {
+  ensureBackendReady,
   fetchWithColdStartRecovery,
-  INITIAL_WAKE_STATE,
-  type BackendWakeState,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
@@ -117,8 +124,7 @@ function DemoSelectionContent() {
   const [config, setConfig] = useState<DemoConfigResponse | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   const [startWithTour, setStartWithTour] = useState(true);
   const [startingRole, setStartingRole] = useState<DemoRoleChoice | null>(null);
@@ -127,22 +133,17 @@ function DemoSelectionContent() {
   const loadConfig = useCallback(async () => {
     setConfigLoading(true);
     setConfigError(null);
-    setWakeState(INITIAL_WAKE_STATE);
     try {
-      const cfg = await fetchWithColdStartRecovery(
-        () => getDemoConfig(),
-        {
-          onProgress: (state) => setWakeState(state),
-        },
-      );
+      const cfg = await fetchWithColdStartRecovery(() => getDemoConfig());
       setConfig(cfg);
-      setWakeState(INITIAL_WAKE_STATE);
     } catch (err) {
-      setConfigError(
-        err instanceof ApiError
-          ? err.detail
-          : "Unable to check live demo availability right now.",
-      );
+      if (!isTransientError(err)) {
+        setConfigError(
+          err instanceof ApiError
+            ? err.detail
+            : "Unable to check live demo availability right now.",
+        );
+      }
     } finally {
       setConfigLoading(false);
     }
@@ -154,23 +155,21 @@ function DemoSelectionContent() {
 
     fetchWithColdStartRecovery(() => getDemoConfig(controller.signal), {
       signal: controller.signal,
-      onProgress: (state) => {
-        if (active) setWakeState(state);
-      },
     })
       .then((cfg) => {
         if (!active) return;
         setConfig(cfg);
-        setWakeState(INITIAL_WAKE_STATE);
         setConfigError(null);
       })
       .catch((err) => {
         if (!active || controller.signal.aborted) return;
-        setConfigError(
-          err instanceof ApiError
-            ? err.detail
-            : "Unable to check live demo availability right now.",
-        );
+        if (!isTransientError(err)) {
+          setConfigError(
+            err instanceof ApiError
+              ? err.detail
+              : "Unable to check live demo availability right now.",
+          );
+        }
       })
       .finally(() => {
         if (active) setConfigLoading(false);
@@ -193,19 +192,15 @@ function DemoSelectionContent() {
       });
       router.replace("/app");
     } catch (err) {
-      if (err instanceof ApiError) {
-        const rawJsonDetail =
-          err.rawDetail &&
-          typeof err.rawDetail === "object" &&
-          "detail" in err.rawDetail &&
-          typeof (err.rawDetail as { detail?: unknown }).detail === "string"
-            ? (err.rawDetail as { detail: string }).detail
-            : null;
-        if (err.status === 503 && rawJsonDetail) {
-          setStartError(rawJsonDetail);
-        } else {
-          setStartError(err.detail);
-        }
+      const explicitDetail = getExplicitServerDetail(err);
+      if (err instanceof ApiError && err.status === 503 && explicitDetail) {
+        setStartError(explicitDetail);
+      } else if (isTransientError(err)) {
+        // Never auto-replay POST /api/demo/start; show only unified connection status.
+        setStartError(null);
+        void ensureBackendReady({ force: true });
+      } else if (err instanceof ApiError) {
+        setStartError(err.detail);
       } else {
         setStartError(
           "Unable to initialize your isolated demo workspace right now. Please retry.",
@@ -242,8 +237,12 @@ function DemoSelectionContent() {
         <div className="mt-6 space-y-3">
           <BackendStartupBanner
             wakeState={wakeState}
-            onRetry={() => void loadConfig()}
-            contextLabel="demo workspace service"
+            showImmediately={false}
+            onRetry={() => {
+              void retryBackendConnection().then((ok) => {
+                if (ok) void loadConfig();
+              });
+            }}
           />
 
           {expiredNotice && (
@@ -256,7 +255,7 @@ function DemoSelectionContent() {
             </div>
           )}
 
-          {configError && wakeState.status !== "waking" && (
+          {configError && wakeState.status !== "connecting" && (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger"

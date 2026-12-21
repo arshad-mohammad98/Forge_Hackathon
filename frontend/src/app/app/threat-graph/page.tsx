@@ -27,7 +27,10 @@ import {
   ZoomOut,
 } from "lucide-react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { PageHeader } from "@/components/app/page-header";
 import {
   CardGridSkeleton,
@@ -63,8 +66,7 @@ import { listInstitutionDepartments } from "@/lib/api/admin-incidents";
 import { getDemoDepartments } from "@/lib/api/demo";
 import {
   fetchWithColdStartRecovery,
-  INITIAL_WAKE_STATE,
-  type BackendWakeState,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import {
   getThreatGraph,
@@ -145,7 +147,7 @@ function ThreatGraphContent() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [wakeState, setWakeState] = useState<BackendWakeState>(INITIAL_WAKE_STATE);
+  const wakeState = useBackendReadiness();
 
   // Interactive selection & hover state
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -211,7 +213,7 @@ function ThreatGraphContent() {
             },
             signal,
           ),
-        { onProgress: setWakeState, signal },
+        { signal },
       );
     },
     [
@@ -227,7 +229,6 @@ function ThreatGraphContent() {
   const applyGraphSnapshot = useCallback((res: ThreatGraphResponse) => {
     setError(null);
     setData(res);
-    setWakeState(INITIAL_WAKE_STATE);
     setSelectedNodeId((prev) =>
       prev && res.nodes.some((n) => n.id === prev) ? prev : null,
     );
@@ -272,7 +273,6 @@ function ThreatGraphContent() {
         setLoading(true);
       }
       setError(null);
-      setWakeState(INITIAL_WAKE_STATE);
 
       try {
         const res = await fetchGraphSnapshot();
@@ -493,8 +493,12 @@ function ThreatGraphContent() {
 
       <BackendStartupBanner
         wakeState={wakeState}
-        contextLabel="threat correlation graph"
-        onRetry={() => void loadGraph()}
+        showImmediately={false}
+        onRetry={() => {
+          void retryBackendConnection().then((ok) => {
+            if (ok) void loadGraph();
+          });
+        }}
       />
 
       {/* Top 4 Metrics */}

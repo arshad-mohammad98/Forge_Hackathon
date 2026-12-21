@@ -62,6 +62,9 @@ export function isTransientError(error: unknown): boolean {
   }
   if (error instanceof Error) {
     if (error.name === "AbortError") {
+      return false;
+    }
+    if (error.name === "TimeoutError") {
       return true;
     }
     const lower = error.message.toLowerCase();
@@ -70,10 +73,28 @@ export function isTransientError(error: unknown): boolean {
       lower.includes("networkerror") ||
       lower.includes("load failed") ||
       lower.includes("network request failed") ||
-      lower.includes("timed out")
+      lower.includes("timed out") ||
+      lower.includes("econnrefused") ||
+      lower.includes("econnreset") ||
+      lower.includes("network changed")
     );
   }
   return false;
+}
+
+export function getExplicitServerDetail(error: unknown): string | null {
+  if (!(error instanceof ApiError)) {
+    return null;
+  }
+  if (
+    error.rawDetail &&
+    typeof error.rawDetail === "object" &&
+    "detail" in error.rawDetail &&
+    typeof (error.rawDetail as { detail?: unknown }).detail === "string"
+  ) {
+    return (error.rawDetail as { detail: string }).detail;
+  }
+  return null;
 }
 
 export interface ApiAuthHandlers {
@@ -286,9 +307,13 @@ async function apiFetchRaw(
       }
     }
 
+    let didTimeout = false;
     const timeoutId =
       timeoutMs > 0
-        ? setTimeout(() => controller.abort(), timeoutMs)
+        ? setTimeout(() => {
+            didTimeout = true;
+            controller.abort();
+          }, timeoutMs)
         : undefined;
 
     try {
@@ -298,6 +323,11 @@ async function apiFetchRaw(
         credentials: "include",
         signal: controller.signal,
       });
+    } catch (err) {
+      if (didTimeout && !callerSignal?.aborted) {
+        throw new ApiError(504, CALM_TRANSIENT_MESSAGE, {}, undefined, true);
+      }
+      throw err;
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       callerSignal?.removeEventListener("abort", onCallerAbort);
@@ -380,7 +410,7 @@ export async function getBackendReadiness(
     cache: "no-store",
     skipAuth: true,
     skipAuthRedirect: true,
-    timeoutMs: 12_000,
+    timeoutMs: 10_000,
     signal,
   });
 }

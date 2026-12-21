@@ -23,6 +23,10 @@ import {
 } from "recharts";
 
 import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
+import {
   MotionCountUp,
   MotionFeedbackBanner,
   useSafeReducedMotion,
@@ -58,6 +62,10 @@ import {
   getAdminRecentActivity,
   type RecentActivityItem,
 } from "@/lib/api/dashboard";
+import {
+  fetchWithColdStartRecovery,
+  retryBackendConnection,
+} from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
 
 function formatShortDate(isoDate: string): string {
@@ -84,6 +92,7 @@ function formatDepartmentAxisLabel(name: string): string {
 
 function AdminDashboardContent() {
   const prefersReduced = useSafeReducedMotion();
+  const wakeState = useBackendReadiness();
   const [mounted, setMounted] = useState(false);
   const [summary, setSummary] = useState<DashboardSummaryResponse | null>(null);
   const [timeseries, setTimeseries] = useState<DashboardTimeseriesResponse | null>(
@@ -111,19 +120,24 @@ function AdminDashboardContent() {
       setRefreshing(true);
     }
     try {
-      const [sumRes, tsRes, deptRes, actRes] = await Promise.all([
-        getAdminDashboardSummary(),
-        getAdminDashboardTimeseries(30),
-        getAdminDepartmentRisk(),
-        getAdminRecentActivity(),
-      ]);
+      const [sumRes, tsRes, deptRes, actRes] = await fetchWithColdStartRecovery(
+        () =>
+          Promise.all([
+            getAdminDashboardSummary(),
+            getAdminDashboardTimeseries(30),
+            getAdminDepartmentRisk(),
+            getAdminRecentActivity(),
+          ]),
+      );
       setSummary(sumRes);
       setTimeseries(tsRes);
       setDepartments(deptRes);
       setActivity(actRes);
       setError(null);
     } catch (err) {
-      setError(err);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -132,12 +146,17 @@ function AdminDashboardContent() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getAdminDashboardSummary(),
-      getAdminDashboardTimeseries(30),
-      getAdminDepartmentRisk(),
-      getAdminRecentActivity(),
-    ])
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () =>
+        Promise.all([
+          getAdminDashboardSummary(),
+          getAdminDashboardTimeseries(30),
+          getAdminDepartmentRisk(),
+          getAdminRecentActivity(),
+        ]),
+      { signal: controller.signal },
+    )
       .then(([sumRes, tsRes, deptRes, actRes]) => {
         if (!active) return;
         setSummary(sumRes);
@@ -147,7 +166,9 @@ function AdminDashboardContent() {
         setError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setError(err);
       })
       .finally(() => {
@@ -156,6 +177,7 @@ function AdminDashboardContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
@@ -203,6 +225,15 @@ function AdminDashboardContent() {
   if (loading) {
     return (
       <div className="flex flex-col gap-6">
+        <BackendStartupBanner
+          wakeState={wakeState}
+          showImmediately={false}
+          onRetry={() => {
+            void retryBackendConnection().then((ok) => {
+              if (ok) void loadDashboard(true);
+            });
+          }}
+        />
         <div className="skeleton-shimmer h-16 rounded-md" />
         <CardGridSkeleton count={4} />
         <TableRowsSkeleton rows={5} />

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 
+import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -13,6 +14,7 @@ import {
 } from "@/components/ui/card";
 import { ApiError, isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
+import { retryBackendConnection } from "@/lib/api/readiness";
 
 export function formatPortalDateTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -73,6 +75,32 @@ export function PortalErrorState({
   const isForbidden = status === 403;
   const isNotFound = status === 404;
   const transient = isTransientError(error);
+
+  if (transient) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4 py-8">
+        <BackendStartupBanner
+          onRetry={() => {
+            void retryBackendConnection().then((ready) => {
+              if (ready) {
+                onRetry?.();
+              }
+            });
+          }}
+        />
+        <div className="flex flex-wrap gap-3">
+          <Link href={backHref} className={buttonVariants({ variant: "outline" })}>
+            {backLabel}
+          </Link>
+          {onRetry && (
+            <Button type="button" variant="default" onClick={onRetry}>
+              Retry
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   const title = isForbidden
     ? "Not authorized"

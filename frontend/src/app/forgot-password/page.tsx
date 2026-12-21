@@ -1,10 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,9 +24,9 @@ import { isTransientError } from "@/lib/api";
 import { formatApiError } from "@/lib/api/error-messages";
 import { requestPasswordReset } from "@/lib/api/evaluation";
 import {
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
-  type BackendWakeState,
+  ensureBackendReady,
+  markBackendReady,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
@@ -35,15 +38,7 @@ export default function ForgotPasswordPage() {
   const [submitting, setSubmitting] = useState(false);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
-  const wakeAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      wakeAbortRef.current?.abort();
-    };
-  }, []);
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -66,23 +61,13 @@ export default function ForgotPasswordPage() {
     try {
       const res = await requestPasswordReset(normalized);
       setSubmittedMessage(res.message);
-      setWakeState(INITIAL_WAKE_STATE);
+      markBackendReady();
     } catch (err) {
       if (isTransientError(err)) {
-        setErrorMessage(
-          "The security service is starting up. Wait for readiness below, then try again.",
-        );
-        wakeAbortRef.current?.abort();
-        const controller = new AbortController();
-        wakeAbortRef.current = controller;
-        void waitForBackendReady({
-          onProgress: (state) => {
-            if (!controller.signal.aborted) {
-              setWakeState(state);
-            }
-          },
-          signal: controller.signal,
-        });
+        // Keep entered email in memory, never auto-replay POST, and show only
+        // the single unified BackendStartupBanner ("Connecting to CampusGuard").
+        setErrorMessage(null);
+        void ensureBackendReady({ force: true });
       } else {
         setErrorMessage(
           formatApiError(
@@ -133,19 +118,8 @@ export default function ForgotPasswordPage() {
           <CardContent className="flex flex-col gap-5">
             <BackendStartupBanner
               wakeState={wakeState}
-              onRetry={() => {
-                wakeAbortRef.current?.abort();
-                const controller = new AbortController();
-                wakeAbortRef.current = controller;
-                void waitForBackendReady({
-                  onProgress: (state) => {
-                    if (!controller.signal.aborted) {
-                      setWakeState(state);
-                    }
-                  },
-                  signal: controller.signal,
-                });
-              }}
+              showImmediately={false}
+              onRetry={() => void retryBackendConnection()}
             />
 
             <AnimatePresence initial={false}>

@@ -1,11 +1,14 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
-import { BackendStartupBanner } from "@/components/app/backend-startup-banner";
+import {
+  BackendStartupBanner,
+  useBackendReadiness,
+} from "@/components/app/backend-startup-banner";
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
@@ -38,10 +41,10 @@ import {
   getEvaluationConfig,
 } from "@/lib/api/evaluation";
 import {
+  ensureBackendReady,
   fetchWithColdStartRecovery,
-  INITIAL_WAKE_STATE,
-  waitForBackendReady,
-  type BackendWakeState,
+  markBackendReady,
+  retryBackendConnection,
 } from "@/lib/api/readiness";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
@@ -195,15 +198,7 @@ function RegisterContent() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
-  const [wakeState, setWakeState] =
-    useState<BackendWakeState>(INITIAL_WAKE_STATE);
-  const wakeAbortRef = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    return () => {
-      wakeAbortRef.current?.abort();
-    };
-  }, []);
+  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -267,19 +262,11 @@ function RegisterContent() {
     });
 
   const handleRetryInstitutions = async () => {
-    wakeAbortRef.current?.abort();
-    const controller = new AbortController();
-    wakeAbortRef.current = controller;
     setInstitutionsLoading(true);
     setInstitutionsError(null);
-    setWakeState(INITIAL_WAKE_STATE);
     try {
-      const data = await fetchWithColdStartRecovery(fetchInstitutions, {
-        onProgress: setWakeState,
-        signal: controller.signal,
-      });
+      const data = await fetchWithColdStartRecovery(fetchInstitutions);
       setInstitutions(data);
-      setWakeState(INITIAL_WAKE_STATE);
     } catch (err) {
       setInstitutionsError(
         formatApiError(
@@ -297,19 +284,16 @@ function RegisterContent() {
     setDepartmentsLoading(true);
     setDepartmentsError(null);
     try {
-      const data = await fetchWithColdStartRecovery(
-        () =>
-          apiFetch<DepartmentOption[]>(
-            `/api/institutions/${form.institutionId}/departments`,
-            {
-              skipAuth: true,
-              skipAuthRedirect: true,
-            },
-          ),
-        { onProgress: setWakeState },
+      const data = await fetchWithColdStartRecovery(() =>
+        apiFetch<DepartmentOption[]>(
+          `/api/institutions/${form.institutionId}/departments`,
+          {
+            skipAuth: true,
+            skipAuthRedirect: true,
+          },
+        ),
       );
       setDepartments(data);
-      setWakeState(INITIAL_WAKE_STATE);
     } catch (err) {
       setDepartments([]);
       setDepartmentsError(
@@ -326,18 +310,12 @@ function RegisterContent() {
   useEffect(() => {
     const controller = new AbortController();
     fetchWithColdStartRecovery(fetchInstitutions, {
-      onProgress: (state) => {
-        if (!controller.signal.aborted) {
-          setWakeState(state);
-        }
-      },
       signal: controller.signal,
     })
       .then((data) => {
         if (!controller.signal.aborted) {
           setInstitutions(data);
           setInstitutionsError(null);
-          setWakeState(INITIAL_WAKE_STATE);
         }
       })
       .catch((err) => {
@@ -377,11 +355,6 @@ function RegisterContent() {
           },
         ),
       {
-        onProgress: (state) => {
-          if (!controller.signal.aborted) {
-            setWakeState(state);
-          }
-        },
         signal: controller.signal,
       },
     )
@@ -389,7 +362,6 @@ function RegisterContent() {
         if (!controller.signal.aborted) {
           setDepartments(data);
           setDepartmentsError(null);
-          setWakeState(INITIAL_WAKE_STATE);
         }
       })
       .catch((err) => {
@@ -661,6 +633,7 @@ function RegisterContent() {
       setSubmittedEmail(emailNormalized);
       setSubmittedResult(response);
       setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      markBackendReady();
       // Clear sensitive password inputs immediately from state after registration.
       setForm((prev) => ({
         ...prev,
@@ -670,20 +643,10 @@ function RegisterContent() {
       }));
     } catch (err) {
       if (isTransientError(err)) {
-        setServerError(
-          "The security service is waking up from inactivity and your registration was not repeated automatically. Wait for readiness below, then submit again.",
-        );
-        wakeAbortRef.current?.abort();
-        const controller = new AbortController();
-        wakeAbortRef.current = controller;
-        void waitForBackendReady({
-          onProgress: (state) => {
-            if (!controller.signal.aborted) {
-              setWakeState(state);
-            }
-          },
-          signal: controller.signal,
-        });
+        // Keep form values in memory, never auto-replay POST registration, and show
+        // only the unified BackendStartupBanner ("Connecting to CampusGuard").
+        setServerError(null);
+        void ensureBackendReady({ force: true });
       } else if (err instanceof ApiError) {
         const mapped = mapBackendFieldErrors(err.fieldErrors, selectedRole);
         if (Object.keys(mapped).length > 0) {
@@ -871,10 +834,20 @@ function RegisterContent() {
 
             <BackendStartupBanner
               wakeState={wakeState}
-              onRetry={() => void handleRetryInstitutions()}
+              showImmediately={false}
+              onRetry={() => {
+                void retryBackendConnection().then((ok) => {
+                  if (ok) {
+                    void handleRetryInstitutions();
+                    if (evalConfigError) {
+                      void handleRetryEvaluationConfig();
+                    }
+                  }
+                });
+              }}
             />
 
-            {institutionsError && (
+            {institutionsError && wakeState.status !== "connecting" && (
               <div
                 role="alert"
                 className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-sm sm:flex-row sm:items-center"

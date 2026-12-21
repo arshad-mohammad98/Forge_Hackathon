@@ -1,75 +1,193 @@
 "use client";
 
-import { RefreshCw } from "lucide-react";
+import { useEffect, useSyncExternalStore } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { cn } from "cn";
 
 import { Button } from "@/components/ui/button";
-import type { BackendWakeState } from "@/lib/api/readiness";
+import {
+  getReadinessSnapshot,
+  getServerReadinessSnapshot,
+  initiateInitialReadinessCheck,
+  retainReadinessConsumer,
+  retryBackendConnection,
+  subscribeReadiness,
+  type BackendWakeState,
+} from "@/lib/api/readiness";
 
-interface BackendStartupBannerProps {
-  wakeState: BackendWakeState;
-  onRetry: () => void;
-  contextLabel?: string;
+export function formatElapsedTime(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  if (mins === 0) {
+    return `${secs}s`;
+  }
+  return `${mins}m ${String(secs).padStart(2, "0")}s`;
+}
+
+export interface UseBackendReadinessOptions {
+  /** Trigger one deduplicated session-initial check when the page mounts cleanly. */
+  autoCheckOnMount?: boolean;
 }
 
 /**
- * Calm, non-technical status banner displayed only when the backend needs
- * cold-start wake-up time after inactivity on free hosting.
+ * Subscribe to the shared backend readiness coordinator without duplicate polling loops.
+ */
+export function useBackendReadiness(
+  options: UseBackendReadinessOptions = {},
+): BackendWakeState {
+  const autoCheckOnMount = Boolean(options.autoCheckOnMount);
+  const snapshot = useSyncExternalStore(
+    subscribeReadiness,
+    getReadinessSnapshot,
+    getServerReadinessSnapshot,
+  );
+
+  useEffect(() => {
+    const release = retainReadinessConsumer();
+    if (autoCheckOnMount) {
+      void initiateInitialReadinessCheck();
+    }
+    return () => {
+      release();
+    };
+  }, [autoCheckOnMount]);
+
+  return snapshot;
+}
+
+interface BackendStartupBannerProps {
+  /** Optional explicit snapshot override; omit to read the shared readiness coordinator directly. */
+  wakeState?: BackendWakeState;
+  /** Optional callback triggered after a manual retry connection attempt completes or begins. */
+  onRetry?: () => void;
+  /** When false (e.g. landing page initial check), stay hidden until wake takes >=1s or hits a transient error. */
+  showImmediately?: boolean;
+  /** Optional contextual wording suffix; copy always maintains calm CampusGuard identity. */
+  contextLabel?: string;
+  className?: string;
+}
+
+/**
+ * Single unified cold-start connection status component displayed across CampusGuard.
+ * Replaces duplicate warning banners, updates elapsed recovery time cleanly up to two
+ * minutes, removes itself automatically once ready, and offers manual retry after timeout.
  */
 export function BackendStartupBanner({
-  wakeState,
+  wakeState: overrideState,
   onRetry,
-  contextLabel = "security service",
+  showImmediately = true,
+  className,
 }: BackendStartupBannerProps) {
+  const sharedState = useBackendReadiness();
+  const wakeState = overrideState ?? sharedState;
+
   if (wakeState.status === "idle" || wakeState.status === "ready") {
     return null;
   }
 
-  const isWaking = wakeState.status === "waking";
-  const progressPct = isWaking
-    ? Math.min(100, Math.round((wakeState.attempt / wakeState.maxAttempts) * 100))
+  const isConnecting = wakeState.status === "connecting";
+
+  if (
+    !showImmediately &&
+    isConnecting &&
+    wakeState.attempt <= 1 &&
+    wakeState.elapsedSeconds < 1 &&
+    wakeState.lastErrorStatus === null
+  ) {
+    return null;
+  }
+
+  const progressPct = isConnecting
+    ? Math.min(
+        96,
+        Math.max(
+          4,
+          Math.round((wakeState.elapsedMs / Math.max(1, wakeState.maxWindowMs)) * 100),
+        ),
+      )
     : 100;
+
+  const handleManualRetry = () => {
+    if (onRetry) {
+      onRetry();
+      return;
+    }
+    void retryBackendConnection();
+  };
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={
-        isWaking
-          ? "rounded-md border border-primary/25 bg-primary-tint p-3.5 text-sm text-foreground"
-          : "rounded-md border border-warning/30 bg-warning-subtle p-3.5 text-sm text-foreground"
-      }
+      data-testid="backend-connection-status"
+      className={cn(
+        isConnecting
+          ? "rounded-lg border border-primary/25 bg-primary-tint p-4 text-sm text-foreground shadow-sm"
+          : "rounded-lg border border-warning/35 bg-warning-subtle p-4 text-sm text-foreground shadow-sm",
+        className,
+      )}
     >
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div className="space-y-1">
-          <p className="font-medium text-foreground">
-            {isWaking
-              ? `Starting ${contextLabel}`
-              : `${contextLabel.charAt(0).toUpperCase() + contextLabel.slice(1)} is taking longer than expected`}
-          </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {isWaking
-              ? `Free hosting puts inactive servers to sleep and can take 20 to 40 seconds to wake up. Checking readiness (attempt ${wakeState.attempt} of ${wakeState.maxAttempts})...`
-              : "The server may still be initializing. Wait a few seconds and retry without refreshing the form."}
-          </p>
+        <div className="flex items-start gap-3">
+          {isConnecting ? (
+            <Loader2
+              className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          ) : (
+            <RefreshCw
+              className="mt-0.5 size-4 shrink-0 text-warning"
+              strokeWidth={1.75}
+              aria-hidden="true"
+            />
+          )}
+
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold text-foreground">
+                {isConnecting
+                  ? "Connecting to CampusGuard"
+                  : "Unable to connect to CampusGuard"}
+              </p>
+              <span
+                className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
+                data-testid="backend-connection-elapsed"
+              >
+                {formatElapsedTime(wakeState.elapsedSeconds)} elapsed
+              </span>
+            </div>
+
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {isConnecting
+                ? "The security service is starting. This may take up to two minutes."
+                : "The security service did not finish starting within two minutes. Your entered values remain intact — check your connection and try again."}
+            </p>
+          </div>
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={isWaking}
-          onClick={onRetry}
-          className="shrink-0"
-        >
-          <RefreshCw className="size-3.5" strokeWidth={1.5} />
-          {isWaking ? "Checking..." : "Retry connection"}
-        </Button>
+        {!isConnecting && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleManualRetry}
+            className="shrink-0"
+          >
+            <RefreshCw className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+            Retry connection
+          </Button>
+        )}
       </div>
 
-      {isWaking && (
-        <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface">
+      {isConnecting && (
+        <div
+          aria-hidden="true"
+          className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface"
+        >
           <div
-            className="h-full bg-primary transition-all duration-300"
+            className="h-full bg-primary transition-[width] duration-300"
             style={{ width: `${progressPct}%` }}
           />
         </div>
