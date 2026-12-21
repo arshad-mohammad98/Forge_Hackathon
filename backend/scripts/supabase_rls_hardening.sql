@@ -33,6 +33,8 @@ ALTER TABLE IF EXISTS public.notifications ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.login_anomalies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.scan_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.demo_workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.consent_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.privacy_grievances ENABLE ROW LEVEL SECURITY;
 
 -- Restrict table-level Data API grants and future table/sequence defaults strictly for CampusGuard tables.
 DO $$
@@ -58,7 +60,9 @@ DECLARE
         'notifications',
         'login_anomalies',
         'scan_results',
-        'demo_workspaces'
+        'demo_workspaces',
+        'consent_records',
+        'privacy_grievances'
     ];
     tbl_name TEXT;
     has_anon BOOLEAN;

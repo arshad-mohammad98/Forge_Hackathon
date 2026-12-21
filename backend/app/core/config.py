@@ -179,6 +179,18 @@ class Settings(BaseSettings):
     PASSWORD_RESET_TOKEN_TTL: int = Field(default=30, ge=5, le=120)  # minutes
     RESEND_VERIFICATION_COOLDOWN_SECONDS: int = Field(default=60, ge=10, le=600)
 
+    # Privacy, DPDP readiness retention windows, and Grievance Officer metadata
+    PRIVACY_POLICY_VERSION: str = "dpdp-readiness-v1"
+    PRIVACY_CONTACT_EMAIL: str = "privacy-desk@campusguard.example.test"
+    GRIEVANCE_OFFICER_NAME: str = "CampusGuard Privacy & Grievance Desk (Prototype)"
+    GRIEVANCE_OFFICER_EMAIL: str = "grievance-officer@campusguard.example.test"
+    GRIEVANCE_RESPONSE_SLA_HOURS: int = Field(default=48, ge=1, le=720)
+    RETENTION_LOGIN_HISTORY_DAYS: int = Field(default=90, ge=7, le=3650)
+    RETENTION_SCAN_RESULTS_DAYS: int = Field(default=180, ge=7, le=3650)
+    RETENTION_NOTIFICATIONS_DAYS: int = Field(default=90, ge=7, le=3650)
+    RETENTION_REVOKED_TOKENS_DAYS: int = Field(default=30, ge=1, le=365)
+    RETENTION_CLOSED_INCIDENTS_DAYS: int = Field(default=365, ge=30, le=3650)
+
     @property
     def APP_ENV(self) -> str:
         """Backward-compatible alias for ENV."""

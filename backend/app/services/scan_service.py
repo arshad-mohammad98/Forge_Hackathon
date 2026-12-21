@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.ai.explainer import explain
 from app.core.config import settings
+from app.core.privacy import can_send_content_to_external_ai
 from app.ml.features import FEATURE_NAMES
 from app.models import ScanInputType, ScanResult, User
 from app.schemas.scan import (
@@ -76,10 +77,15 @@ def run_user_scan(
     raw_text = _build_storage_text(content=payload.content, url=payload.url)
     preview = raw_text[:MAX_PREVIEW_CHARS]
     digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
-    allow_llm = (
-        (not user.is_demo and not user.is_evaluation)
-        or (user.is_demo and settings.DEMO_ALLOW_EXTERNAL_LLM)
-        or (user.is_evaluation and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+    allow_llm = can_send_content_to_external_ai(
+        is_minor=user.is_minor,
+        ai_redacted_llm_consent=user.ai_redacted_llm_consent,
+        consent_withdrawn_at=user.consent_withdrawn_at,
+        erased_at=user.erased_at,
+        is_demo=user.is_demo,
+        is_evaluation=user.is_evaluation,
+        demo_allow_external_llm=settings.DEMO_ALLOW_EXTERNAL_LLM,
+        evaluation_allow_external_llm=settings.EVALUATION_ALLOW_EXTERNAL_LLM,
     )
     explanation = explain(analysis, raw_text, allow_llm=allow_llm)
     serialized_signals = [sig.model_dump() for sig in analysis.signals]

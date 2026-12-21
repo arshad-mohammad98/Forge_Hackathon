@@ -40,7 +40,12 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None:
         raise auth_error
-    if not user.email_verified or user.status != AccountStatus.ACTIVE:
+    if (
+        not user.email_verified
+        or user.status != AccountStatus.ACTIVE
+        or user.erased_at is not None
+        or user.consent_withdrawn_at is not None
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Account is inactive or suspended.",

@@ -48,10 +48,22 @@ class _BaseRegisterRequest(BaseModel):
     confirm_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
     institution_id: str = Field(min_length=1, max_length=36)
     phone: str | None = Field(default=None, max_length=32)
+    ai_redacted_llm_consent: bool = False
+    optional_analytics_consent: bool = False
+    is_minor: bool = False
+    guardian_consent_confirmed: bool = False
+    guardian_email: str | None = Field(default=None, max_length=320)
 
     @field_validator("email")
     @classmethod
     def validate_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+    @field_validator("guardian_email")
+    @classmethod
+    def validate_optional_guardian_email(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
         return _validate_and_normalize_email(value)
 
     @field_validator("phone")
@@ -70,6 +82,15 @@ class _BaseRegisterRequest(BaseModel):
     def validate_passwords_match(self) -> "_BaseRegisterRequest":
         if self.password != self.confirm_password:
             raise ValueError("confirm_password must match password.")
+        if self.is_minor:
+            if not self.guardian_consent_confirmed:
+                raise ValueError(
+                    "Verifiable parent or legal guardian consent is required for users under 18."
+                )
+            if self.ai_redacted_llm_consent or self.optional_analytics_consent:
+                raise ValueError(
+                    "Optional external AI sharing and optional tracking cannot be enabled for accounts under 18."
+                )
         return self
 
 
@@ -182,6 +203,12 @@ class UserSummary(BaseModel):
     is_demo: bool = False
     is_evaluation: bool = False
     phone: str | None
+    consented_at: datetime | None = None
+    ai_redacted_llm_consent: bool = False
+    optional_analytics_consent: bool = False
+    is_minor: bool = False
+    guardian_consent_confirmed: bool = False
+    consent_withdrawn_at: datetime | None = None
     last_login_at: datetime | None
     created_at: datetime
 
@@ -258,10 +285,22 @@ class EvaluationRegister(BaseModel):
     password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
     confirm_password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=128)
     accepted_notice: bool
+    ai_redacted_llm_consent: bool = False
+    optional_analytics_consent: bool = False
+    is_minor: bool = False
+    guardian_consent_confirmed: bool = False
+    guardian_email: str | None = Field(default=None, max_length=320)
 
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+    @field_validator("guardian_email")
+    @classmethod
+    def validate_optional_guardian_email(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
         return _validate_and_normalize_email(value)
 
     @field_validator("password")
@@ -277,6 +316,15 @@ class EvaluationRegister(BaseModel):
             raise ValueError(
                 "You must accept the hackathon evaluation terms and notice to register."
             )
+        if self.is_minor:
+            if not self.guardian_consent_confirmed:
+                raise ValueError(
+                    "Verifiable parent or legal guardian consent is required for users under 18."
+                )
+            if self.ai_redacted_llm_consent or self.optional_analytics_consent:
+                raise ValueError(
+                    "Optional external AI sharing and optional tracking cannot be enabled for accounts under 18."
+                )
         return self
 
 

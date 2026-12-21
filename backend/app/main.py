@@ -20,6 +20,7 @@ from app.api.notifications import (
     admin_announcements_router,
     router as notifications_router,
 )
+from app.api.privacy import admin_router as admin_privacy_router, router as privacy_router
 from app.api.scan import router as scan_router
 from app.api.threat_graph import router as threat_graph_router
 from app.api.users_admin import router as admin_router, superadmin_router
@@ -29,6 +30,7 @@ from app.core.config import (
     settings,
     validate_runtime_security,
 )
+from app.core.logging_filters import install_logging_privacy_filter
 
 
 def create_app(cfg: Settings | None = None) -> FastAPI:
@@ -38,10 +40,12 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        """Validate critical security settings at application startup."""
+        """Validate critical security settings and install privacy log filter at startup."""
+        install_logging_privacy_filter()
         validate_runtime_security(active_cfg)
         yield
 
+    install_logging_privacy_filter()
     fastapi_app = FastAPI(
         title="Cyber Platform API",
         lifespan=lifespan,
@@ -61,6 +65,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     )
 
     fastapi_app.include_router(health_router, prefix="/api")
+    fastapi_app.include_router(privacy_router, prefix="/api")
     fastapi_app.include_router(auth_router, prefix="/api")
     fastapi_app.include_router(demo_router, prefix="/api")
     fastapi_app.include_router(scan_router, prefix="/api")
@@ -74,6 +79,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     fastapi_app.include_router(admin_dashboard_router, prefix="/api")
     fastapi_app.include_router(admin_audit_router, prefix="/api")
     fastapi_app.include_router(admin_announcements_router, prefix="/api")
+    fastapi_app.include_router(admin_privacy_router, prefix="/api")
     fastapi_app.include_router(threat_graph_router, prefix="/api")
     fastapi_app.include_router(superadmin_router, prefix="/api")
 

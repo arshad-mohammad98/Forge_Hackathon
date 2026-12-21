@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from app.ai.explainer import build_template_explanation, explain
 from app.api.deps import require_institution_record
 from app.core.config import settings
+from app.core.privacy import can_send_content_to_external_ai
 from app.models import (
     AccountStatus,
     Incident,
@@ -1185,12 +1186,20 @@ def populate_incident_ai_summary(*, incident_id: str, db_bind: Engine) -> None:
 
         if analysis is not None:
             inst = bg_db.get(Institution, incident.institution_id)
+            reporter = bg_db.get(User, incident.reporter_id)
             is_demo_inst = bool(inst and inst.is_demo)
             is_eval_inst = bool(inst and inst.is_evaluation)
-            allow_llm = (
-                (not is_demo_inst and not is_eval_inst)
-                or (is_demo_inst and settings.DEMO_ALLOW_EXTERNAL_LLM)
-                or (is_eval_inst and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+            allow_llm = can_send_content_to_external_ai(
+                is_minor=bool(reporter.is_minor) if reporter else False,
+                ai_redacted_llm_consent=(
+                    bool(reporter.ai_redacted_llm_consent) if reporter else False
+                ),
+                consent_withdrawn_at=reporter.consent_withdrawn_at if reporter else None,
+                erased_at=reporter.erased_at if reporter else None,
+                is_demo=is_demo_inst,
+                is_evaluation=is_eval_inst,
+                demo_allow_external_llm=settings.DEMO_ALLOW_EXTERNAL_LLM,
+                evaluation_allow_external_llm=settings.EVALUATION_ALLOW_EXTERNAL_LLM,
             )
             try:
                 summary = explain(analysis, raw_text, allow_llm=allow_llm)
@@ -1226,10 +1235,18 @@ def reanalyze_incident(
     )
     raw_text = _combined_incident_text(incident.description, incident.suspicious_url)
     analysis = analyze_content(incident.description, incident.suspicious_url or "")
-    allow_llm = (
-        (not actor.is_demo and not actor.is_evaluation)
-        or (actor.is_demo and settings.DEMO_ALLOW_EXTERNAL_LLM)
-        or (actor.is_evaluation and settings.EVALUATION_ALLOW_EXTERNAL_LLM)
+    reporter = incident.reporter
+    allow_llm = can_send_content_to_external_ai(
+        is_minor=bool(reporter.is_minor) if reporter else False,
+        ai_redacted_llm_consent=(
+            bool(reporter.ai_redacted_llm_consent) if reporter else False
+        ),
+        consent_withdrawn_at=reporter.consent_withdrawn_at if reporter else None,
+        erased_at=reporter.erased_at if reporter else None,
+        is_demo=bool(actor.is_demo or (reporter and reporter.is_demo)),
+        is_evaluation=bool(actor.is_evaluation or (reporter and reporter.is_evaluation)),
+        demo_allow_external_llm=settings.DEMO_ALLOW_EXTERNAL_LLM,
+        evaluation_allow_external_llm=settings.EVALUATION_ALLOW_EXTERNAL_LLM,
     )
     try:
         summary = explain(analysis, raw_text, allow_llm=allow_llm)

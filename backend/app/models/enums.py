@@ -114,3 +114,23 @@ class AnomalyStatus(str, Enum):
     OPEN = "open"
     REVIEWED = "reviewed"
     DISMISSED = "dismissed"
+
+
+class PrivacyRequestCategory(str, Enum):
+    """DPDP privacy rights and grievance request categories."""
+
+    ACCESS = "access"
+    CORRECTION = "correction"
+    ERASURE = "erasure"
+    CONSENT_WITHDRAWAL = "consent_withdrawal"
+    MINOR_PROTECTION = "minor_protection"
+    GRIEVANCE = "grievance"
+    OTHER = "other"
+
+
+class GrievanceStatus(str, Enum):
+    """Review workflow statuses for submitted privacy grievances."""
+
+    OPEN = "open"
+    IN_REVIEW = "in_review"
+    RESOLVED = "resolved"

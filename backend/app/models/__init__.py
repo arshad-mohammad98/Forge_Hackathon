@@ -8,6 +8,7 @@ from app.models.email_verification_token import EmailVerificationToken
 from app.models.enums import (
     AccountStatus,
     AnomalyStatus,
+    GrievanceStatus,
     IncidentEventType,
     IncidentSeverity,
     IncidentStatus,
@@ -15,6 +16,7 @@ from app.models.enums import (
     InstitutionType,
     NoteVisibility,
     NotificationType,
+    PrivacyRequestCategory,
     ResolutionOutcome,
     ScanInputType,
     UserRole,
@@ -29,6 +31,7 @@ from app.models.login_anomaly import LoginAnomaly
 from app.models.login_history import LoginHistory
 from app.models.notification import Notification
 from app.models.password_reset_token import PasswordResetToken
+from app.models.privacy import ConsentRecord, PrivacyGrievance
 from app.models.refresh_token import RefreshToken
 from app.models.scan_result import ScanResult
 from app.models.staff_profile import StaffProfile
@@ -40,9 +43,11 @@ __all__ = [
     "AdminInvitation",
     "AnomalyStatus",
     "AuditLog",
+    "ConsentRecord",
     "DemoWorkspace",
     "Department",
     "EmailVerificationToken",
+    "GrievanceStatus",
     "Incident",
     "IncidentAttachment",
     "IncidentCounter",
@@ -60,6 +65,8 @@ __all__ = [
     "Notification",
     "NotificationType",
     "PasswordResetToken",
+    "PrivacyGrievance",
+    "PrivacyRequestCategory",
     "RefreshToken",
     "ResolutionOutcome",
     "ScanInputType",

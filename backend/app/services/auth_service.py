@@ -26,6 +26,7 @@ from app.core.security import (
 from app.models import (
     AccountStatus,
     AdminInvitation,
+    ConsentRecord,
     DemoWorkspace,
     Department,
     EmailVerificationToken,
@@ -222,6 +223,60 @@ def _issue_verification_token(db: Session, user_id: str, now: datetime) -> str:
     return raw_token
 
 
+def _record_registration_consents(
+    db: Session,
+    *,
+    user: User,
+    institution_id: str,
+    core_consented: bool,
+    ai_redacted_llm_consent: bool,
+    optional_analytics_consent: bool,
+    is_minor: bool,
+    guardian_consent_confirmed: bool,
+    source: str,
+) -> None:
+    """Persist granular DPDP consent records for auditability without bundling."""
+    policy_ver = settings.PRIVACY_POLICY_VERSION
+    records = [
+        ConsentRecord(
+            user_id=user.id,
+            institution_id=institution_id,
+            purpose="core_security_processing",
+            granted=core_consented,
+            policy_version=policy_ver,
+            source=source,
+        ),
+        ConsentRecord(
+            user_id=user.id,
+            institution_id=institution_id,
+            purpose="external_ai_redacted",
+            granted=(False if is_minor else ai_redacted_llm_consent),
+            policy_version=policy_ver,
+            source=source,
+        ),
+        ConsentRecord(
+            user_id=user.id,
+            institution_id=institution_id,
+            purpose="optional_analytics",
+            granted=(False if is_minor else optional_analytics_consent),
+            policy_version=policy_ver,
+            source=source,
+        ),
+    ]
+    if is_minor:
+        records.append(
+            ConsentRecord(
+                user_id=user.id,
+                institution_id=institution_id,
+                purpose="guardian_child_consent",
+                granted=guardian_consent_confirmed,
+                policy_version=policy_ver,
+                source=source,
+            )
+        )
+    db.add_all(records)
+
+
 def _create_pending_user(
     db: Session,
     *,
@@ -235,8 +290,15 @@ def _create_pending_user(
     consented: bool,
     now: datetime,
     is_evaluation: bool = False,
+    ai_redacted_llm_consent: bool = False,
+    optional_analytics_consent: bool = False,
+    is_minor: bool = False,
+    guardian_consent_confirmed: bool = False,
+    guardian_email: str | None = None,
 ) -> User:
     """Create a pending_verification user and flush to detect uniqueness conflicts."""
+    effective_ai_consent = False if is_minor else bool(ai_redacted_llm_consent)
+    effective_analytics = False if is_minor else bool(optional_analytics_consent)
     user = User(
         institution_id=institution_id,
         department_id=department_id,
@@ -250,6 +312,13 @@ def _create_pending_user(
         is_evaluation=is_evaluation,
         phone=phone,
         consented_at=now if consented else None,
+        ai_redacted_llm_consent=effective_ai_consent,
+        ai_redacted_llm_consented_at=now if effective_ai_consent else None,
+        optional_analytics_consent=effective_analytics,
+        optional_analytics_consented_at=now if effective_analytics else None,
+        is_minor=is_minor,
+        guardian_consent_confirmed=bool(guardian_consent_confirmed) if is_minor else False,
+        guardian_email=guardian_email if is_minor else None,
     )
     db.add(user)
     try:
@@ -334,6 +403,22 @@ def register_student(
         phone=payload.phone,
         consented=payload.terms_accepted,
         now=now,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        guardian_email=payload.guardian_email,
+    )
+    _record_registration_consents(
+        db,
+        user=user,
+        institution_id=institution.id,
+        core_consented=payload.terms_accepted,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        source="registration_student",
     )
     db.add(
         StudentProfile(
@@ -382,6 +467,22 @@ def register_faculty(
         phone=payload.phone,
         consented=bool(payload.terms_accepted),
         now=now,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        guardian_email=payload.guardian_email,
+    )
+    _record_registration_consents(
+        db,
+        user=user,
+        institution_id=institution.id,
+        core_consented=bool(payload.terms_accepted),
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        source="registration_faculty",
     )
     db.add(
         StaffProfile(
@@ -445,6 +546,22 @@ def register_admin(
         phone=payload.phone,
         consented=bool(payload.terms_accepted),
         now=now,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        guardian_email=payload.guardian_email,
+    )
+    _record_registration_consents(
+        db,
+        user=user,
+        institution_id=institution.id,
+        core_consented=bool(payload.terms_accepted),
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        source="registration_admin",
     )
     db.add(
         StaffProfile(
@@ -641,6 +758,22 @@ def register_evaluation_student(
         consented=payload.accepted_notice,
         now=now,
         is_evaluation=True,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        guardian_email=payload.guardian_email,
+    )
+    _record_registration_consents(
+        db,
+        user=user,
+        institution_id=institution.id,
+        core_consented=payload.accepted_notice,
+        ai_redacted_llm_consent=payload.ai_redacted_llm_consent,
+        optional_analytics_consent=payload.optional_analytics_consent,
+        is_minor=payload.is_minor,
+        guardian_consent_confirmed=payload.guardian_consent_confirmed,
+        source="registration_evaluation",
     )
     enrollment_number = _generate_evaluation_enrollment_number(db, institution.id)
     db.add(
@@ -900,7 +1033,11 @@ def _record_failed_login(
         actor_user_id=user.id if user else None,
         action="auth.login_failed",
         entity_type="user",
-        entity_id=user.id if user else email_attempted,
+        entity_id=(
+            user.id
+            if user
+            else f"unregistered:{hash_token(email_attempted)[:16]}"
+        ),
         metadata={"reason": reason},
         ip_address=ip_address,
     )
@@ -928,6 +1065,7 @@ def login_user(
         user is None
         or not verify_password(payload.password, user.password_hash)
         or user.is_demo
+        or user.erased_at is not None
     ):
         _record_failed_login(
             db,
@@ -941,6 +1079,20 @@ def login_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
+        )
+
+    if user.consent_withdrawn_at is not None:
+        _record_failed_login(
+            db,
+            user=user,
+            email_attempted=payload.email,
+            reason="consent_withdrawn",
+            ip_address=ip_address,
+            user_agent=user_agent,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account data processing consent was withdrawn. Contact Privacy & Grievance support if you wish to re-register.",
         )
 
     if not user.email_verified:
@@ -1101,6 +1253,8 @@ def refresh_session(
         user is None
         or not user.email_verified
         or user.status != AccountStatus.ACTIVE
+        or user.erased_at is not None
+        or user.consent_withdrawn_at is not None
     ):
         token_row.revoked_at = now
         db.commit()
