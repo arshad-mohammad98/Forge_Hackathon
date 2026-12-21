@@ -11,12 +11,15 @@ services:
     runtime: python
     plan: free
     rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    # Provision pinned ML artifacts from private Supabase `ml-models` bucket (verifies SHA-256
-    # + compatibility before starting Uvicorn). Single worker preserves Free-tier 512 MiB RAM.
-    # Trusted proxy CIDRs match internal reverse-proxy/VPC hops without wildcard `*` spoofing.
+    # Provision pinned ML artifacts from private Supabase `ml-models` bucket during BUILD
+    # so cold starts never block $PORT binding on 23+ MiB network downloads or double Python boots.
+    buildCommand: >-
+      pip install -r requirements.txt &&
+      python -m scripts.provision_ml_models --require-models
+    # Start Uvicorn immediately (single worker preserves Free-tier 512 MiB RAM). Lifespan verifies
+    # local ML artifact availability & SHA-256 digests in-process. Trusted proxy CIDRs match
+    # internal reverse-proxy/VPC hops without wildcard `*` spoofing.
     startCommand: >-
-      python -m scripts.provision_ml_models --require-models &&
       uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
       --proxy-headers --forwarded-allow-ips "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1}"
     healthCheckPath: /api/health

@@ -2,6 +2,9 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+import logging
+from pathlib import Path
+import time
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -31,6 +34,57 @@ from app.core.config import (
     validate_runtime_security,
 )
 from app.core.logging_filters import install_logging_privacy_filter
+from app.services.analysis_service import (
+    get_models_dir,
+    get_process_rss_mib,
+    sha256_local_file,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _verify_startup_ml_artifacts(cfg: Settings) -> tuple[str, float]:
+    """Verify baked/local ML artifact presence & optional SHA-256 integrity quickly at startup."""
+    started = time.perf_counter()
+    models_dir = (
+        Path(cfg.ML_MODELS_DIR).resolve()
+        if cfg.ML_MODELS_DIR.strip()
+        else get_models_dir()
+    )
+    checks = (
+        ("url_model.joblib", cfg.ML_URL_MODEL_SHA256.strip().lower()),
+        ("message_model.joblib", cfg.ML_MESSAGE_MODEL_SHA256.strip().lower()),
+    )
+    missing: list[str] = []
+    mismatches: list[str] = []
+    for fname, expected_sha in checks:
+        fpath = models_dir / fname
+        try:
+            size = fpath.stat().st_size
+        except OSError:
+            size = 0
+        if size <= 0:
+            missing.append(fname)
+            continue
+        if expected_sha and sha256_local_file(fpath) != expected_sha:
+            mismatches.append(fname)
+
+    elapsed_ms = (time.perf_counter() - started) * 1000.0
+    if missing:
+        status_label = f"missing:{','.join(missing)}"
+    elif mismatches:
+        status_label = f"checksum_mismatch:{','.join(mismatches)}"
+    else:
+        status_label = "present"
+
+    is_prod = cfg.ENV.strip().lower() == "production"
+    if status_label != "present" and (cfg.REQUIRE_ML_MODELS or is_prod):
+        logger.error(
+            "Startup ML artifact verification reported %s in %s (check build provisioning).",
+            status_label,
+            models_dir,
+        )
+    return status_label, elapsed_ms
 
 
 def create_app(cfg: Settings | None = None) -> FastAPI:
@@ -40,9 +94,18 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        """Validate critical security settings and install privacy log filter at startup."""
+        """Validate security settings, log privacy filters, and local ML artifacts at startup."""
         install_logging_privacy_filter()
         validate_runtime_security(active_cfg)
+        ml_status, verify_ms = _verify_startup_ml_artifacts(active_cfg)
+        rss_mib = get_process_rss_mib()
+        logger.info(
+            "CampusGuard API startup complete (env=%s, ml_artifacts=%s, verify_ms=%.1f, rss_mib=%s).",
+            active_cfg.ENV,
+            ml_status,
+            verify_ms,
+            f"{rss_mib:.1f}" if rss_mib is not None else "n/a",
+        )
         yield
 
     install_logging_privacy_filter()

@@ -12,7 +12,14 @@ from app.core.config import Settings, settings
 from app.core.database import get_db
 from app.ml.features import FEATURE_NAMES
 from app.models import Institution
-from app.services.analysis_service import _load_joblib_bundle, get_models_dir
+from app.services.analysis_service import (
+    _load_joblib_bundle,
+    get_cached_readiness_status,
+    get_model_cache_epoch,
+    get_models_dir,
+    set_cached_readiness_status,
+    sha256_local_file,
+)
 from app.services.email_service import PLACEHOLDER_BREVO_API_KEY
 from app.services.storage_service import (
     PLACEHOLDER_SUPABASE_SECRET_KEYS,
@@ -85,8 +92,37 @@ def _check_ml_models_status(cfg: Settings | None = None) -> str:
     )
     url_path = models_dir / "url_model.joblib"
     msg_path = models_dir / "message_model.joblib"
-    if not url_path.is_file() or not msg_path.is_file():
+    try:
+        url_stat = url_path.stat()
+        msg_stat = msg_path.stat()
+    except OSError:
         return "rules_fallback"
+
+    if url_stat.st_size <= 0 or msg_stat.st_size <= 0:
+        return "unavailable"
+
+    expected_url_sha = (cfg.ML_URL_MODEL_SHA256.strip().lower() if cfg else "")
+    expected_msg_sha = (cfg.ML_MESSAGE_MODEL_SHA256.strip().lower() if cfg else "")
+
+    cache_key = (
+        str(url_path.resolve()),
+        url_stat.st_mtime_ns,
+        url_stat.st_size,
+        str(msg_path.resolve()),
+        msg_stat.st_mtime_ns,
+        msg_stat.st_size,
+        expected_url_sha,
+        expected_msg_sha,
+        get_model_cache_epoch(),
+    )
+    cached_status = get_cached_readiness_status(cache_key)
+    if cached_status is not None:
+        return cached_status
+
+    if expected_url_sha and sha256_local_file(url_path) != expected_url_sha:
+        return "checksum_mismatch"
+    if expected_msg_sha and sha256_local_file(msg_path) != expected_msg_sha:
+        return "checksum_mismatch"
 
     url_bundle = _load_joblib_bundle(str(url_path))
     msg_bundle = _load_joblib_bundle(str(msg_path))
@@ -99,6 +135,8 @@ def _check_ml_models_status(cfg: Settings | None = None) -> str:
         return "unavailable"
     if list(url_bundle.get("feature_names") or []) != list(FEATURE_NAMES):
         return "unavailable"
+
+    set_cached_readiness_status(cache_key, "loaded")
     return "loaded"
 
 
@@ -136,6 +174,8 @@ def get_readiness(
     db_ok = True
     try:
         db_dialect = db.get_bind().dialect.name
+        if db_dialect == "postgresql":
+            db.execute(text("SET LOCAL statement_timeout = 3000"))
         db.execute(text("SELECT 1"))
         active_institutions = int(
             db.scalar(
@@ -149,6 +189,10 @@ def get_readiness(
         )
     except SQLAlchemyError:
         db_ok = False
+        try:
+            db.rollback()
+        except SQLAlchemyError:
+            pass
 
     models_ok = (ml_status == "loaded") or (not require_models)
     overall_ready = db_ok and models_ok

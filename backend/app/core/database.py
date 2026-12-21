@@ -24,7 +24,7 @@ if _is_sqlite:
 else:
     if _is_psycopg:
         connect_args["prepare_threshold"] = None
-        connect_args["connect_timeout"] = 10
+        connect_args["connect_timeout"] = 5
     engine_kwargs = {
         "connect_args": connect_args,
         "pool_pre_ping": True,

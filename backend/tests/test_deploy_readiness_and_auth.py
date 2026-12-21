@@ -784,3 +784,121 @@ def test_upload_ml_models_refuses_public_bucket_and_overwrites(
         )
 
 
+def test_health_skips_ml_and_ready_caches_verified_models_and_checks_sha256(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """/api/health avoids ML loading; /api/ready verifies once, caches valid bundles, and checks SHA-256."""
+    import joblib
+    from sklearn.feature_extraction.text import CountVectorizer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from app.ml.features import FEATURE_NAMES, extract_feature_vector
+    from app.services import analysis_service
+    from scripts.provision_ml_models import verify_local_models
+
+    db = _isolated_session()
+    seed_institutions_only(db)
+
+    models_dir = tmp_path / "cached_models"
+    models_dir.mkdir()
+    monkeypatch.setattr(settings, "ML_MODELS_DIR", str(models_dir))
+    analysis_service.clear_model_cache()
+
+    # Verify missing models report accurately without crashing startup or caching None forever
+    assert verify_local_models(models_dir=models_dir)["status"] == "missing"
+    assert analysis_service._load_joblib_bundle(str(models_dir / "url_model.joblib")) is None
+
+    app_instance = create_app(
+        Settings(
+            ENV="production",
+            SHARE_MODE=True,
+            SECRET_KEY="a-very-strong-production-secret-key",
+            ML_MODELS_DIR=str(models_dir),
+        )
+    )
+
+    def _override_db() -> Generator[Session, None, None]:
+        yield db
+
+    app_instance.dependency_overrides[get_db] = _override_db
+    client = TestClient(app_instance)
+
+    # /api/health returns 200 immediately even before ML models exist
+    health_resp = client.get("/api/health")
+    assert health_resp.status_code == 200
+    assert health_resp.json()["status"] == "ok"
+
+    # Write valid models onto disk after initial None lookup (verifies None was NOT cached)
+    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+    joblib.dump(
+        {"model": LogisticRegression().fit([vec0, vec1], [0, 1]), "feature_names": list(FEATURE_NAMES), "model_version": "url-cache-v1"},
+        models_dir / "url_model.joblib",
+    )
+    joblib.dump(
+        {"model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(["class schedule", "urgent otp"], [0, 1]), "model_version": "msg-cache-v1"},
+        models_dir / "message_model.joblib",
+    )
+
+    url_sha = analysis_service.sha256_local_file(models_dir / "url_model.joblib")
+    msg_sha = analysis_service.sha256_local_file(models_dir / "message_model.joblib")
+    assert (
+        verify_local_models(
+            models_dir=models_dir,
+            url_sha256=url_sha,
+            msg_sha256=msg_sha,
+        )["status"]
+        == "present"
+    )
+    assert (
+        verify_local_models(
+            models_dir=models_dir,
+            url_sha256="0" * 64,
+            msg_sha256=msg_sha,
+        )["status"]
+        == "checksum_mismatch"
+    )
+
+    load_calls = 0
+    original_joblib_load = joblib.load
+
+    def _counting_joblib_load(*args, **kwargs):
+        nonlocal load_calls
+        load_calls += 1
+        return original_joblib_load(*args, **kwargs)
+
+    monkeypatch.setattr(joblib, "load", _counting_joblib_load)
+
+    first_ready = client.get("/api/ready")
+    assert first_ready.status_code == 200
+    assert first_ready.json()["ml_models"] == "loaded"
+    assert load_calls == 2  # url_model + message_model loaded once
+
+    # Repeated /api/ready checks hit readiness cache without re-running joblib.load
+    for _ in range(3):
+        repeat_ready = client.get("/api/ready")
+        assert repeat_ready.status_code == 200
+        assert repeat_ready.json()["ml_models"] == "loaded"
+    assert load_calls == 2
+
+    # Pinned checksum mismatch must fail readiness closed with 503
+    bad_hash_app = create_app(
+        Settings(
+            ENV="production",
+            SHARE_MODE=True,
+            SECRET_KEY="a-very-strong-production-secret-key",
+            ML_MODELS_DIR=str(models_dir),
+            ML_URL_MODEL_SHA256="f" * 64,
+        )
+    )
+    bad_hash_app.dependency_overrides[get_db] = _override_db
+    bad_client = TestClient(bad_hash_app)
+    bad_ready = bad_client.get("/api/ready")
+    assert bad_ready.status_code == 503
+    assert bad_ready.json()["ml_models"] == "checksum_mismatch"
+
+    analysis_service.clear_model_cache()
+    db.close()
+
+

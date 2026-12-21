@@ -428,12 +428,81 @@ def provision_models(
     return {"status": "rules_fallback", "models_dir": str(target_dir)}
 
 
+def verify_local_models(
+    *,
+    models_dir: Path | None = None,
+    url_sha256: str | None = None,
+    msg_sha256: str | None = None,
+    metrics_sha256: str | None = None,
+) -> dict[str, object]:
+    """Fast local presence and pinned SHA-256 verification without network or model retraining."""
+    target_dir = (models_dir or get_models_dir()).resolve()
+    expected_hashes = {
+        URL_MODEL_FILENAME: (
+            url_sha256 if url_sha256 is not None else os.getenv("ML_URL_MODEL_SHA256", "")
+        )
+        .strip()
+        .lower(),
+        MESSAGE_MODEL_FILENAME: (
+            msg_sha256 if msg_sha256 is not None else os.getenv("ML_MESSAGE_MODEL_SHA256", "")
+        )
+        .strip()
+        .lower(),
+        METRICS_FILENAME: (
+            metrics_sha256 if metrics_sha256 is not None else os.getenv("ML_METRICS_SHA256", "")
+        )
+        .strip()
+        .lower(),
+    }
+
+    missing: list[str] = []
+    mismatches: list[str] = []
+    sizes_bytes: dict[str, int] = {}
+
+    for fname in (URL_MODEL_FILENAME, MESSAGE_MODEL_FILENAME):
+        fpath = target_dir / fname
+        if not fpath.is_file() or fpath.stat().st_size <= 0:
+            missing.append(fname)
+            continue
+        sizes_bytes[fname] = int(fpath.stat().st_size)
+        pinned = expected_hashes[fname]
+        if pinned and sha256_file(fpath) != pinned:
+            mismatches.append(fname)
+
+    metrics_path = target_dir / METRICS_FILENAME
+    if metrics_path.is_file() and metrics_path.stat().st_size > 0:
+        sizes_bytes[METRICS_FILENAME] = int(metrics_path.stat().st_size)
+        if expected_hashes[METRICS_FILENAME] and sha256_file(metrics_path) != expected_hashes[METRICS_FILENAME]:
+            mismatches.append(METRICS_FILENAME)
+    elif expected_hashes[METRICS_FILENAME]:
+        missing.append(METRICS_FILENAME)
+
+    status = "present"
+    if missing:
+        status = "missing"
+    elif mismatches:
+        status = "checksum_mismatch"
+
+    return {
+        "status": status,
+        "models_dir": str(target_dir),
+        "missing": missing,
+        "mismatches": mismatches,
+        "sizes_bytes": sizes_bytes,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Provision trusted ML artifacts for CampusGuard.")
     parser.add_argument(
         "--print-hashes",
         action="store_true",
         help="Print file sizes and SHA-256 digests of local model artifacts.",
+    )
+    parser.add_argument(
+        "--verify-local",
+        action="store_true",
+        help="Verify local model artifacts exist and match any configured SHA-256 digests.",
     )
     parser.add_argument(
         "--train-if-missing",
@@ -463,6 +532,11 @@ def main() -> int:
     args = parser.parse_args()
 
     target_dir = get_models_dir()
+    if args.verify_local:
+        local_result = verify_local_models(models_dir=target_dir)
+        print(f"ML local verification: {local_result}")
+        return 0 if local_result["status"] == "present" else 1
+
     if args.print_hashes:
         for fname in (URL_MODEL_FILENAME, MESSAGE_MODEL_FILENAME, METRICS_FILENAME):
             fpath = target_dir / fname

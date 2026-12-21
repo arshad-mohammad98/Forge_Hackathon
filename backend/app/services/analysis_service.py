@@ -10,9 +10,12 @@ SAFETY INVARIANTS:
 
 from __future__ import annotations
 
+import ctypes
+from ctypes import wintypes
+import hashlib
 import logging
 import re
-from functools import lru_cache
+import threading
 from pathlib import Path
 from typing import Any, Literal, Sequence
 from urllib.parse import urlsplit
@@ -391,30 +394,134 @@ def _clamp_score(value: float) -> int:
     return max(0, min(100, int(round(value))))
 
 
-@lru_cache(maxsize=8)
+_BUNDLE_CACHE_LOCK = threading.Lock()
+_JOBLIB_BUNDLE_CACHE: dict[tuple[str, int, int], dict[str, Any]] = {}
+_READINESS_STATUS_CACHE: dict[tuple[Any, ...], str] = {}
+_MODEL_CACHE_EPOCH = 0
+
+
+def _stat_file_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        st = path.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 def _load_joblib_bundle(path_str: str) -> dict[str, Any] | None:
     path = Path(path_str)
-    if not path.exists():
+    sig = _stat_file_signature(path)
+    if sig is None:
         return None
-    import joblib
+
+    cache_key = (str(path.resolve()), sig[0], sig[1])
+    with _BUNDLE_CACHE_LOCK:
+        cached = _JOBLIB_BUNDLE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        import joblib
+
+        try:
+            loaded = joblib.load(path)
+        except Exception as exc:
+            logger.warning(
+                "Unable to load ML artifact %s (%s); falling back to rules-only mode.",
+                path.name,
+                type(exc).__name__,
+            )
+            return None
+
+        bundle = (
+            loaded
+            if isinstance(loaded, dict) and "model" in loaded
+            else {"model": loaded, "model_version": "legacy-model"}
+        )
+        _JOBLIB_BUNDLE_CACHE[cache_key] = bundle
+        return bundle
+
+
+def get_model_cache_epoch() -> int:
+    """Return monotonic cache epoch incremented whenever model cache is cleared."""
+    with _BUNDLE_CACHE_LOCK:
+        return _MODEL_CACHE_EPOCH
+
+
+def get_cached_readiness_status(cache_key: tuple[Any, ...]) -> str | None:
+    """Read previously verified ML readiness status for unchanged model artifacts."""
+    with _BUNDLE_CACHE_LOCK:
+        return _READINESS_STATUS_CACHE.get(cache_key)
+
+
+def set_cached_readiness_status(cache_key: tuple[Any, ...], value: str) -> None:
+    """Store verified ML readiness status in memory without caching transient absences."""
+    with _BUNDLE_CACHE_LOCK:
+        _READINESS_STATUS_CACHE.clear()
+        _READINESS_STATUS_CACHE[cache_key] = value
+
+
+def sha256_local_file(path: Path) -> str:
+    """Compute SHA-256 hex digest using bounded memory chunks."""
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while chunk := fh.read(256 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def get_process_rss_mib() -> float | None:
+    """Return current process resident memory (RSS) in MiB when supported by OS."""
+    try:
+        if hasattr(ctypes, "windll") and hasattr(ctypes.windll, "psapi"):
+            class _PMC(ctypes.Structure):
+                _fields_ = [
+                    ("cb", wintypes.DWORD),
+                    ("PageFaultCount", wintypes.DWORD),
+                    ("PeakWorkingSetSize", ctypes.c_size_t),
+                    ("WorkingSetSize", ctypes.c_size_t),
+                    ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                    ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                    ("PagefileUsage", ctypes.c_size_t),
+                    ("PeakPagefileUsage", ctypes.c_size_t),
+                ]
+
+            counters = _PMC()
+            counters.cb = ctypes.sizeof(_PMC)
+            kernel32 = ctypes.windll.kernel32
+            psapi = ctypes.windll.psapi
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [
+                wintypes.HANDLE,
+                ctypes.POINTER(_PMC),
+                wintypes.DWORD,
+            ]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            handle = kernel32.GetCurrentProcess()
+            if psapi.GetProcessMemoryInfo(handle, ctypes.byref(counters), counters.cb):
+                return round(counters.WorkingSetSize / (1024 * 1024), 2)
+    except Exception:
+        return None
 
     try:
-        loaded = joblib.load(path)
-    except Exception as exc:
-        logger.warning(
-            "Unable to load ML artifact %s (%s); falling back to rules-only mode.",
-            path.name,
-            type(exc).__name__,
-        )
+        import resource
+        import sys
+
+        rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        divisor = (1024 * 1024) if sys.platform == "darwin" else 1024
+        return round(rss / divisor, 2)
+    except Exception:
         return None
-    if isinstance(loaded, dict) and "model" in loaded:
-        return loaded
-    return {"model": loaded, "model_version": "legacy-model"}
 
 
 def clear_model_cache() -> None:
-    """Reset the in-memory joblib cache (helpful in unit tests)."""
-    _load_joblib_bundle.cache_clear()
+    """Reset in-memory joblib and readiness verification caches (helpful in unit tests)."""
+    global _MODEL_CACHE_EPOCH
+    with _BUNDLE_CACHE_LOCK:
+        _JOBLIB_BUNDLE_CACHE.clear()
+        _READINESS_STATUS_CACHE.clear()
+        _MODEL_CACHE_EPOCH += 1
 
 
 def extract_urls_from_text(text: str) -> tuple[list[str], str]:
