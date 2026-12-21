@@ -53,9 +53,13 @@ const CATEGORY_OPTIONS: SelectOption[] = [
 export default function GrievancePage() {
   const { user } = useAuth();
   const [officer, setOfficer] = useState<GrievanceOfficerInfo>({
-    name: "CampusGuard Privacy and Grievance Desk (Prototype)",
-    email: "grievance-officer@campusguard.example.test",
-    privacy_contact_email: "privacy-desk@campusguard.example.test",
+    name: "CampusGuard Privacy and Grievance Desk",
+    email: null,
+    privacy_contact_email: null,
+    grievance_portal_path: "/grievance",
+    email_contact_configured: false,
+    contact_note:
+      "Submit your inquiry below for tracked administrator review with a 48-hour acknowledgement SLA.",
     response_sla_hours: 48,
   });
   const [institutions, setInstitutions] = useState<InstitutionOption[]>([]);
@@ -183,14 +187,38 @@ export default function GrievancePage() {
               <div className="rounded-md border border-border bg-background p-3.5">
                 <p className="text-xs text-muted-foreground">Contact desk</p>
                 <p className="mt-1 font-medium text-foreground">{officer.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{officer.email}</p>
+                {officer.email ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Email:{" "}
+                    <a
+                      href={`mailto:${officer.email}`}
+                      className="font-medium text-primary hover:underline"
+                    >
+                      {officer.email}
+                    </a>
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Tracked intake form below generates a GRV reference for your
+                    institution or platform privacy administrator.
+                  </p>
+                )}
               </div>
               <div className="rounded-md border border-border bg-background p-3.5">
                 <p className="text-xs text-muted-foreground">
                   Privacy desk and target response
                 </p>
                 <p className="mt-1 font-medium text-foreground">
-                  {officer.privacy_contact_email}
+                  {officer.privacy_contact_email ? (
+                    <a
+                      href={`mailto:${officer.privacy_contact_email}`}
+                      className="text-primary hover:underline"
+                    >
+                      {officer.privacy_contact_email}
+                    </a>
+                  ) : (
+                    "Online Grievance Desk (Active)"
+                  )}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Target acknowledgement: within {officer.response_sla_hours} hours

@@ -592,8 +592,10 @@ export function EvaluationSignupPanel({
                   className="mt-0.5 size-4 rounded border-border accent-primary"
                 />
                 <span>
-                  I confirm verifiable parent or legal guardian consent has been granted
-                  for this student evaluation account (required).
+                  I declare that parent or legal guardian consent has been granted
+                  for this student evaluation account (recorded as a self-attested
+                  declaration only; not independently identity-verified in prototype)
+                  (required).
                 </span>
               </label>
               {errors.guardianConsentConfirmed && (

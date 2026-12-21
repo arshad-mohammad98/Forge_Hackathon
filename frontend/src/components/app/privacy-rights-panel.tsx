@@ -311,6 +311,14 @@ export function PrivacyRightsPanel() {
                   locked off for minor accounts. Local deterministic explanations and
                   institutional incident reporting continue to function normally.
                 </p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Guardian consent status:{" "}
+                  <span className="font-medium text-foreground">
+                    {consents.guardian_verification_status === "self_attested_unverified"
+                      ? "Self-attested declaration recorded (identity not independently verified in prototype)"
+                      : "Pending"}
+                  </span>
+                </p>
               </div>
             )}
 
@@ -440,7 +448,7 @@ export function PrivacyRightsPanel() {
                 disabled={busyAction !== null}
                 onClick={() => void handleWithdrawOptional()}
               >
-                Withdraw optional consents
+                Withdraw optional consents only
               </Button>
 
               {!user.is_demo && (
@@ -456,7 +464,7 @@ export function PrivacyRightsPanel() {
                     }}
                   >
                     <UserX className="size-4" strokeWidth={1.6} aria-hidden="true" />
-                    Withdraw all consent
+                    Withdraw all consent (pause account)
                   </Button>
 
                   <Button

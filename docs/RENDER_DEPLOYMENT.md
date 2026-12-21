@@ -71,6 +71,8 @@
 | `BREVO_SENDER_EMAIL` | `<verified-sender>@<domain>` | **Required.** Verified sender address in Brevo |
 | `FRONTEND_BASE_URL` | `https://<your-vercel-domain>.vercel.app` | **Required.** Used for email verification & account links |
 | `CORS_ORIGINS` | `https://<your-vercel-domain>.vercel.app` | **Required.** Exact Vercel HTTPS origin(s); never `*` |
+| `PRIVACY_CONTACT_EMAIL` | `privacy@<your-domain>` | **Recommended.** Genuine monitored privacy desk mailbox (`sync: false`) |
+| `GRIEVANCE_OFFICER_EMAIL` | `grievance@<your-domain>` | **Recommended.** Genuine monitored Grievance Officer mailbox (`sync: false`) |
 | `GEMINI_API_KEY` | `AIza...` | Optional; omit or blank to use deterministic explanations |
 
 ---

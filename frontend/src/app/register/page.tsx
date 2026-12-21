@@ -1365,9 +1365,10 @@ function RegisterContent() {
                           className="mt-0.5 size-4 rounded border-border accent-primary"
                         />
                         <span>
-                          I confirm verifiable parent or legal guardian consent has
-                          been provided for institutional account registration
-                          (required).
+                          I declare that parent or legal guardian consent has been
+                          provided for this under-18 registration (recorded as a
+                          self-attested declaration; not independently identity-verified
+                          in this prototype) (required).
                         </span>
                       </label>
                       {errors.guardianConsentConfirmed && (

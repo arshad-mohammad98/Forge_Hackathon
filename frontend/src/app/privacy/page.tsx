@@ -46,8 +46,16 @@ const FALLBACK_POLICY: PrivacyPolicyResponse = {
       key: "threat_scanning",
       title: "Link and message threat checking",
       description:
-        "Scans run local models and transparent heuristics; only a 200-character preview and SHA-256 hash are saved in scan history.",
+        "Scans run local models and transparent heuristics; personal identifiers are redacted before saving a 200-character preview alongside a SHA-256 hash.",
       legal_basis: "Requested scan utility",
+      optional: false,
+    },
+    {
+      key: "login_security",
+      title: "Authentication audit and anomaly defense",
+      description:
+        "Sign-in timestamps, IP addresses, and user agents detect brute-force attacks and password spraying while keeping an institutional security audit trail.",
+      legal_basis: "Account and platform security safeguard",
       optional: false,
     },
     {
@@ -86,7 +94,7 @@ const FALLBACK_POLICY: PrivacyPolicyResponse = {
     {
       record_type: "Scan previews and SHA-256 digests",
       retention_days: 180,
-      purpose: "Recent scan history without storing full message text.",
+      purpose: "Recent scan history (PII-redacted 200-character preview and hash only).",
     },
     {
       record_type: "Read notifications",
@@ -96,17 +104,28 @@ const FALLBACK_POLICY: PrivacyPolicyResponse = {
     {
       record_type: "Closed security incidents",
       retention_days: 365,
-      purpose: "Institutional security audit retention.",
+      purpose:
+        "Institutional security investigation and audit retention guideline (reviewed manually rather than auto-deleted blindly).",
+    },
+    {
+      record_type: "Interactive judge demo workspaces",
+      retention_days: 1,
+      purpose:
+        "Isolated synthetic demo sessions auto-expire after 120 minutes or immediately on exit.",
     },
   ],
   minor_protections:
-    "Accounts declared as under 18 require verifiable parent or legal guardian consent and automatically disable optional external AI sharing and optional tracking.",
+    "Accounts declared as under 18 require an affirmative parent or guardian consent declaration checkbox during signup (recorded as a self-attested declaration only in this prototype, not independent identity verification) and permanently disable optional external AI sharing and optional tracking.",
   ai_redaction_summary:
     "External AI explanations run only when explicitly consented by eligible adult accounts, after automated PII redaction of emails, phone numbers, national/campus IDs, cards/UPIs, URL credentials, query secrets, API tokens, and IPs.",
   grievance_officer: {
-    name: "CampusGuard Privacy and Grievance Desk (Prototype)",
-    email: "grievance-officer@campusguard.example.test",
-    privacy_contact_email: "privacy-desk@campusguard.example.test",
+    name: "CampusGuard Privacy and Grievance Desk",
+    email: null,
+    privacy_contact_email: null,
+    grievance_portal_path: "/grievance",
+    email_contact_configured: false,
+    contact_note:
+      "Submit privacy requests, correction inquiries, or grievances directly through the tracked CampusGuard Grievance Desk (/grievance).",
     response_sla_hours: 48,
   },
 };
@@ -203,7 +222,10 @@ export default function PrivacyPolicyPage() {
               <CardContent className="space-y-2 text-sm leading-relaxed text-muted-foreground">
                 <p>{policy.minor_protections}</p>
                 <ul className="list-disc space-y-1 pl-5 text-xs">
-                  <li>Verifiable parent or legal guardian confirmation required at signup.</li>
+                  <li>
+                    Self-attested parent or legal guardian consent declaration required
+                    at signup (identity not independently verified in prototype).
+                  </li>
                   <li>Optional external AI sharing permanently blocked on minor accounts.</li>
                   <li>Optional tracking and usability analytics locked off automatically.</li>
                 </ul>
@@ -279,8 +301,28 @@ export default function PrivacyPolicyPage() {
                   <p className="mt-1 text-muted-foreground">
                     {policy.grievance_officer.name}
                   </p>
-                  <p className="text-muted-foreground">
-                    Email: {policy.grievance_officer.email}
+                  <p className="mt-1 text-muted-foreground">
+                    {policy.grievance_officer.email ? (
+                      <>
+                        Email:{" "}
+                        <a
+                          href={`mailto:${policy.grievance_officer.email}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {policy.grievance_officer.email}
+                        </a>
+                      </>
+                    ) : (
+                      <>
+                        Direct intake:{" "}
+                        <Link
+                          href={policy.grievance_officer.grievance_portal_path || "/grievance"}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          Tracked Grievance Desk (/grievance)
+                        </Link>
+                      </>
+                    )}
                   </p>
                 </div>
                 <div>
@@ -288,9 +330,21 @@ export default function PrivacyPolicyPage() {
                     Privacy desk and response SLA
                   </p>
                   <p className="mt-1 text-muted-foreground">
-                    Contact: {policy.grievance_officer.privacy_contact_email}
+                    {policy.grievance_officer.privacy_contact_email ? (
+                      <>
+                        Contact:{" "}
+                        <a
+                          href={`mailto:${policy.grievance_officer.privacy_contact_email}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {policy.grievance_officer.privacy_contact_email}
+                        </a>
+                      </>
+                    ) : (
+                      policy.grievance_officer.contact_note
+                    )}
                   </p>
-                  <p className="text-muted-foreground">
+                  <p className="mt-1 text-muted-foreground">
                     Target response: within {policy.grievance_officer.response_sla_hours}{" "}
                     hours
                   </p>

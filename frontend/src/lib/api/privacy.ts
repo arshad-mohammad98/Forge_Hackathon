@@ -27,8 +27,11 @@ export interface RetentionScheduleItem {
 
 export interface GrievanceOfficerInfo {
   name: string;
-  email: string;
-  privacy_contact_email: string;
+  email: string | null;
+  privacy_contact_email: string | null;
+  grievance_portal_path: string;
+  email_contact_configured: boolean;
+  contact_note: string;
   response_sla_hours: number;
 }
 
@@ -52,6 +55,7 @@ export interface UserConsentState {
   consent_withdrawn_at: string | null;
   is_minor: boolean;
   guardian_consent_confirmed: boolean;
+  guardian_verification_status: "not_applicable" | "self_attested_unverified";
 }
 
 export interface ConsentLedgerItem {
