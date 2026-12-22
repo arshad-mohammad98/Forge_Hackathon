@@ -9,9 +9,9 @@
 
 - **Engine:** PostgreSQL `17.12` (`aarch64-unknown-linux-gnu`) via Supabase Session Pooler (`aws-*.pooler.supabase.com:5432`)
 - **Driver & Transport:** `psycopg` (`3.3.10`), `sslmode=require`, `client_tls_ssl_in_use: True`, `prepare_threshold=None`, `connect_timeout=10`
-- **Schema State:** `up_to_date`
-- **Current / Expected Alembic Revision:** `d4b2c8e19f03`
-- **Applied Migration Chain (8 revisions):**
+- **Schema State (Live Remote Production Supabase):** `e7a4b9c21d08` (`22` app tables + `alembic_version` = `23` tables, RLS enabled & hardened). **Pending repository head:** `f8c3d2a19e45` (Module M5 adds `5` normalized tables -> `27` app tables + `alembic_version` = `28` tables once migrated).
+- **Current Remote Revision:** `e7a4b9c21d08` | **Expected Local Repository Head:** `f8c3d2a19e45`
+- **Applied Production Migration Chain (9 revisions):**
   1. `294093a2ef56` — foundation auth, institutions, departments, profiles, audit logs
   2. `2cd1948134a4` — incidents, attachments, atomic `incident_counters`
   3. `8bc34ada87a4` — incident notes and event timeline
@@ -20,6 +20,18 @@
   6. `a95b555c370e` — `category` and `threat_score` columns on `incidents` and `scan_results`
   7. `c3e1d9a48f21` — `demo_workspaces` and `is_demo` isolation flags
   8. `d4b2c8e19f03` — `institution_type`, `is_evaluation`, and `password_reset_tokens`
+  9. `e7a4b9c21d08` — `consent_records`, `privacy_grievances`, and `users` DPDP privacy fields *(currently live on Supabase)*
+
+### Pending Production Migration Requirements (`e7a4b9c21d08` -> `f8c3d2a19e45`, NOT yet applied remotely)
+
+Before deploying M5 backend code against production Supabase, apply the additive M5 migration (`f8c3d2a19e45_add_m5_investigations_and_approvals.py`) cleanly:
+- **Tables added (`5`):** `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, `approval_decisions`.
+- **In-Transaction Security:** `f8c3d2a19e45` enables `ROW LEVEL SECURITY` and revokes `ALL` privileges from `PUBLIC`, `anon`, and `authenticated` inside the PostgreSQL migration transaction itself, and `backend/scripts/supabase_rls_hardening.sql` covers all `28` CampusGuard tables.
+- **Exact Rollout Sequence (without dropping data):**
+  1. Verify clean read-only pre-check & logical backup (`check_db_connection --target supabase --check-storage`).
+  2. Run `python -m scripts.harden_supabase_exposure --pre-migration`.
+  3. Run `python -m alembic upgrade f8c3d2a19e45`.
+  4. Run `python -m scripts.harden_supabase_exposure` and `python -m scripts.check_db_connection --target supabase --check-storage` (confirming `missing_app_tables_count: 0`, `unprotected_public_tables: []`, `exposed_anon_authenticated_grants: []`).
 
 ---
 
@@ -49,7 +61,14 @@ All `20` CampusGuard application tables exist in `public` (`missing_app_tables_c
 | `notifications` | Alerts | User-scoped & institution-scoped security notifications | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `scan_results` | AI Scanner | Truncated preview + SHA-256 scan results and signals | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `demo_workspaces` | Judge Demo | Temporary isolated judge demo workspace tracking | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
-| `alembic_version` | Migrations | Schema version tracking table (`d4b2c8e19f03`) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `privacy_grievances` | Compliance | DPDP privacy rights & grievance desk requests (`GRV-YYYY-...`) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `consent_records` | Compliance | Append-only user consent grant/withdrawal ledger | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `investigation_counters` | M5 Analyst | Pending production (`f8c3d2a19e45`): yearly atomic `INV-YYYY-NNNN` sequence | RLS ON + revoked inside `f8c3d2a19e45` |
+| `investigations` | M5 Analyst | Pending production (`f8c3d2a19e45`): versioned brief & priority snapshots | RLS ON + revoked inside `f8c3d2a19e45` |
+| `investigation_evidence` | M5 Analyst | Pending production (`f8c3d2a19e45`): separated fact/ML/correlation evidence | RLS ON + revoked inside `f8c3d2a19e45` |
+| `response_recommendations` | M5 Approval | Pending production (`f8c3d2a19e45`): catalogued defensive action proposals | RLS ON + revoked inside `f8c3d2a19e45` |
+| `approval_decisions` | M5 Approval | Pending production (`f8c3d2a19e45`): sequential decision history with CAS/unique seq | RLS ON + revoked inside `f8c3d2a19e45` |
+| `alembic_version` | Migrations | Schema version tracking table (`e7a4b9c21d08` live; `f8c3d2a19e45` local) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 
 ---
 

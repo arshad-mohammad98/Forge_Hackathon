@@ -71,6 +71,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - **`incidents.ai_*`** — Extended with `category`, `ai_risk_score`, `threat_score`, `ai_classification`, `ai_signals` (JSON), `ai_summary`, and `ai_model_version` for synchronous AI triage and background explanation generation.
 - **`scan_results`** — Standalone link/message threat scan history scoped to `user_id` and `institutions.id`, storing only a 200-char `input_preview`, `input_sha256` digest, `category`, `risk_score`, `threat_score`, `classification`, `signals` (JSON), `explanation`, and `model_version` (never full submitted text).
 - **`login_anomalies`** — Institution-scoped advisory login anomalies (`institution_id`, optional `user_id`, `email_attempted`, `anomaly_score`, `signals` JSON, `status` [`open | reviewed | dismissed`], `detected_at`, `reviewed_by`, `reviewed_at`, `review_note`).
+- **`investigations`, `investigation_evidence`, `investigation_counters`, `response_recommendations`, `approval_decisions`** — Institution-scoped Module M5 investigation intelligence (`INV-YYYY-NNNN`), categorized evidence snapshots (`observed_fact | ml_classification | inferred_relationship | correlation_indicator`), server-catalogued response proposals (`REC-YYYY-NNNN-V{ver}-{idx}`), and optimistic-concurrency human decision ledgers (`approve | reject | request_revision`).
 
 ---
 
@@ -235,7 +236,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - **M2 — Incident Reporting, Management & Notifications:** Threat reporting workflows for students and faculty, attachment validation, incident lifecycle state transitions, and user/admin notifications.
 - **M3 — AI Threat Detection:** `scikit-learn` classification/risk scoring combined with Gemini API natural-language threat explanations.
 - **M4 — Threat Graph *(Complete)*:** Offline deterministic correlation (`app/services/threat_graph_service.py`), tenant-scoped `/api/admin/threat-graph*` endpoints (`app/api/threat_graph.py`), interactive `react-force-graph-2d` investigation UI (`/app/threat-graph`), cohesive potential campaign grouping, and accessible list view (see `docs/THREAT_GRAPH.md`).
-- **M5 — AI Analyst:** AI-assisted investigation summaries, proposed response plans, and mandatory human-in-the-loop admin approval workflow.
+- **M5 — AI Analyst & Approval Workflow *(Complete)*:** Administrator-only investigation intelligence (`app/services/ai_analyst_service.py`, `app/ai/analyst_llm.py`) generating versioned briefs (`INV-YYYY-NNNN`) with Mode A local analysis and sanitized Mode B Gemini fallback, strictly separated evidence categories, stale-evidence invalidation hooks, server-controlled defensive recommendation catalog, and transactional human approval queue (`app/services/approval_service.py`, `/app/ai-analyst`, `/app/approvals` — see `docs/AI_SECURITY_ANALYST.md` and `docs/APPROVAL_WORKFLOW.md`).
 - **M6 — Admin Dashboard & Audit Logs:** Institution security metrics (`Recharts`), incident triage queues, and tamper-evident `audit_log` inspection.
 - **M7 — Leak Detection & Network Anomaly:** Synthetic/authorized credential exposure monitoring and network anomaly detection views.
 - **M8 — Digital Twin & Attack Simulator:** Institutional infrastructure digital twin and simulated attack path modeling (labeled as simulations/estimates).
@@ -273,11 +274,11 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement isolated per-judge Interactive Demo Environment (`demo_workspaces`, `/demo` role cards, persistent role-switch/reset/exit toolbar, 5-step guided tour, sample scanner inputs, and demo safeguards `DEMO_MODE_ENABLED=false` by default — see `docs/JUDGE_DEMO.md`)
 - [x] Implement persistent Hackathon Evaluation Registration (`CampusGuard Evaluation University`, `institution_type`/`is_evaluation` isolation, personal-email student registration gated by `EVALUATION_SIGNUP_ENABLED=false`, explicit `/verify-email` confirmation step, single-use `/forgot-password` & `/reset-password` with session revocation, and Brevo setup guide — see `docs/EVALUATION_SIGNUP.md` & `docs/BREVO_SETUP.md`)
 
-### P3 — Threat Graph (M4 Complete) & AI Analyst Approval Workflow (M5 Pending)
+### P3 — Threat Graph (M4 Complete) & AI Analyst Approval Workflow (M5 Complete)
 - [x] Link related incidents by normalized URLs, hostnames, TF-IDF message patterns, and temporal proximity within each institution (`docs/THREAT_GRAPH.md`)
 - [x] Render interactive threat graph using `react-force-graph-2d` with accessible list view, responsive investigation drawer, and 3 demo clusters
-- [ ] Implement AI Analyst investigation summaries and proposed response plans
-- [ ] Enforce human-in-the-loop admin approval/rejection workflow with `audit_log` entries
+- [x] Implement AI Analyst investigation summaries and proposed response plans (`docs/AI_SECURITY_ANALYST.md`)
+- [x] Enforce human-in-the-loop admin approval/rejection workflow with `audit_log` entries (`docs/APPROVAL_WORKFLOW.md`)
 
 ### P4 — Admin Dashboard, Audit Logs, Leak Detection & Network Anomaly (M6, M7)
 - [ ] Build institution admin dashboard and analytics charts with `Recharts`

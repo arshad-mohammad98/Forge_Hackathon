@@ -86,8 +86,9 @@ Configured cleanly in [`threat_graph_service.py`](../backend/app/services/threat
 
 ---
 
-## 7. Verification Results (M4)
+## 7. M5 Integration & Verification Results (M4)
 
+- **M5 Handoff:** Clicking **Analyze campaign** or **Generate investigation brief** inside `InvestigationPanel` or `ThreatGraphListView` navigates into `/app/ai-analyst` where `ai_analyst_service.py` reuses `get_campaign_correlation` and `get_incident_correlation` cleanly without duplicating correlation math.
 - **Backend Regression Suite (`pytest -v`):** `113 passed, 0 failed` (`66.18s`), including `7` new M4 unit/RBAC/isolation/Postgres compatibility tests in [`backend/tests/test_threat_graph.py`](../backend/tests/test_threat_graph.py).
 - **Frontend Validation:** `tsc --noEmit` (`0` errors), `eslint` (`0` warnings/errors), `npm run build` (`30/30` static/partial routes built cleanly on Next.js `16.5.1`).
 - **Performance Benchmark (`250` synthetic correlated incidents):** Cold computation `1,087.66 ms` (`150` capped nodes, `283` edges), warm cached hit `0.060 ms`, Python traced heap `13.47 MiB` current / `20.73 MiB` peak.
