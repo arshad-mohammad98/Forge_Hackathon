@@ -206,6 +206,35 @@ def upgrade() -> None:
         unique=False,
     )
 
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute(
+            """
+            DO $$
+            DECLARE
+                has_anon BOOLEAN;
+                has_authenticated BOOLEAN;
+            BEGIN
+                ALTER TABLE IF EXISTS public.consent_records ENABLE ROW LEVEL SECURITY;
+                ALTER TABLE IF EXISTS public.privacy_grievances ENABLE ROW LEVEL SECURITY;
+
+                REVOKE ALL ON TABLE public.consent_records FROM PUBLIC;
+                REVOKE ALL ON TABLE public.privacy_grievances FROM PUBLIC;
+
+                SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') INTO has_anon;
+                SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') INTO has_authenticated;
+
+                IF has_anon THEN
+                    REVOKE ALL ON TABLE public.consent_records FROM anon;
+                    REVOKE ALL ON TABLE public.privacy_grievances FROM anon;
+                END IF;
+                IF has_authenticated THEN
+                    REVOKE ALL ON TABLE public.consent_records FROM authenticated;
+                    REVOKE ALL ON TABLE public.privacy_grievances FROM authenticated;
+                END IF;
+            END $$;
+            """
+        )
+
 
 def downgrade() -> None:
     """Revert DPDP privacy tables and user columns."""
