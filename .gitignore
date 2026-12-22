@@ -22,10 +22,11 @@ __pycache__/
 .env.*
 !.env.example
 
-# Local databases
+# Local databases & private backups
 *.db
 *.sqlite
 *.sqlite3
+backend/backups/
 
 # Uploaded files & raw/downloaded datasets / trained binaries
 backend/uploads/
