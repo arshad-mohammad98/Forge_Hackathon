@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Crosshair, ExternalLink, Network } from "lucide-react";
+import { Bot, Crosshair, ExternalLink, Network } from "lucide-react";
 
 import {
   SeverityBadge,
@@ -104,6 +104,13 @@ export function ThreatGraphListView({
                       )}
                   </div>
                   <div className="mt-3 flex flex-wrap gap-2">
+                    <Link
+                      href={`/app/ai-analyst?source_type=campaign&campaign_id=${encodeURIComponent(camp.id)}`}
+                      className={buttonVariants({ variant: "default", size: "sm" })}
+                    >
+                      <Bot className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                      Analyze campaign
+                    </Link>
                     <Button
                       type="button"
                       size="sm"

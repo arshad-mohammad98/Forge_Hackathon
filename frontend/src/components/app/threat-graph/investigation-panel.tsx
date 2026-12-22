@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import {
+  Bot,
   ChevronRight,
   Crosshair,
   ExternalLink,
@@ -9,6 +10,7 @@ import {
   Info,
   Network,
   PanelRightClose,
+  Sparkles,
   X,
 } from "lucide-react";
 
@@ -361,13 +363,22 @@ function IncidentDetailView({
           <h3 className="font-serif text-lg font-semibold text-foreground">
             {inc.reference}
           </h3>
-          <Link
-            href={`/app/incidents/${inc.id}`}
-            className={buttonVariants({ variant: "default", size: "sm" })}
-          >
-            Open incident
-            <ExternalLink className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-          </Link>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Link
+              href={`/app/ai-analyst?source_type=incident&incident_id=${encodeURIComponent(inc.id)}`}
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Sparkles className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              Generate investigation brief
+            </Link>
+            <Link
+              href={`/app/incidents/${inc.id}`}
+              className={buttonVariants({ variant: "default", size: "sm" })}
+            >
+              Open incident
+              <ExternalLink className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <TypeBadge type={inc.type} />
@@ -675,6 +686,21 @@ function CampaignDetailView({
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {campaign.evidence_summary}
         </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Link
+            href={`/app/ai-analyst?source_type=campaign&campaign_id=${encodeURIComponent(campaign.id)}`}
+            className={buttonVariants({ variant: "default", size: "sm" })}
+          >
+            <Bot className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+            Analyze campaign
+          </Link>
+          <Link
+            href={`/app/ai-analyst?source_type=campaign&campaign_id=${encodeURIComponent(campaign.id)}`}
+            className={buttonVariants({ variant: "outline", size: "sm" })}
+          >
+            Open AI Analyst
+          </Link>
+        </div>
       </div>
 
       <dl className="grid grid-cols-2 gap-2 text-xs">

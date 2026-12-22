@@ -4,7 +4,9 @@ import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Bot,
   CheckCircle2,
+  CheckSquare,
   Clock3,
   RefreshCw,
   ShieldAlert,
@@ -383,6 +385,49 @@ function AdminDashboardContent() {
           </CardContent>
         </Card>
       </section>
+
+      {/* AI Analyst & Human Approval Summary */}
+      <Card accent="violet">
+        <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span
+              aria-hidden="true"
+              className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.violet.iconBox}`}
+            >
+              <Bot className="size-4" strokeWidth={1.75} />
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                AI Security Analyst and human approvals
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {summary?.active_investigations ?? 0} active investigation(s) ·{" "}
+                {summary?.high_priority_investigations ?? 0} high/critical priority ·{" "}
+                <span className="font-semibold text-foreground">
+                  {summary?.pending_recommendations ?? 0} pending recommendation(s)
+                </span>{" "}
+                awaiting human decision
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Link
+              href="/app/ai-analyst"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              <Bot className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              Open AI Analyst
+            </Link>
+            <Link
+              href="/app/approvals"
+              className={buttonVariants({ variant: "default", size: "sm" })}
+            >
+              <CheckSquare className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              Review approvals ({summary?.pending_recommendations ?? 0})
+            </Link>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Recharts Visualizations */}
       <section className="grid gap-4 lg:grid-cols-2">

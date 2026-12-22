@@ -48,27 +48,36 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 4,
-    title: "Inspect Threat Graph",
+    title: "Inspect Threat Graph (M4)",
     description:
-      "Open Threat graph under Administrator to see your newly submitted report linked with existing synthetic clusters, shared domains, and potential campaigns.",
+      "Open Threat graph under Administrator, select the potential scholarship phishing campaign containing your new report, and click Analyze campaign.",
     targetHref: "/app/threat-graph",
     targetLabel: "Open threat graph",
     recommendedRole: "admin",
   },
   {
     number: 5,
-    title: "Investigate the incident",
+    title: "Generate brief & submit proposals (M5)",
     description:
-      "Click 'Open incident' from the graph panel (or open Incidents) to post a reporter-visible note and advance its status.",
-    targetHref: "/app/incidents",
-    targetLabel: "Go to incidents",
+      "In AI analyst, generate the campaign investigation brief, inspect separated facts and ML scores, and submit defensive recommendations for approval.",
+    targetHref: "/app/ai-analyst",
+    targetLabel: "Open AI analyst",
     recommendedRole: "admin",
   },
   {
     number: 6,
-    title: "Review the audit trail",
+    title: "Review Human Approval Queue (M5)",
     description:
-      "Inspect Audit Logs for server-recorded scan, incident, note, status transition, and role-switch entries, then switch back to Student to see the update.",
+      "Open Approvals to approve one advisory recommendation and reject another with a reason before anything is recorded as authorized.",
+    targetHref: "/app/approvals",
+    targetLabel: "Open approvals",
+    recommendedRole: "admin",
+  },
+  {
+    number: 7,
+    title: "Verify audit logs (M6)",
+    description:
+      "Inspect Audit Logs for server-recorded investigation, approval, rejection, scan, and role-switch entries.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",

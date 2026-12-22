@@ -36,9 +36,9 @@ const FALLBACK_POLICY: PrivacyPolicyResponse = {
     },
     {
       key: "incident_reporting",
-      title: "Incident reporting and security triage",
+      title: "Incident reporting, investigation briefs and human approval",
       description:
-        "Incident descriptions, optional suspicious URLs, and uploaded screenshots stay isolated inside your institution for security review.",
+        "Incident descriptions, optional suspicious URLs, and uploaded screenshots stay isolated inside your institution for security review, investigation brief synthesis, and explicit human approval decisions.",
       legal_basis: "Requested security reporting",
       optional: false,
     },
@@ -106,6 +106,12 @@ const FALLBACK_POLICY: PrivacyPolicyResponse = {
       retention_days: 365,
       purpose:
         "Institutional security investigation and audit retention guideline (reviewed manually rather than auto-deleted blindly).",
+    },
+    {
+      record_type: "Investigation briefs and human approval decisions",
+      retention_days: 365,
+      purpose:
+        "Institutional security investigation traceability and advisory approval audit records (reviewed administratively before archival; demo workspaces purge on exit/expiry).",
     },
     {
       record_type: "Interactive judge demo workspaces",

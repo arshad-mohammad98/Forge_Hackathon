@@ -1,9 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Bot, RefreshCw, Sparkles } from "lucide-react";
 import { cn } from "cn";
 
 import { AttachmentGallery } from "@/components/app/attachment-gallery";
@@ -55,6 +55,7 @@ import {
   reanalyzeAdminIncident,
   transitionIncidentStatus,
 } from "@/lib/api/admin-incidents";
+import { createInvestigation } from "@/lib/api/investigations";
 import { formatApiError } from "@/lib/api/error-messages";
 import {
   ALLOWED_INCIDENT_TRANSITIONS,
@@ -123,6 +124,7 @@ function getEventDescription(ev: {
 
 function AdminIncidentDetailContent() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const incidentId = params?.id ?? "";
 
   const [incident, setIncident] = useState<AdminIncidentDetail | null>(null);
@@ -158,6 +160,7 @@ function AdminIncidentDetailContent() {
   const [noteMessage, setNoteMessage] = useState<string | null>(null);
 
   const [reanalyzing, setReanalyzing] = useState(false);
+  const [generatingBrief, setGeneratingBrief] = useState(false);
   const [reanalyzeMessage, setReanalyzeMessage] = useState<string | null>(null);
   const [reanalyzeError, setReanalyzeError] = useState<string | null>(null);
   const summaryRefetchAttemptedRef = useRef<string | null>(null);
@@ -264,6 +267,25 @@ function AdminIncidentDetailContent() {
       );
     } finally {
       setReanalyzing(false);
+    }
+  };
+
+  const handleGenerateBrief = async () => {
+    if (!incident || generatingBrief) return;
+    setReanalyzeError(null);
+    setGeneratingBrief(true);
+    try {
+      const created = await createInvestigation({
+        source_type: "incident",
+        incident_id: incident.id,
+        time_range: "90d",
+      });
+      router.push(`/app/ai-analyst?investigation=${encodeURIComponent(created.id)}`);
+    } catch (err) {
+      setReanalyzeError(
+        formatApiError(err, "Unable to generate investigation brief."),
+      );
+      setGeneratingBrief(false);
     }
   };
 
@@ -584,22 +606,43 @@ function AdminIncidentDetailContent() {
                         The system only suggests. Administrators decide.
                       </CardDescription>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={reanalyzing}
-                      onClick={() => void handleReanalyze()}
-                    >
-                      <RefreshCw
-                        className={cn(
-                          "size-3.5",
-                          reanalyzing && "animate-spin motion-reduce:animate-none",
-                        )}
-                        strokeWidth={1.5}
-                      />
-                      {reanalyzing ? "Re-running..." : "Re-run analysis"}
-                    </Button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link
+                        href={`/app/ai-analyst?source_type=incident&incident_id=${encodeURIComponent(incident.id)}`}
+                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                      >
+                        <Bot className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                        Open AI Analyst
+                      </Link>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="default"
+                        disabled={generatingBrief}
+                        onClick={() => void handleGenerateBrief()}
+                      >
+                        <Sparkles className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                        {generatingBrief
+                          ? "Generating brief..."
+                          : "Generate investigation brief"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={reanalyzing}
+                        onClick={() => void handleReanalyze()}
+                      >
+                        <RefreshCw
+                          className={cn(
+                            "size-3.5",
+                            reanalyzing && "animate-spin motion-reduce:animate-none",
+                          )}
+                          strokeWidth={1.5}
+                        />
+                        {reanalyzing ? "Re-running..." : "Re-run analysis"}
+                      </Button>
+                    </div>
                   </div>
                 </CardHeader>
 

@@ -9,6 +9,9 @@ export interface DashboardSummaryResponse {
   by_status: Record<string, number>;
   by_severity: Record<string, number>;
   by_type: Record<string, number>;
+  active_investigations?: number;
+  high_priority_investigations?: number;
+  pending_recommendations?: number;
 }
 
 export interface TimeseriesPoint {

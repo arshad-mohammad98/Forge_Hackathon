@@ -121,6 +121,8 @@ const DEMO_ADMIN_NAV: readonly NavItem[] = [
   { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
   { label: "Threat graph", href: "/app/threat-graph", icon: Network },
+  { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
+  { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
   { label: "Security signals", href: "/app/security", icon: ShieldCheck },
   { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },

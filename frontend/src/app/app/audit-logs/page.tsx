@@ -36,6 +36,8 @@ import {
 const ENTITY_TYPE_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Entities" },
   { value: "incident", label: "Incident" },
+  { value: "investigation", label: "Investigation" },
+  { value: "response_recommendation", label: "Recommendation Approval" },
   { value: "user", label: "User" },
   { value: "announcement", label: "Announcement" },
   { value: "institution", label: "Institution" },
