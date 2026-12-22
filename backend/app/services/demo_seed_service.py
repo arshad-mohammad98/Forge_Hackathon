@@ -44,6 +44,7 @@ from app.models import (
     UserRole,
 )
 from app.models.mixins import new_uuid
+from app.services.ai_analyst_service import seed_demo_initial_investigation
 from app.services.common import utc_now, write_audit_log
 
 DEMO_INSTITUTION_NAME = "CampusGuard Demo University"
@@ -1192,4 +1193,33 @@ def seed_workspace_activity_data(
         },
         ip_address="192.0.2.5",
     )
+    if len(created_incidents) >= 19:
+        seeded_inv = seed_demo_initial_investigation(
+            db,
+            institution=inst,
+            admin_user=admin_user,
+            cluster_incidents=[
+                created_incidents[0],
+                created_incidents[17],
+                created_incidents[18],
+            ],
+            now=current_now,
+        )
+        if seeded_inv is not None:
+            write_audit_log(
+                db,
+                institution_id=inst.id,
+                actor_user_id=admin_user.id,
+                action="investigation.created",
+                entity_type="investigation",
+                entity_id=seeded_inv.id,
+                metadata={
+                    "reference": seeded_inv.reference,
+                    "source_type": seeded_inv.source_type.value,
+                    "incident_count": len(seeded_inv.source_incident_ids),
+                    "priority": seeded_inv.priority.value,
+                    "synthetic_data": True,
+                },
+                ip_address="192.0.2.5",
+            )
     db.flush()

@@ -23,6 +23,7 @@ from app.schemas.dashboard import (
     TimeseriesPoint,
 )
 from app.services.common import ensure_utc, utc_now
+from app.services.ai_analyst_service import get_investigation_summary_metrics
 
 OPEN_STATUSES: tuple[IncidentStatus, ...] = (
     IncidentStatus.NEW,
@@ -112,6 +113,8 @@ def get_dashboard_summary(db: Session, *, institution_id: str) -> DashboardSumma
         round(max(0.0, float(avg_hours_raw)), 2) if avg_hours_raw is not None else None
     )
 
+    m5_metrics = get_investigation_summary_metrics(db, institution_id=institution_id)
+
     return DashboardSummaryResponse(
         total_incidents=total_incidents,
         open_incidents=open_incidents,
@@ -121,6 +124,9 @@ def get_dashboard_summary(db: Session, *, institution_id: str) -> DashboardSumma
         by_status=by_status,
         by_severity=by_severity,
         by_type=by_type,
+        active_investigations=m5_metrics.active_investigations,
+        high_priority_investigations=m5_metrics.high_priority_investigations,
+        pending_recommendations=m5_metrics.pending_recommendations,
     )
 
 

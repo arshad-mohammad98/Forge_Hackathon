@@ -17,6 +17,7 @@ from app.core.security import verify_password
 from app.models import (
     AccountStatus,
     AdminInvitation,
+    ApprovalDecision,
     AuditLog,
     ConsentRecord,
     EmailVerificationToken,
@@ -25,12 +26,15 @@ from app.models import (
     IncidentEvent,
     IncidentNote,
     Institution,
+    Investigation,
+    InvestigationEvidence,
     LoginAnomaly,
     LoginHistory,
     Notification,
     PasswordResetToken,
     PrivacyGrievance,
     RefreshToken,
+    ResponseRecommendation,
     ScanResult,
     StaffProfile,
     StudentProfile,
@@ -85,10 +89,11 @@ _PURPOSES: list[ProcessingPurposeItem] = [
     ),
     ProcessingPurposeItem(
         key="incident_reporting",
-        title="Incident reporting & administrator triage",
+        title="Incident reporting, investigation briefs & human approval",
         description=(
             "Submitted incident descriptions, optional URLs, and evidence screenshots are processed "
-            "solely within your institution to investigate reported threats and notify security staff."
+            "solely within your institution to investigate reported threats, synthesize anonymized "
+            "investigation briefs, and record human administrator review decisions."
         ),
         legal_basis="Requested security reporting & institutional safety",
         optional=False,
@@ -813,6 +818,47 @@ def erase_user_account_and_data(
 
     purged["scrubbed_incidents"] = scrubbed_incidents
     purged["scrubbed_notes"] = scrubbed_notes
+
+    # Anonymize user identity links inside retained M5 investigation & approval audit records.
+    db.execute(
+        update(Investigation)
+        .where(Investigation.created_by == user_id)
+        .values(created_by=None)
+    )
+    db.execute(
+        update(ResponseRecommendation)
+        .where(ResponseRecommendation.submitted_by == user_id)
+        .values(submitted_by=None)
+    )
+    db.execute(
+        update(ResponseRecommendation)
+        .where(ResponseRecommendation.decided_by == user_id)
+        .values(decided_by=None)
+    )
+    db.execute(
+        update(ApprovalDecision)
+        .where(ApprovalDecision.reviewer_id == user_id)
+        .values(reviewer_id=None, reviewer_name="Erased User")
+    )
+    scrubbed_inv_evidence = 0
+    if reported_inc_ids:
+        ev_rows = list(
+            db.scalars(
+                select(InvestigationEvidence).where(
+                    InvestigationEvidence.incident_id.in_(reported_inc_ids)
+                )
+            ).all()
+        )
+        for ev_row in ev_rows:
+            clean_ev = _scrub_erased_text(
+                ev_row.summary,
+                personal_tokens,
+                run_pii_redact=True,
+            )
+            if clean_ev and clean_ev != ev_row.summary:
+                ev_row.summary = clean_ev
+                scrubbed_inv_evidence += 1
+    purged["scrubbed_investigation_evidence"] = scrubbed_inv_evidence
 
     # Check institutional incident / invitation RESTRICT foreign keys.
     has_retained_refs = any(

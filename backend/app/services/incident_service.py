@@ -67,6 +67,7 @@ from app.services.storage_service import AttachmentDownload, get_attachment_stor
 from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
 from app.services.threat_graph_service import invalidate_institution_threat_graph_cache
+from app.services.ai_analyst_service import mark_investigations_outdated_for_incident_change
 
 logger = logging.getLogger(__name__)
 
@@ -527,6 +528,14 @@ def create_incident(
         )
         db.commit()
         invalidate_institution_threat_graph_cache(institution_id)
+        mark_investigations_outdated_for_incident_change(
+            db,
+            institution_id=institution_id,
+            incident=incident,
+            reason=f"New related incident {incident.reference} submitted",
+            actor_user_id=actor.id,
+            is_new_incident=True,
+        )
     except Exception:
         db.rollback()
         cleanup_saved_files(saved_files)
@@ -926,6 +935,13 @@ def override_incident_severity(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    mark_investigations_outdated_for_incident_change(
+        db,
+        institution_id=incident.institution_id,
+        incident=incident,
+        reason=f"Severity overridden on {incident.reference} to {payload.severity.value}",
+        actor_user_id=actor.id,
+    )
 
     refreshed = _load_admin_incident(
         db,
@@ -1068,6 +1084,13 @@ def change_incident_status(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    mark_investigations_outdated_for_incident_change(
+        db,
+        institution_id=incident.institution_id,
+        incident=incident,
+        reason=f"Status updated on {incident.reference} to {target_status.value}",
+        actor_user_id=actor.id,
+    )
     refreshed = _load_admin_incident(
         db,
         incident_id=incident.id,
@@ -1299,6 +1322,13 @@ def reanalyze_incident(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    mark_investigations_outdated_for_incident_change(
+        db,
+        institution_id=incident.institution_id,
+        incident=incident,
+        reason=f"AI threat analysis re-run on {incident.reference}",
+        actor_user_id=actor.id,
+    )
 
     refreshed = _load_admin_incident(
         db,

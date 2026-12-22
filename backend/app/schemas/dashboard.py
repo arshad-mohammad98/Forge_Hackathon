@@ -17,6 +17,9 @@ class DashboardSummaryResponse(BaseModel):
     by_status: dict[str, int]
     by_severity: dict[str, int]
     by_type: dict[str, int]
+    active_investigations: int = 0
+    high_priority_investigations: int = 0
+    pending_recommendations: int = 0
 
 
 class TimeseriesPoint(BaseModel):

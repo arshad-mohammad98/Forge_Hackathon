@@ -209,6 +209,7 @@ class Settings(BaseSettings):
     RETENTION_NOTIFICATIONS_DAYS: int = Field(default=90, ge=7, le=3650)
     RETENTION_REVOKED_TOKENS_DAYS: int = Field(default=30, ge=1, le=365)
     RETENTION_CLOSED_INCIDENTS_DAYS: int = Field(default=365, ge=30, le=3650)
+    RETENTION_INVESTIGATIONS_DAYS: int = Field(default=365, ge=30, le=3650)
 
     @property
     def APP_ENV(self) -> str:

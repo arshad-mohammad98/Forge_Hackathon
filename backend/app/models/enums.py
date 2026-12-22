@@ -134,3 +134,56 @@ class GrievanceStatus(str, Enum):
     OPEN = "open"
     IN_REVIEW = "in_review"
     RESOLVED = "resolved"
+
+
+class InvestigationSourceType(str, Enum):
+    """Origin scopes supported when generating an M5 investigation brief."""
+
+    INCIDENT = "incident"
+    CAMPAIGN = "campaign"
+    INCIDENT_SET = "incident_set"
+
+
+class InvestigationPriority(str, Enum):
+    """Explainable investigation and recommendation priority tiers."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class InvestigationReviewStatus(str, Enum):
+    """Lifecycle states tracking whether an investigation brief is current or reviewed."""
+
+    ACTIVE = "active"
+    OUTDATED = "outdated"
+    REVIEWED = "reviewed"
+    ARCHIVED = "archived"
+
+
+class EvidenceCategory(str, Enum):
+    """Strict epistemological categories separating facts, ML outputs, and inferences."""
+
+    OBSERVED_FACT = "observed_fact"
+    ML_CLASSIFICATION = "ml_classification"
+    INFERRED_RELATIONSHIP = "inferred_relationship"
+    CORRELATION_INDICATOR = "correlation_indicator"
+
+
+class RecommendationStatus(str, Enum):
+    """Human-in-the-loop review states for proposed defensive response actions."""
+
+    DRAFT = "draft"
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    REVISION_REQUESTED = "revision_requested"
+
+
+class ApprovalDecisionAction(str, Enum):
+    """Explicit administrator review actions recorded in the decision ledger."""
+
+    APPROVE = "approve"
+    REJECT = "reject"
+    REQUEST_REVISION = "request_revision"

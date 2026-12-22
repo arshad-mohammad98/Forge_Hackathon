@@ -75,6 +75,14 @@ def get_documented_retention_schedule() -> list[dict[str, object]]:
             ),
         },
         {
+            "record_type": "Investigation briefs & human approval decisions",
+            "retention_days": settings.RETENTION_INVESTIGATIONS_DAYS,
+            "purpose": (
+                "Institutional security investigation traceability and advisory approval audit "
+                "records (reviewed administratively before archival; demo workspaces purge on exit/expiry)."
+            ),
+        },
+        {
             "record_type": "Interactive judge demo workspaces",
             "retention_days": 1,
             "purpose": (
