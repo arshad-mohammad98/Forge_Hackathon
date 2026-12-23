@@ -442,6 +442,7 @@ def withdraw_user_consent(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(user.institution_id)
     db.refresh(user)
     return ConsentActionResponse(
         message=(

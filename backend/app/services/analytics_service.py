@@ -491,8 +491,6 @@ def _build_trend_analysis(
 ) -> TrendAnalysisResponse:
     """Build synchronized daily/weekly/monthly series with zero-filled buckets and previous-period alignment."""
     non_date = _incident_non_date_clauses(institution_id, w)
-
-    # Projection-only query covering previous + current periods for created_at & severity.
     created_rows = db.execute(
         select(Incident.created_at, Incident.severity).where(
             *non_date,
@@ -500,8 +498,6 @@ def _build_trend_analysis(
             Incident.created_at < w.end_utc,
         )
     ).all()
-
-    # Separate bounded projection for resolved_at so prior-period incidents resolved inside this window count cleanly.
     resolved_rows = db.execute(
         select(Incident.resolved_at).where(
             *non_date,
@@ -510,6 +506,22 @@ def _build_trend_analysis(
             Incident.resolved_at < w.end_utc,
         )
     ).all()
+    return _compute_trend_analysis_from_rows(
+        created_rows=created_rows,
+        resolved_rows=[r[0] for r in resolved_rows],
+        filters_meta=filters_meta,
+        w=w,
+    )
+
+
+def _compute_trend_analysis_from_rows(
+    *,
+    created_rows: Sequence[tuple[datetime | None, IncidentSeverity]],
+    resolved_rows: Sequence[datetime | None],
+    filters_meta: AnalyticsFiltersMeta,
+    w: ResolvedWindow,
+) -> TrendAnalysisResponse:
+    """Pure computation helper building non-cumulative zero-filled trends from projected rows."""
 
     buckets: list[tuple[date, date]] = []
     cursor = _bucket_start_for_date(w.start_date, w.granularity)
@@ -550,7 +562,7 @@ def _build_trend_analysis(
             day_offset = (local_d - w.prev_start_date).days
             prev_day_counts[day_offset] += 1
 
-    for (res_at,) in resolved_rows:
+    for res_at in resolved_rows:
         if res_at is None:
             continue
         local_d = ensure_utc(res_at).astimezone(w.tz).date()
@@ -618,46 +630,53 @@ def _build_department_analytics(
     w: ResolvedWindow,
     campaign_data: CampaignAnalyticsResponse,
     graph_campaigns_raw: list[Any],
+    preloaded_depts: Sequence[Department] | None = None,
+    preloaded_pop_counts: dict[str, int] | None = None,
+    preloaded_inc_rows: Sequence[tuple[str | None, IncidentSeverity, IncidentStatus, datetime | None]] | None = None,
+    preloaded_inv_rows: Sequence[tuple[Any, InvestigationPriority, InvestigationReviewStatus, bool]] | None = None,
 ) -> DepartmentRiskResponse:
     """Compute transparent, population-aware Security Attention Scores per department."""
-    dept_rows = list(
-        db.scalars(
-            select(Department)
-            .where(Department.institution_id == institution_id)
-            .order_by(Department.name.asc())
+    if preloaded_depts is not None:
+        dept_rows = list(preloaded_depts)
+    else:
+        dept_rows = list(
+            db.scalars(
+                select(Department)
+                .where(Department.institution_id == institution_id)
+                .order_by(Department.name.asc())
+            ).all()
+        )
+
+    if preloaded_pop_counts is not None:
+        pop_counts = preloaded_pop_counts
+    else:
+        pop_counts = {}
+        for d_id, cnt in db.execute(
+            select(User.department_id, func.count(User.id))
+            .where(
+                User.institution_id == institution_id,
+                User.status == AccountStatus.ACTIVE,
+                User.erased_at.is_(None),
+                User.role.in_([UserRole.STUDENT, UserRole.FACULTY]),
+                User.department_id.is_not(None),
+            )
+            .group_by(User.department_id)
+        ).all():
+            if d_id:
+                pop_counts[d_id] = int(cnt)
+
+    if preloaded_inc_rows is not None:
+        inc_rows = preloaded_inc_rows
+    else:
+        non_date = _incident_non_date_clauses(institution_id, w)
+        inc_rows = db.execute(
+            select(
+                Incident.department_id,
+                Incident.severity,
+                Incident.status,
+                Incident.created_at,
+            ).where(*non_date)
         ).all()
-    )
-
-    # Active non-erased non-admin member headcount per department in one GROUP BY query.
-    pop_counts: dict[str, int] = {}
-    for d_id, cnt in db.execute(
-        select(User.department_id, func.count(User.id))
-        .where(
-            User.institution_id == institution_id,
-            User.status == AccountStatus.ACTIVE,
-            User.erased_at.is_(None),
-            User.role.in_([UserRole.STUDENT, UserRole.FACULTY]),
-            User.department_id.is_not(None),
-        )
-        .group_by(User.department_id)
-    ).all():
-        if d_id:
-            pop_counts[d_id] = int(cnt)
-
-    # Filter base (omit department_id ONLY? No: respect active department_id filter if selected!)
-    non_date = _incident_non_date_clauses(institution_id, w)
-
-    # Current period counts by department + status + severity + previous period counts
-    inc_rows = db.execute(
-        select(
-            Incident.department_id,
-            Incident.severity,
-            Incident.status,
-            Incident.created_at,
-        ).where(
-            *non_date,
-        )
-    ).all()
 
     period_reports: Counter[str] = Counter()
     prev_reports: Counter[str] = Counter()
@@ -712,14 +731,17 @@ def _build_department_analytics(
 
     # Map active/outdated M5 investigation priority per department name.
     dept_inv_priority: dict[str, int] = defaultdict(int)
-    inv_rows = db.execute(
-        select(
-            Investigation.affected_departments,
-            Investigation.priority,
-            Investigation.review_status,
-            Investigation.is_outdated,
-        ).where(Investigation.institution_id == institution_id)
-    ).all()
+    if preloaded_inv_rows is not None:
+        inv_rows = preloaded_inv_rows
+    else:
+        inv_rows = db.execute(
+            select(
+                Investigation.affected_departments,
+                Investigation.priority,
+                Investigation.review_status,
+                Investigation.is_outdated,
+            ).where(Investigation.institution_id == institution_id)
+        ).all()
     prio_pts_map = {
         InvestigationPriority.CRITICAL: 12,
         InvestigationPriority.HIGH: 8,
@@ -912,47 +934,28 @@ def _to_slices(
     return slices
 
 
-def _build_distribution(
-    db: Session,
+def _compute_distribution_from_rows(
+    period_rows: Sequence[tuple[IncidentType, IncidentSeverity, IncidentStatus, str | None]],
     *,
-    institution_id: str,
     filters_meta: AnalyticsFiltersMeta,
-    w: ResolvedWindow,
 ) -> DistributionAnalyticsResponse:
-    clauses = [
-        *_incident_non_date_clauses(institution_id, w),
-        Incident.created_at >= w.start_utc,
-        Incident.created_at < w.end_utc,
-    ]
-
+    """Compute incident distributions in memory from projected period incident tuples."""
     type_counts: dict[str, int] = {}
-    for row_type, cnt in db.execute(
-        select(Incident.type, func.count(Incident.id)).where(*clauses).group_by(Incident.type)
-    ).all():
-        type_counts[row_type.value] = int(cnt)
-
     sev_counts: dict[str, int] = {}
-    for row_sev, cnt in db.execute(
-        select(Incident.severity, func.count(Incident.id)).where(*clauses).group_by(Incident.severity)
-    ).all():
-        sev_counts[row_sev.value] = int(cnt)
-
     status_counts: dict[str, int] = {}
-    for row_status, cnt in db.execute(
-        select(Incident.status, func.count(Incident.id)).where(*clauses).group_by(Incident.status)
-    ).all():
-        status_counts[row_status.value] = int(cnt)
-
     ai_cat_counts: dict[str, int] = {}
-    for row_cat, cnt in db.execute(
-        select(Incident.category, func.count(Incident.id))
-        .where(*clauses)
-        .group_by(Incident.category)
-    ).all():
-        key = row_cat if row_cat in ("scam_phishing", "threat_harassment", "none") else "unclassified"
-        ai_cat_counts[key] = ai_cat_counts.get(key, 0) + int(cnt)
 
-    total = sum(type_counts.values())
+    for row_type, row_sev, row_status, row_cat in period_rows:
+        t_val = row_type.value
+        type_counts[t_val] = type_counts.get(t_val, 0) + 1
+        s_val = row_sev.value
+        sev_counts[s_val] = sev_counts.get(s_val, 0) + 1
+        st_val = row_status.value
+        status_counts[st_val] = status_counts.get(st_val, 0) + 1
+        cat_key = row_cat if row_cat in ("scam_phishing", "threat_harassment", "none") else "unclassified"
+        ai_cat_counts[cat_key] = ai_cat_counts.get(cat_key, 0) + 1
+
+    total = len(period_rows)
     return DistributionAnalyticsResponse(
         filters=filters_meta,
         total_matching=total,
@@ -991,6 +994,29 @@ def _build_distribution(
             "are shown above."
         ),
     )
+
+
+def _build_distribution(
+    db: Session,
+    *,
+    institution_id: str,
+    filters_meta: AnalyticsFiltersMeta,
+    w: ResolvedWindow,
+) -> DistributionAnalyticsResponse:
+    clauses = [
+        *_incident_non_date_clauses(institution_id, w),
+        Incident.created_at >= w.start_utc,
+        Incident.created_at < w.end_utc,
+    ]
+    rows = db.execute(
+        select(
+            Incident.type,
+            Incident.severity,
+            Incident.status,
+            Incident.category,
+        ).where(*clauses)
+    ).all()
+    return _compute_distribution_from_rows(rows, filters_meta=filters_meta)
 
 
 def _build_heatmap(
@@ -1062,30 +1088,41 @@ def _build_response_times(
     institution_id: str,
     filters_meta: AnalyticsFiltersMeta,
     w: ResolvedWindow,
+    preloaded_period_rows: Sequence[
+        tuple[str, datetime | None, datetime | None, IncidentStatus, IncidentSeverity, str | None]
+    ] | None = None,
+    preloaded_open_rows: Sequence[tuple[datetime | None, IncidentSeverity]] | None = None,
 ) -> ResponseTimesResponse:
     """Calculate median triage/investigation/resolution durations & open backlog aging."""
     non_date = _incident_non_date_clauses(institution_id, w)
 
-    period_inc_rows = db.execute(
-        select(
-            Incident.id,
-            Incident.created_at,
-            Incident.resolved_at,
-            Incident.status,
-            Incident.severity,
-            Incident.reporter_id,
-        ).where(
+    if preloaded_period_rows is not None:
+        period_inc_rows = preloaded_period_rows
+    else:
+        period_inc_rows = db.execute(
+            select(
+                Incident.id,
+                Incident.created_at,
+                Incident.resolved_at,
+                Incident.status,
+                Incident.severity,
+                Incident.reporter_id,
+            ).where(
+                *non_date,
+                Incident.created_at >= w.start_utc,
+                Incident.created_at < w.end_utc,
+            )
+        ).all()
+
+    events_by_inc: dict[str, list[tuple[IncidentEventType, str | None, str | None, str | None, datetime]]] = defaultdict(list)
+    notes_by_inc: dict[str, list[tuple[str, datetime]]] = defaultdict(list)
+
+    if period_inc_rows:
+        period_inc_subq = select(Incident.id).where(
             *non_date,
             Incident.created_at >= w.start_utc,
             Incident.created_at < w.end_utc,
         )
-    ).all()
-
-    inc_ids = [row[0] for row in period_inc_rows]
-    events_by_inc: dict[str, list[tuple[IncidentEventType, str | None, str | None, str | None, datetime]]] = defaultdict(list)
-    notes_by_inc: dict[str, list[tuple[str, datetime]]] = defaultdict(list)
-
-    for chunk in _chunked_ids(inc_ids):
         for i_id, ev_type, _fv, tv, actor_id, ev_at in db.execute(
             select(
                 IncidentEvent.incident_id,
@@ -1096,7 +1133,7 @@ def _build_response_times(
                 IncidentEvent.created_at,
             ).where(
                 IncidentEvent.institution_id == institution_id,
-                IncidentEvent.incident_id.in_(chunk),
+                IncidentEvent.incident_id.in_(period_inc_subq),
             )
         ).all():
             if ev_at is not None:
@@ -1109,7 +1146,7 @@ def _build_response_times(
                 IncidentNote.created_at,
             ).where(
                 IncidentNote.institution_id == institution_id,
-                IncidentNote.incident_id.in_(chunk),
+                IncidentNote.incident_id.in_(period_inc_subq),
             )
         ).all():
             if note_at is not None:
@@ -1189,13 +1226,15 @@ def _build_response_times(
         round((resolved_period_cnt / total_period) * 100.0, 1) if total_period > 0 else None
     )
 
-    # Stock query for ALL currently unresolved matching incidents (backlog age distribution)
-    open_rows = db.execute(
-        select(Incident.created_at, Incident.severity).where(
-            *non_date,
-            Incident.status.in_(OPEN_STATUSES),
-        )
-    ).all()
+    if preloaded_open_rows is not None:
+        open_rows = preloaded_open_rows
+    else:
+        open_rows = db.execute(
+            select(Incident.created_at, Incident.severity).where(
+                *non_date,
+                Incident.status.in_(OPEN_STATUSES),
+            )
+        ).all()
     open_ages: list[float] = []
     outstanding_high_prio = 0
     b_lt24 = 0
@@ -1446,80 +1485,44 @@ def _build_campaign_analytics(
     )
 
 
-def _build_investigation_analytics(
-    db: Session,
+def _compute_investigation_analytics_from_rows(
     *,
-    institution_id: str,
+    inv_rows: Sequence[tuple[InvestigationPriority, InvestigationReviewStatus, bool, datetime | None]],
+    rec_rows: Sequence[tuple[RecommendationStatus, datetime | None, datetime | None]],
     filters_meta: AnalyticsFiltersMeta,
     w: ResolvedWindow,
 ) -> InvestigationAnalyticsResponse:
-    """Aggregate M5 investigations, priority distribution, approval queue outcomes & funnel via SQL."""
-    inv_created_period = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.created_at >= w.start_utc,
-                Investigation.created_at < w.end_utc,
-            )
-        )
-        or 0
-    )
-
+    """Compute M5 investigation & approval governance metrics from two compact table projections."""
+    inv_created_period = 0
+    inv_created_previous = 0
     by_priority = {p.value: 0 for p in InvestigationPriority}
     inv_total = 0
-    for prio, cnt in db.execute(
-        select(Investigation.priority, func.count(Investigation.id))
-        .where(Investigation.institution_id == institution_id)
-        .group_by(Investigation.priority)
-    ).all():
-        by_priority[prio.value] = int(cnt)
-        inv_total += int(cnt)
+    active_inv = 0
+    outdated_inv = 0
 
-    active_inv = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.review_status == InvestigationReviewStatus.ACTIVE,
-            )
-        )
-        or 0
-    )
-    outdated_inv = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.is_outdated.is_(True),
-            )
-        )
-        or 0
-    )
+    for prio, rev_status, is_outdated, created_at in inv_rows:
+        inv_total += 1
+        by_priority[prio.value] = by_priority.get(prio.value, 0) + 1
+        if rev_status == InvestigationReviewStatus.ACTIVE:
+            active_inv += 1
+        if is_outdated:
+            outdated_inv += 1
+        if created_at is not None:
+            c_utc = ensure_utc(created_at)
+            if w.start_utc <= c_utc < w.end_utc:
+                inv_created_period += 1
+            elif w.prev_start_utc <= c_utc < w.prev_end_utc:
+                inv_created_previous += 1
 
     recs_by_status = {s.value: 0 for s in RecommendationStatus}
-    for st, cnt in db.execute(
-        select(ResponseRecommendation.approval_status, func.count(ResponseRecommendation.id))
-        .where(ResponseRecommendation.institution_id == institution_id)
-        .group_by(ResponseRecommendation.approval_status)
-    ).all():
-        recs_by_status[st.value] = int(cnt)
-
-    # Review latency median from actual submitted_at -> decided_at
-    decision_times = db.execute(
-        select(
-            ResponseRecommendation.submitted_at,
-            ResponseRecommendation.decided_at,
-        ).where(
-            ResponseRecommendation.institution_id == institution_id,
-            ResponseRecommendation.submitted_at.is_not(None),
-            ResponseRecommendation.decided_at.is_not(None),
-        )
-    ).all()
     review_hours: list[float] = []
-    for sub_at, dec_at in decision_times:
-        if sub_at is None or dec_at is None:
-            continue
-        delta_h = (ensure_utc(dec_at) - ensure_utc(sub_at)).total_seconds() / 3600.0
-        if delta_h >= 0.0:
-            review_hours.append(delta_h)
+    for st, sub_at, dec_at in rec_rows:
+        recs_by_status[st.value] = recs_by_status.get(st.value, 0) + 1
+        if sub_at is not None and dec_at is not None:
+            delta_h = (ensure_utc(dec_at) - ensure_utc(sub_at)).total_seconds() / 3600.0
+            if delta_h >= 0.0:
+                review_hours.append(delta_h)
+    del inv_created_previous  # computed below where needed in overview
 
     pending_cnt = recs_by_status[RecommendationStatus.PENDING.value]
     approved_cnt = recs_by_status[RecommendationStatus.APPROVED.value]
@@ -1581,6 +1584,37 @@ def _build_investigation_analytics(
     )
 
 
+def _build_investigation_analytics(
+    db: Session,
+    *,
+    institution_id: str,
+    filters_meta: AnalyticsFiltersMeta,
+    w: ResolvedWindow,
+) -> InvestigationAnalyticsResponse:
+    """Aggregate M5 investigations, priority distribution, approval queue outcomes & funnel via consolidated queries."""
+    inv_rows = db.execute(
+        select(
+            Investigation.priority,
+            Investigation.review_status,
+            Investigation.is_outdated,
+            Investigation.created_at,
+        ).where(Investigation.institution_id == institution_id)
+    ).all()
+    rec_rows = db.execute(
+        select(
+            ResponseRecommendation.approval_status,
+            ResponseRecommendation.submitted_at,
+            ResponseRecommendation.decided_at,
+        ).where(ResponseRecommendation.institution_id == institution_id)
+    ).all()
+    return _compute_investigation_analytics_from_rows(
+        inv_rows=inv_rows,
+        rec_rows=rec_rows,
+        filters_meta=filters_meta,
+        w=w,
+    )
+
+
 def _format_duration_words(hours: float | None) -> str:
     if hours is None:
         return "N/A"
@@ -1632,7 +1666,8 @@ def _build_executive_summary(
             f"{dept_cnt} department{'' if dept_cnt == 1 else 's'}."
         ),
         (
-            f"{open_cnt} incident{'' if open_cnt == 1 else 's'} remain open right now, "
+            f"{open_cnt} incident{'' if open_cnt == 1 else 's'} "
+            f"{'remains' if open_cnt == 1 else 'remain'} open right now, "
             f"including {hi_open} high or critical report{'' if hi_open == 1 else 's'}."
         ),
     ]
@@ -1881,52 +1916,53 @@ def _build_overview_metrics(
     departments: DepartmentRiskResponse,
     campaigns: CampaignAnalyticsResponse,
     investigations: InvestigationAnalyticsResponse,
+    precomputed_counts: tuple[int, int, int, int] | None = None,
 ) -> OverviewMetricsResponse:
     """Assemble period vs stock executive KPIs with zero-safe deltas and sparklines."""
-    non_date = _incident_non_date_clauses(institution_id, w)
-    total_all_time = int(
-        db.scalar(select(func.count(Incident.id)).where(*non_date)) or 0
-    )
+    if precomputed_counts is not None:
+        total_all_time, res_prev, hi_prev, inv_prev = precomputed_counts
+    else:
+        non_date = _incident_non_date_clauses(institution_id, w)
+        total_all_time = int(
+            db.scalar(select(func.count(Incident.id)).where(*non_date)) or 0
+        )
+        res_prev = int(
+            db.scalar(
+                select(func.count(Incident.id)).where(
+                    *non_date,
+                    Incident.resolved_at.is_not(None),
+                    Incident.resolved_at >= w.prev_start_utc,
+                    Incident.resolved_at < w.prev_end_utc,
+                )
+            )
+            or 0
+        )
+        hi_prev = int(
+            db.scalar(
+                select(func.count(Incident.id)).where(
+                    *non_date,
+                    Incident.severity.in_([IncidentSeverity.HIGH, IncidentSeverity.CRITICAL]),
+                    Incident.created_at >= w.prev_start_utc,
+                    Incident.created_at < w.prev_end_utc,
+                )
+            )
+            or 0
+        )
+        inv_prev = int(
+            db.scalar(
+                select(func.count(Investigation.id)).where(
+                    Investigation.institution_id == institution_id,
+                    Investigation.created_at >= w.prev_start_utc,
+                    Investigation.created_at < w.prev_end_utc,
+                )
+            )
+            or 0
+        )
 
     rep_cur = trends.totals["reported"]
     rep_prev = trends.totals["previous_reported"]
     res_cur = trends.totals["resolved"]
     hi_cur = trends.totals["high_priority"]
-
-    # Previous resolved count & previous high-priority count
-    res_prev = int(
-        db.scalar(
-            select(func.count(Incident.id)).where(
-                *non_date,
-                Incident.resolved_at.is_not(None),
-                Incident.resolved_at >= w.prev_start_utc,
-                Incident.resolved_at < w.prev_end_utc,
-            )
-        )
-        or 0
-    )
-    hi_prev = int(
-        db.scalar(
-            select(func.count(Incident.id)).where(
-                *non_date,
-                Incident.severity.in_([IncidentSeverity.HIGH, IncidentSeverity.CRITICAL]),
-                Incident.created_at >= w.prev_start_utc,
-                Incident.created_at < w.prev_end_utc,
-            )
-        )
-        or 0
-    )
-
-    inv_prev = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.created_at >= w.prev_start_utc,
-                Investigation.created_at < w.prev_end_utc,
-            )
-        )
-        or 0
-    )
     affected_depts_cur = sum(1 for d in departments.departments if d.report_count > 0)
     affected_depts_prev = sum(
         1 for d in departments.departments if d.previous_period_reports > 0
@@ -2148,33 +2184,107 @@ def build_analytics_bundle(
 
     filters_meta = _to_filters_meta(institution, w)
 
-    # 1. Trends + heatmap timestamps cleanly from bounded projections
-    trends = _build_trend_analysis(
-        db, institution_id=institution_id, filters_meta=filters_meta, w=w
-    )
-    period_created_timestamps = list(
-        db.scalars(
-            select(Incident.created_at).where(
-                *_incident_non_date_clauses(institution_id, w),
-                Incident.created_at >= w.start_utc,
-                Incident.created_at < w.end_utc,
-            )
-        ).all()
-    )
-    heatmap = _build_heatmap(period_created_timestamps, filters_meta=filters_meta, w=w)
+    # 1. Consolidated narrow SQL projections (eliminates ~18 redundant per-widget round-trips)
+    non_date = _incident_non_date_clauses(institution_id, w)
+    all_inc_rows = db.execute(
+        select(
+            Incident.id,
+            Incident.department_id,
+            Incident.type,
+            Incident.severity,
+            Incident.status,
+            Incident.category,
+            Incident.created_at,
+            Incident.resolved_at,
+            Incident.reporter_id,
+        ).where(*non_date)
+    ).all()
 
-    # 2. Distributions, response times, M4 campaigns, M5 investigations
-    distribution = _build_distribution(
-        db, institution_id=institution_id, filters_meta=filters_meta, w=w
+    trend_created_rows: list[tuple[datetime | None, IncidentSeverity]] = []
+    trend_resolved_rows: list[datetime | None] = []
+    heatmap_timestamps: list[datetime] = []
+    dist_period_rows: list[tuple[IncidentType, IncidentSeverity, IncidentStatus, str | None]] = []
+    dept_inc_rows: list[tuple[str | None, IncidentSeverity, IncidentStatus, datetime | None]] = []
+    period_resp_rows: list[
+        tuple[str, datetime | None, datetime | None, IncidentStatus, IncidentSeverity, str | None]
+    ] = []
+    open_resp_rows: list[tuple[datetime | None, IncidentSeverity]] = []
+    res_prev_cnt = 0
+    hi_prev_cnt = 0
+
+    for i_id, d_id, i_type, sev, st, cat, created_at, resolved_at, reporter_id in all_inc_rows:
+        dept_inc_rows.append((d_id, sev, st, created_at))
+        if st in OPEN_STATUSES:
+            open_resp_rows.append((created_at, sev))
+
+        if created_at is not None:
+            c_utc = ensure_utc(created_at)
+            if w.prev_start_utc <= c_utc < w.end_utc:
+                trend_created_rows.append((created_at, sev))
+            if w.start_utc <= c_utc < w.end_utc:
+                heatmap_timestamps.append(created_at)
+                dist_period_rows.append((i_type, sev, st, cat))
+                period_resp_rows.append((i_id, created_at, resolved_at, st, sev, reporter_id))
+            elif w.prev_start_utc <= c_utc < w.prev_end_utc:
+                if sev in (IncidentSeverity.HIGH, IncidentSeverity.CRITICAL):
+                    hi_prev_cnt += 1
+
+        if resolved_at is not None:
+            r_utc = ensure_utc(resolved_at)
+            if w.start_utc <= r_utc < w.end_utc:
+                trend_resolved_rows.append(resolved_at)
+            elif w.prev_start_utc <= r_utc < w.prev_end_utc:
+                res_prev_cnt += 1
+
+    trends = _compute_trend_analysis_from_rows(
+        created_rows=trend_created_rows,
+        resolved_rows=trend_resolved_rows,
+        filters_meta=filters_meta,
+        w=w,
+    )
+    heatmap = _build_heatmap(heatmap_timestamps, filters_meta=filters_meta, w=w)
+    distribution = _compute_distribution_from_rows(
+        dist_period_rows, filters_meta=filters_meta
     )
     response_times = _build_response_times(
-        db, institution_id=institution_id, filters_meta=filters_meta, w=w
+        db,
+        institution_id=institution_id,
+        filters_meta=filters_meta,
+        w=w,
+        preloaded_period_rows=period_resp_rows,
+        preloaded_open_rows=open_resp_rows,
     )
     campaigns, graph_campaigns_raw = _build_campaign_analytics(
         db, institution_id=institution_id, filters_meta=filters_meta, w=w
     )
-    investigations = _build_investigation_analytics(
-        db, institution_id=institution_id, filters_meta=filters_meta, w=w
+
+    all_inv_rows = db.execute(
+        select(
+            Investigation.priority,
+            Investigation.review_status,
+            Investigation.is_outdated,
+            Investigation.affected_departments,
+            Investigation.created_at,
+        ).where(Investigation.institution_id == institution_id)
+    ).all()
+    all_rec_rows = db.execute(
+        select(
+            ResponseRecommendation.approval_status,
+            ResponseRecommendation.submitted_at,
+            ResponseRecommendation.decided_at,
+        ).where(ResponseRecommendation.institution_id == institution_id)
+    ).all()
+    inv_prev_cnt = sum(
+        1
+        for _p, _rs, _o, _ad, c_at in all_inv_rows
+        if c_at is not None and w.prev_start_utc <= ensure_utc(c_at) < w.prev_end_utc
+    )
+
+    investigations = _compute_investigation_analytics_from_rows(
+        inv_rows=[(prio, rs, out, c_at) for prio, rs, out, _ad, c_at in all_inv_rows],
+        rec_rows=all_rec_rows,
+        filters_meta=filters_meta,
+        w=w,
     )
     departments = _build_department_analytics(
         db,
@@ -2183,6 +2293,8 @@ def build_analytics_bundle(
         w=w,
         campaign_data=campaigns,
         graph_campaigns_raw=graph_campaigns_raw,
+        preloaded_inc_rows=dept_inc_rows,
+        preloaded_inv_rows=[(ad, prio, rs, out) for prio, rs, out, ad, _c in all_inv_rows],
     )
     overview = _build_overview_metrics(
         db,
@@ -2194,6 +2306,7 @@ def build_analytics_bundle(
         departments=departments,
         campaigns=campaigns,
         investigations=investigations,
+        precomputed_counts=(len(all_inc_rows), res_prev_cnt, hi_prev_cnt, inv_prev_cnt),
     )
     executive_summary = _build_executive_summary(
         institution=institution,

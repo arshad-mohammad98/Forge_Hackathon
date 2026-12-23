@@ -28,6 +28,7 @@ from app.schemas.analytics import AnalyticsBundleResponse, DateRangePreset, Tren
 from app.services.analytics_service import (
     _incident_non_date_clauses,
     build_analytics_bundle,
+    invalidate_institution_analytics_cache,
     resolve_analytics_window,
 )
 from app.services.audit_service import sanitize_csv_cell
@@ -46,7 +47,12 @@ def _pdf_safe_text(value: str) -> str:
         "\u201c": '"',
         "\u201d": '"',
         "\u2022": "-",
+        "\u2026": "...",
+        "\u2190": "<-",
         "\u2192": "->",
+        "\u2264": "<=",
+        "\u2265": ">=",
+        "\u00d7": "x",
         "\u20b9": "INR ",
         "\u00a0": " ",
     }
@@ -108,8 +114,8 @@ class _SimplePdfBuilder:
         if self._y - needed_height < self.BOTTOM_LIMIT:
             self._new_page()
 
-    def add_section_heading(self, title: str) -> None:
-        self._ensure_space(28.0)
+    def add_section_heading(self, title: str, *, min_body_height: float = 40.0) -> None:
+        self._ensure_space(28.0 + min_body_height)
         cmds = self.pages[-1]
         self._y -= 6.0
         cmds.append("0.169 0.424 0.831 rg")
@@ -134,60 +140,106 @@ class _SimplePdfBuilder:
         self._y -= 4.0
 
     def add_kv_grid(self, pairs: list[tuple[str, str]]) -> None:
-        col_w = (self.PAGE_W - 2 * self.MARGIN_X) / 2.0
+        """Render two-column label/value grid with automatic wrapping and zero overlap."""
+        col_gap = 18.0
+        col_w = (self.PAGE_W - 2 * self.MARGIN_X - col_gap) / 2.0  # ~246.6 pt per column
+        label_w = 114.0
+        value_x_offset = label_w
+        value_chars = 24  # ~128 pt budget at 9.2pt Helvetica (safe inside 132.6 pt value track)
+        line_h = 12.0
+
         for idx in range(0, len(pairs), 2):
-            self._ensure_space(16.0)
-            cmds = self.pages[-1]
+            wrapped_cols: list[tuple[str, list[str]]] = []
+            max_lines = 1
             for sub_i in range(2):
                 if idx + sub_i >= len(pairs):
                     break
                 label, val = pairs[idx + sub_i]
-                x = self.MARGIN_X + sub_i * col_w
-                cmds.append("BT /F2 9 Tf 0.322 0.384 0.478 rg")
-                cmds.append(f"{x:.2f} {self._y:.2f} Td ({_pdf_safe_text(label + ':')}) Tj ET")
-                cmds.append("BT /F1 9.5 Tf 0.078 0.137 0.231 rg")
-                cmds.append(f"{x + 128:.2f} {self._y:.2f} Td ({_pdf_safe_text(val[:30])}) Tj ET")
-            self._y -= 15.0
+                lines = (
+                    textwrap.wrap(
+                        val,
+                        width=value_chars,
+                        break_long_words=True,
+                        break_on_hyphens=False,
+                    )
+                    or [""]
+                )[:4]
+                wrapped_cols.append((label, lines))
+                if len(lines) > max_lines:
+                    max_lines = len(lines)
+
+            needed = max_lines * line_h + 4.0
+            self._ensure_space(needed)
+            cmds = self.pages[-1]
+
+            for sub_i, (label, lines) in enumerate(wrapped_cols):
+                x = self.MARGIN_X + sub_i * (col_w + col_gap)
+                lbl_short = label if len(label) <= 23 else f"{label[:20]}..."
+                cmds.append("BT /F2 8.5 Tf 0.322 0.384 0.478 rg")
+                cmds.append(f"{x:.2f} {self._y:.2f} Td ({_pdf_safe_text(lbl_short + ':')}) Tj ET")
+                for l_idx, line in enumerate(lines):
+                    ly = self._y - l_idx * line_h
+                    cmds.append("BT /F1 9 Tf 0.078 0.137 0.231 rg")
+                    cmds.append(f"{x + value_x_offset:.2f} {ly:.2f} Td ({_pdf_safe_text(line)}) Tj ET")
+
+            self._y -= needed
         self._y -= 5.0
 
     def add_table(self, headers: list[str], rows: list[list[str]], col_widths: list[float]) -> None:
-        row_h = 15.0
-        self._ensure_space(row_h * 2 + 6.0)
+        header_h = 16.0
+        line_h = 11.5
+        self._ensure_space(header_h + 24.0)
         cmds = self.pages[-1]
         total_w = sum(col_widths)
-        # Table header strip
-        cmds.append("0.902 0.941 0.988 rg")
-        cmds.append(f"{self.MARGIN_X:.2f} {self._y - 4:.2f} {total_w:.2f} {row_h:.2f} re f")
-        x_cur = self.MARGIN_X + 4.0
-        for h_text, w in zip(headers, col_widths):
-            cmds.append("BT /F2 8.5 Tf 0.078 0.137 0.231 rg")
-            cmds.append(f"{x_cur:.2f} {self._y:.2f} Td ({_pdf_safe_text(h_text)}) Tj ET")
-            x_cur += w
-        self._y -= row_h
+
+        def _draw_header(target_cmds: list[str]) -> None:
+            target_cmds.append("0.902 0.941 0.988 rg")
+            target_cmds.append(f"{self.MARGIN_X:.2f} {self._y - 4.5:.2f} {total_w:.2f} {header_h:.2f} re f")
+            x_cur = self.MARGIN_X + 4.0
+            for h_text, w in zip(headers, col_widths):
+                target_cmds.append("BT /F2 8.5 Tf 0.078 0.137 0.231 rg")
+                target_cmds.append(f"{x_cur:.2f} {self._y:.2f} Td ({_pdf_safe_text(h_text)}) Tj ET")
+                x_cur += w
+            self._y -= header_h
+
+        _draw_header(cmds)
 
         for r_idx, row in enumerate(rows):
+            wrapped_cells: list[list[str]] = []
+            max_lines = 1
+            for cell, w in zip(row, col_widths):
+                max_chars = max(6, int((w - 10) / 4.6))
+                cell_lines = (
+                    textwrap.wrap(
+                        cell,
+                        width=max_chars,
+                        break_long_words=True,
+                        break_on_hyphens=True,
+                    )
+                    or [""]
+                )[:5]
+                wrapped_cells.append(cell_lines)
+                if len(cell_lines) > max_lines:
+                    max_lines = len(cell_lines)
+
+            row_h = max_lines * line_h + 5.0
             if self._y - row_h < self.BOTTOM_LIMIT:
                 self._new_page()
                 cmds = self.pages[-1]
-                cmds.append("0.902 0.941 0.988 rg")
-                cmds.append(f"{self.MARGIN_X:.2f} {self._y - 4:.2f} {total_w:.2f} {row_h:.2f} re f")
-                x_cur = self.MARGIN_X + 4.0
-                for h_text, w in zip(headers, col_widths):
-                    cmds.append("BT /F2 8.5 Tf 0.078 0.137 0.231 rg")
-                    cmds.append(f"{x_cur:.2f} {self._y:.2f} Td ({_pdf_safe_text(h_text)}) Tj ET")
-                    x_cur += w
-                self._y -= row_h
+                _draw_header(cmds)
 
             cmds = self.pages[-1]
             if r_idx % 2 == 1:
                 cmds.append("0.969 0.980 0.996 rg")
-                cmds.append(f"{self.MARGIN_X:.2f} {self._y - 4:.2f} {total_w:.2f} {row_h:.2f} re f")
+                cmds.append(
+                    f"{self.MARGIN_X:.2f} {self._y + 11.5 - row_h:.2f} {total_w:.2f} {row_h:.2f} re f"
+                )
             x_cur = self.MARGIN_X + 4.0
-            for cell, w in zip(row, col_widths):
-                max_chars = max(8, int((w - 8) / 4.7))
-                clipped = cell if len(cell) <= max_chars else f"{cell[: max_chars - 3]}..."
-                cmds.append("BT /F1 8.5 Tf 0.078 0.137 0.231 rg")
-                cmds.append(f"{x_cur:.2f} {self._y:.2f} Td ({_pdf_safe_text(clipped)}) Tj ET")
+            for cell_lines, w in zip(wrapped_cells, col_widths):
+                for l_idx, c_line in enumerate(cell_lines):
+                    ly = self._y - l_idx * line_h
+                    cmds.append("BT /F1 8.5 Tf 0.078 0.137 0.231 rg")
+                    cmds.append(f"{x_cur:.2f} {ly:.2f} Td ({_pdf_safe_text(c_line)}) Tj ET")
                 x_cur += w
             self._y -= row_h
         self._y -= 8.0
@@ -300,8 +352,8 @@ def render_executive_pdf_bytes(bundle: AnalyticsBundleResponse) -> tuple[bytes, 
         [
             ("Incidents (period)", str(h.incidents_reported_period)),
             ("Prior period incidents", str(h.incidents_reported_previous)),
-            ("Total all-time (matching)", str(h.total_incidents_all_time)),
-            ("Open triage queue (stock)", str(h.open_incidents)),
+            ("Total all-time", str(h.total_incidents_all_time)),
+            ("Open triage queue", str(h.open_incidents)),
             ("High & critical open", str(h.high_critical_open)),
             ("Resolved in period", str(h.resolved_in_period)),
             ("Active investigations", str(h.active_investigations)),
@@ -325,7 +377,7 @@ def render_executive_pdf_bytes(bundle: AnalyticsBundleResponse) -> tuple[bytes, 
         [100.0, 220.0, 95.0, 96.0],
     )
 
-    builder.add_section_heading("5. Department Security Attention Heuristic")
+    builder.add_section_heading("5. Department Security Attention Heuristic", min_body_height=76.0)
     builder.add_paragraph(bundle.departments.scoring_methodology, size=8.5, muted=True)
     dept_rows = [
         [
@@ -342,7 +394,7 @@ def render_executive_pdf_bytes(bundle: AnalyticsBundleResponse) -> tuple[bytes, 
         builder.add_table(
             ["Department", "Attention Score", "Reports", "Open Hi/Crit", "Resolved %", "Basis"],
             dept_rows,
-            [135.0, 140.0, 52.0, 62.0, 58.0, 64.0],
+            [155.0, 128.0, 44.0, 56.0, 54.0, 74.0],
         )
     else:
         builder.add_paragraph("No departments match active filter criteria.", size=9.0, muted=True)
@@ -351,7 +403,7 @@ def render_executive_pdf_bytes(bundle: AnalyticsBundleResponse) -> tuple[bytes, 
     builder.add_section_heading("6. Response, Resolution & Backlog Aging")
     builder.add_kv_grid(
         [
-            ("Median time to first review", f"{_fmt_hours(rt.median_time_to_first_review_hours)} (n={rt.first_review_sample_size})"),
+            ("First review median", f"{_fmt_hours(rt.median_time_to_first_review_hours)} (n={rt.first_review_sample_size})"),
             ("Median to investigation", f"{_fmt_hours(rt.median_time_to_investigation_hours)} (n={rt.investigation_sample_size})"),
             ("Median to resolution", f"{_fmt_hours(rt.median_time_to_resolution_hours)} (n={rt.resolution_sample_size})"),
             ("Period resolution rate", f"{rt.resolution_rate_pct:.1f}%" if rt.resolution_rate_pct is not None else "N/A"),
@@ -368,10 +420,10 @@ def render_executive_pdf_bytes(bundle: AnalyticsBundleResponse) -> tuple[bytes, 
         [
             ("Potential campaigns", f"{camp.potential_campaigns_count} (window: {camp.graph_time_range})"),
             ("Linked incidents", f"{camp.linked_incidents_count} of {camp.total_matching_incidents}"),
-            ("M5 investigations (total)", f"{bundle.investigations.investigations_total} ({bundle.investigations.outdated_investigations} outdated)"),
+            ("M5 investigations", f"{bundle.investigations.investigations_total} ({bundle.investigations.outdated_investigations} outdated)"),
             ("Review queue status", f"{bundle.investigations.pending_recommendations} pending / {bundle.investigations.approved_recommendations} approved / {bundle.investigations.rejected_recommendations} rejected"),
             ("Median review time", f"{_fmt_hours(bundle.investigations.median_review_time_hours)} (n={bundle.investigations.review_sample_size})"),
-            ("Candidate graph limit", f"Max {camp.candidate_cap} incidents (truncated={camp.truncated})"),
+            ("Candidate graph limit", f"Cap {camp.candidate_cap} ({'truncated' if camp.truncated else 'complete'})"),
         ]
     )
     if camp.top_shared_indicators:
@@ -423,27 +475,6 @@ def export_analytics_report(
         window_seconds=3600,
     )
 
-    institution = db.get(Institution, institution_id)
-    if institution is None:
-        from fastapi import HTTPException, status as http_status
-
-        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Institution not found.")
-
-    w = resolve_analytics_window(
-        db,
-        institution=institution,
-        date_range=date_range,
-        date_from=date_from,
-        date_to=date_to,
-        tz_name=tz_name,
-        granularity=granularity,
-        department_id=department_id,
-        category=category,
-        severity=severity,
-        status_filter=status_filter,
-    )
-
-    slug = w.end_date.isoformat()
     if export_format == "pdf":
         bundle = build_analytics_bundle(
             db,
@@ -470,18 +501,40 @@ def export_analytics_report(
             entity_id=institution_id,
             metadata={
                 "format": "pdf",
-                "date_range": w.date_range,
-                "date_from": w.start_date.isoformat(),
-                "date_to": w.end_date.isoformat(),
-                "timezone": w.tz_name,
+                "date_range": bundle.filters.date_range,
+                "date_from": bundle.filters.date_from,
+                "date_to": bundle.filters.date_to,
+                "timezone": bundle.filters.timezone,
                 "pages": page_count,
-                "is_demo": bool(institution.is_demo),
+                "is_demo": bool(bundle.filters.is_demo),
             },
             ip_address=ip_address,
         )
         db.commit()
-        filename = f"campusguard-security-report-{slug}.pdf"
+        invalidate_institution_analytics_cache(institution_id)
+        filename = f"campusguard-security-report-{bundle.filters.date_to}.pdf"
         return pdf_bytes, "application/pdf", filename
+
+    institution = db.get(Institution, institution_id)
+    if institution is None:
+        from fastapi import HTTPException, status as http_status
+
+        raise HTTPException(status_code=http_status.HTTP_404_NOT_FOUND, detail="Institution not found.")
+
+    w = resolve_analytics_window(
+        db,
+        institution=institution,
+        date_range=date_range,
+        date_from=date_from,
+        date_to=date_to,
+        tz_name=tz_name,
+        granularity=granularity,
+        department_id=department_id,
+        category=category,
+        severity=severity,
+        status_filter=status_filter,
+    )
+    slug = w.end_date.isoformat()
 
     # Safe anonymized CSV export (strictly excludes descriptions, URLs, emails, reporter names)
     rows = list(
@@ -577,5 +630,6 @@ def export_analytics_report(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(institution_id)
     filename = f"campusguard-analytics-{slug}.csv"
     return csv_bytes, "text/csv; charset=utf-8", filename

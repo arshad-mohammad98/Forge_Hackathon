@@ -58,6 +58,7 @@ from app.schemas.auth import (
     VerifyEmailResponse,
 )
 from app.services import login_anomaly_service
+from app.services.analytics_service import invalidate_institution_analytics_cache
 from app.services.common import (
     ensure_utc as _ensure_utc,
     revoke_all_user_refresh_tokens as _revoke_all_user_refresh_tokens,
@@ -651,6 +652,8 @@ def verify_email(
         ip_address=ip_address,
     )
     db.commit()
+    if user.status == AccountStatus.ACTIVE:
+        invalidate_institution_analytics_cache(user.institution_id)
 
     message = (
         "Your email has been verified. You can now sign in."

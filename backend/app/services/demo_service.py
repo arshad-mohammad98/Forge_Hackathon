@@ -280,6 +280,7 @@ def cleanup_expired_demo_workspaces(
             )
         )
         _delete_local_demo_uploads(inst_id)
+        invalidate_institution_analytics_cache(inst_id)
         deleted_count += 1
 
     if commit:

@@ -30,6 +30,7 @@ from app.schemas.admin import (
     UserActionResponse,
 )
 from app.schemas.auth import UserSummary
+from app.services.analytics_service import invalidate_institution_analytics_cache
 from app.services.common import (
     ensure_utc,
     revoke_all_user_refresh_tokens,
@@ -150,6 +151,7 @@ def review_pending_user(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(target.institution_id)
     db.refresh(target)
 
     # Demo accounts must never emit external or console emails.
@@ -265,6 +267,7 @@ def set_user_suspension(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(target.institution_id)
     db.refresh(target)
     return UserActionResponse(
         message=msg,
