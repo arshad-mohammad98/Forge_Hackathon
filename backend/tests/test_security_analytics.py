@@ -811,3 +811,168 @@ def test_large_dataset_truncation_disclosure_and_performance(
     assert cold_ms < 15000.0
     assert warm_ms < 500.0
     assert (peak_mem / (1024 * 1024)) < 80.0
+
+
+def test_cache_invalidation_lifecycle_and_pdf_multiline_wrapping(
+    m6_env: dict[str, object],
+) -> None:
+    """Verify analytics cache invalidation across all lifecycle mutations + non-clipped PDF wrapping."""
+    db: Session = m6_env["db"]  # type: ignore[assignment]
+    client: TestClient = m6_env["client"]  # type: ignore[assignment]
+    dit: Institution = m6_env["dit"]  # type: ignore[assignment]
+    dept_cs: Department = m6_env["dept_cs"]  # type: ignore[assignment]
+    dit_student: User = m6_env["dit_student"]  # type: ignore[assignment]
+    dit_admin: User = m6_env["dit_admin"]  # type: ignore[assignment]
+
+    # Give dept_cs a long name with special characters for visual/wrapping check
+    dept_cs.name = "Department of Artificial Intelligence, Robotics & Cyber-Physical Systems (Block-A) — [Élite]"
+    db.commit()
+
+    stu_hdr = _auth_header(dit_student)
+    adm_hdr = _auth_header(dit_admin)
+
+    # Prime analytics cache with baseline (dept_cs has 6 active student/faculty members -> population_adjusted)
+    b0 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert b0["overview"]["headline_stats"]["incidents_reported_period"] == 0
+    cs_row_0 = next(d for d in b0["departments"]["departments"] if d["department_id"] == dept_cs.id)
+    assert cs_row_0["population_basis"] == "population_adjusted"
+    assert cs_row_0["active_member_count"] == 6
+
+    # 1. Incident submission invalidates cache
+    inc_res = client.post(
+        "/api/incidents",
+        data={
+            "type": "phishing",
+            "description": "Urgent scholarship verification notice at https://fee-check.example.test/login",
+            "suspicious_url": "https://fee-check.example.test/login",
+        },
+        headers=stu_hdr,
+    )
+    assert inc_res.status_code == 201
+    inc_id = inc_res.json()["id"]
+
+    b1 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert b1["overview"]["headline_stats"]["incidents_reported_period"] == 1
+    assert b1["overview"]["headline_stats"]["open_incidents"] == 1
+
+    # 2. Incident status update (new -> under_review -> investigating -> resolved) invalidates cache
+    st1 = client.post(
+        f"/api/admin/incidents/{inc_id}/status",
+        json={"status": "under_review"},
+        headers=adm_hdr,
+    )
+    assert st1.status_code == 200
+    st_inv = client.post(
+        f"/api/admin/incidents/{inc_id}/status",
+        json={"status": "investigating"},
+        headers=adm_hdr,
+    )
+    assert st_inv.status_code == 200
+    st2 = client.post(
+        f"/api/admin/incidents/{inc_id}/status",
+        json={
+            "status": "resolved",
+            "resolution_summary": "Verified benign test drill.",
+            "resolution_outcome": "false_alarm",
+        },
+        headers=adm_hdr,
+    )
+    assert st2.status_code == 200
+
+    b2 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert b2["overview"]["headline_stats"]["open_incidents"] == 0
+    assert b2["overview"]["headline_stats"]["resolved_in_period"] == 1
+
+    # 3. Investigation generation invalidates cache
+    inv_res = client.post(
+        "/api/admin/investigations",
+        json={"source_type": "incident", "incident_id": inc_id},
+        headers=adm_hdr,
+    )
+    assert inv_res.status_code == 201
+    inv_body = inv_res.json()
+    inv_id = inv_body["id"]
+    first_rec_id = inv_body["recommendations"][0]["id"]
+
+    b3 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert b3["investigations"]["investigations_total"] == 1
+
+    # 4. Submitting & rejecting recommendation invalidates cache
+    sub_res = client.post(
+        f"/api/admin/investigations/{inv_id}/recommendations/submit",
+        json={"recommendation_ids": [first_rec_id], "submission_note": "Queue for review"},
+        headers=adm_hdr,
+    )
+    assert sub_res.status_code == 200
+    dec_ver = sub_res.json()[0]["decision_version"]
+    rej_res = client.post(
+        f"/api/admin/approvals/{first_rec_id}/reject",
+        json={"confirm": True, "expected_decision_version": dec_ver, "reason": "Confirmed drill"},
+        headers=adm_hdr,
+    )
+    assert rej_res.status_code == 200
+
+    b4 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert b4["investigations"]["rejected_recommendations"] == 1
+
+    # 5. Relevant data erasure drops dept_cs from 6 -> 5 -> 4 (<5 threshold -> report_based)
+    for peer_email in ("cspeer0@dit.edu", "cspeer1@dit.edu"):
+        peer_user = db.scalar(select(User).where(User.email == peer_email))
+        assert peer_user is not None
+        er_res = client.post(
+            "/api/privacy/erasure",
+            json={"confirm_phrase": "DELETE MY DATA", "current_password": TEST_PW},
+            headers=_auth_header(peer_user),
+        )
+        assert er_res.status_code == 200
+
+    b5 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    cs_row_5 = next(d for d in b5["departments"]["departments"] if d["department_id"] == dept_cs.id)
+    assert cs_row_5["population_basis"] == "report_based"
+    assert cs_row_5["active_member_count"] is None
+
+    # 6. Export invalidates cache & preserves non-clipped long dept name + KV labels
+    pdf_res = client.get(
+        f"/api/admin/analytics/export?format=pdf&department_id={dept_cs.id}",
+        headers=adm_hdr,
+    )
+    assert pdf_res.status_code == 200
+    pdf_text = _decompress_pdf_text(pdf_res.content)
+    assert "Cyber-Physical Systems" in pdf_text
+    assert "Report-based" in pdf_text
+    assert "Open triage queue:" in pdf_text
+    assert "First review median:" in pdf_text
+    assert "M5 investigations:" in pdf_text
+    assert "Page 1 of " in pdf_text
+
+    b6 = client.get("/api/admin/analytics/bundle", headers=adm_hdr).json()
+    assert any(item["category"] == "analytics.report_exported" for item in b6["recent_activity"])
+
+    # 7. Demo workspace reset invalidates demo analytics cache immediately
+    app_ref = client.app
+    demo_client = TestClient(app_ref)
+    demo_start = demo_client.post("/api/demo/start", json={"role": "admin"})
+    assert demo_start.status_code == 200
+    d_hdr = {"Authorization": f"Bearer {demo_start.json()['access_token']}"}
+    demo_base = demo_client.get("/api/admin/analytics/bundle", headers=d_hdr).json()
+    base_cnt = demo_base["overview"]["headline_stats"]["incidents_reported_period"]
+
+    demo_stu = demo_client.post("/api/demo/switch-role", json={"role": "student"}, headers=d_hdr)
+    d_stu_hdr = {"Authorization": f"Bearer {demo_stu.json()['access_token']}"}
+    assert demo_client.post(
+        "/api/incidents",
+        data={"type": "phishing", "description": "Demo reset invalidation check payload"},
+        headers=d_stu_hdr,
+    ).status_code == 201
+    demo_adm2 = demo_client.post("/api/demo/switch-role", json={"role": "admin"}, headers=d_stu_hdr)
+    d_hdr2 = {"Authorization": f"Bearer {demo_adm2.json()['access_token']}"}
+    assert (
+        demo_client.get("/api/admin/analytics/bundle", headers=d_hdr2).json()["overview"]["headline_stats"]["incidents_reported_period"]
+        == base_cnt + 1
+    )
+
+    reset_res = demo_client.post("/api/demo/reset", json={"confirm": True}, headers=d_hdr2)
+    assert reset_res.status_code == 200
+    d_hdr3 = {"Authorization": f"Bearer {reset_res.json()['access_token']}"}
+    after_reset = demo_client.get("/api/admin/analytics/bundle", headers=d_hdr3).json()
+    assert after_reset["overview"]["headline_stats"]["incidents_reported_period"] == base_cnt
