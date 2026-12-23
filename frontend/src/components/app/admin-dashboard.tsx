@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Bot,
@@ -76,6 +77,11 @@ import {
   fetchWithColdStartRecovery,
   retryBackendConnection,
 } from "@/lib/api/readiness";
+import {
+  getSecurityMonitoringOverview,
+  type MonitoringOverviewResponse,
+} from "@/lib/api/security-monitoring";
+import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/lib/auth";
 
 function formatShortDate(isoDate: string): string {
@@ -113,6 +119,8 @@ function AdminDashboardContent() {
   const [activity, setActivity] = useState<RecentActivityItem[]>([]);
   const [analyticsSnap, setAnalyticsSnap] =
     useState<AnalyticsBundleResponse | null>(null);
+  const [monitoringSnap, setMonitoringSnap] =
+    useState<MonitoringOverviewResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -133,7 +141,7 @@ function AdminDashboardContent() {
       setRefreshing(true);
     }
     try {
-      const [sumRes, tsRes, deptRes, actRes, snapRes] = await fetchWithColdStartRecovery(
+      const [sumRes, tsRes, deptRes, actRes, snapRes, monRes] = await fetchWithColdStartRecovery(
         () =>
           Promise.all([
             getAdminDashboardSummary(),
@@ -141,6 +149,7 @@ function AdminDashboardContent() {
             getAdminDepartmentRisk(),
             getAdminRecentActivity(),
             getAnalyticsBundle({ date_range: "30d" }).catch(() => null),
+            getSecurityMonitoringOverview({ limit: 4 }).catch(() => null),
           ]),
       );
       setSummary(sumRes);
@@ -148,6 +157,7 @@ function AdminDashboardContent() {
       setDepartments(deptRes);
       setActivity(actRes);
       setAnalyticsSnap(snapRes);
+      setMonitoringSnap(monRes);
       setError(null);
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
@@ -170,16 +180,18 @@ function AdminDashboardContent() {
           getAdminDepartmentRisk(),
           getAdminRecentActivity(),
           getAnalyticsBundle({ date_range: "30d" }).catch(() => null),
+          getSecurityMonitoringOverview({ limit: 4 }).catch(() => null),
         ]),
       { signal: controller.signal },
     )
-      .then(([sumRes, tsRes, deptRes, actRes, snapRes]) => {
+      .then(([sumRes, tsRes, deptRes, actRes, snapRes, monRes]) => {
         if (!active) return;
         setSummary(sumRes);
         setTimeseries(tsRes);
         setDepartments(deptRes);
         setActivity(actRes);
         setAnalyticsSnap(snapRes);
+        setMonitoringSnap(monRes);
         setError(null);
       })
       .catch((err) => {
@@ -499,6 +511,44 @@ function AdminDashboardContent() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Module M7 Educational Security Monitoring Summary */}
+      {monitoringSnap && (
+        <Card accent="teal">
+          <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className={`flex size-9 shrink-0 items-center justify-center rounded-md ${TONE_CLASSES.teal.iconBox}`}
+              >
+                <Activity className="size-4" strokeWidth={1.75} />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-semibold text-foreground">
+                    Security monitoring (M7 simulator)
+                  </p>
+                  <Badge variant="outline">Simulated Campus Telemetry</Badge>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Scenario: {monitoringSnap.network_anomalies.scenario_title} ·{" "}
+                  {monitoringSnap.metrics.events_requiring_review} event(s) awaiting review ·{" "}
+                  {monitoringSnap.metrics.exposure_findings_count} fictional exposure finding(s)
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/app/security-monitoring"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Activity className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Open security monitoring
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Recharts Visualizations */}
       <section className="grid gap-4 lg:grid-cols-2">

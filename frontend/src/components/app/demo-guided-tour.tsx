@@ -75,6 +75,15 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 7,
+    title: "Explore Security Monitoring (M7)",
+    description:
+      "Open Security monitoring under Administrator, switch to Authentication failure burst, inspect statistical evidence and fictional exposures, mark an event reviewed, and escalate it into a demonstration incident.",
+    targetHref: "/app/security-monitoring",
+    targetLabel: "Open security monitoring",
+    recommendedRole: "admin",
+  },
+  {
+    number: 8,
     title: "Inspect Security Analytics & Reports (M6)",
     description:
       "Open Analytics to view period deltas, department attention scores, the submission heatmap, and export synthetic PDF or CSV reports.",
@@ -83,10 +92,10 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 8,
-    title: "Verify audit logs (M6)",
+    number: 9,
+    title: "Verify audit logs (M6/M7)",
     description:
-      "Inspect Audit Logs for server-recorded investigation, approval, rejection, report export, scan, and role-switch entries.",
+      "Inspect Audit Logs for server-recorded monitoring scenario switches, event reviews, incident escalations, investigations, approvals, and report exports.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",

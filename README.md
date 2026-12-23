@@ -1,12 +1,12 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P4 M6 Complete (M1–M6 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), and DPDP privacy readiness controls wired end-to-end.
+Status: P4 Complete (M1–M7 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), Security Monitoring Simulator (M7), and DPDP privacy readiness controls wired end-to-end.
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
 ### Implemented Routes & Modules
 - `/` — Security-operations landing page with primary **Explore Live Demo** (`/demo`) CTA alongside **Sign in** and **Create account**
-- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 5-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
+- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 9-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
 - `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, password visibility toggle, `/forgot-password` recovery link, and friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
 - `/register` — Dual-mode registration: **Institutional Account** (`Student`, `Faculty`, invited `Administrator` loading active standard institutions from `/api/institutions`) and **Personal Email — Explore CampusGuard** (`EVALUATION_SIGNUP_ENABLED`-gated student onboarding into `CampusGuard Evaluation University` with Gmail/Outlook), plus link to `/demo`
 - `/verify-email` — Explicit button confirmation step (`Confirm email verification`) protecting single-use tokens from email preview scanners, transitioning verified students/evaluation accounts to `active` (`pending_approval` for faculty/admins), plus rate-limited resend with cooldown
@@ -27,7 +27,8 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/app/approvals` — Administrator-only **Human Approval Queue** (Module M5): tabbed review queue (`Pending`, `Approved`, `Rejected`, `Revision requested`, `All decisions`) enforcing explicit modal confirmation, mandatory rejection/revision rationale, stale-evidence blocks, optimistic concurrency, and immutable audit logging without automatic enforcement (`docs/APPROVAL_WORKFLOW.md`)
 - `/app/audit-logs` — Institution-scoped (or global for `super_admin`) read-only audit trail with multi-field filtering (including M5 `investigation` & `response_recommendation` entities) and formula-injection-hardened CSV export
 - `/privacy` & `/grievance` — Public DPDP readiness privacy notice, retention schedule, under-18 protection disclosures, optional analytics preference controls, and Data Principal Grievance Officer desk (`docs/PRIVACY_AND_DPDP.md`)
-- `/app/awareness`, `/app/simulator`, `/app/leak-scanner`, `/app/network`, `/app/predictions` — Planned module placeholders reserved for later milestones (M7–M9)
+- `/app/security-monitoring` — Administrator-only **Security Monitoring Simulator** (Module M7, labeled **Simulated Campus Telemetry**): predefined anomaly scenarios (`Normal`, `After-hours surge`, `Authentication failure burst`, `Aggregate traffic spike`), fictional `@demo-campus.example.test` **Account Exposure Simulator**, transparent statistical `z`-score network/velocity baselines (`ml_claim=False`), filterable chronological event timeline with review/dismiss state, demo-only escalation into M2/M4/M5/M6 incidents, and permanent redirects from `/app/leak-scanner` and `/app/network` (`docs/SECURITY_MONITORING.md`)
+- `/app/awareness`, `/app/simulator`, `/app/predictions` — Planned module placeholders reserved for later milestones (M8–M9)
 
 ## Core Loop
 
@@ -187,6 +188,7 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Security Monitoring Simulator (Module M7)](docs/SECURITY_MONITORING.md)
 - [Security Analytics Architecture (Module M6)](docs/SECURITY_ANALYTICS.md)
 - [PDF & CSV Report Exports (Module M6)](docs/REPORT_EXPORTS.md)
 - [AI Security Analyst (Module M5)](docs/AI_SECURITY_ANALYST.md)

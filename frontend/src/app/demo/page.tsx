@@ -368,7 +368,7 @@ function DemoSelectionContent() {
                   strokeWidth={1.6}
                   aria-hidden="true"
                 />
-                <span>Start with interactive 5-step guided tour</span>
+                <span>Start with interactive 9-step guided tour</span>
               </label>
               <span className="text-xs text-muted-foreground">
                 Workspace lifetime:{" "}
