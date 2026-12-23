@@ -64,6 +64,7 @@ from app.services.demo_seed_service import (
 )
 from app.services.file_service import get_uploads_root
 from app.services.threat_graph_service import invalidate_institution_threat_graph_cache
+from app.services.analytics_service import invalidate_institution_analytics_cache
 
 ALLOWED_DEMO_ROLES: tuple[UserRole, ...] = (
     UserRole.STUDENT,
@@ -597,6 +598,7 @@ def switch_demo_role(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(inst.id)
+    invalidate_institution_analytics_cache(inst.id)
     return response, new_raw_refresh
 
 
@@ -767,6 +769,7 @@ def reset_demo_workspace(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(inst_id)
+    invalidate_institution_analytics_cache(inst_id)
     return response, new_raw_refresh
 
 
@@ -802,4 +805,5 @@ def exit_demo_session(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(inst.id)
+    invalidate_institution_analytics_cache(inst.id)
     return DemoExitResponse(message="Demo session ended.")

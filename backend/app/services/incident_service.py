@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, status
 from sqlalchemy import case, func, or_, select, text
@@ -67,6 +68,7 @@ from app.services.storage_service import AttachmentDownload, get_attachment_stor
 from app.services.incident_rules import can_transition_incident_status
 from app.services.severity_rules import determine_initial_severity
 from app.services.threat_graph_service import invalidate_institution_threat_graph_cache
+from app.services.analytics_service import invalidate_institution_analytics_cache
 from app.services.ai_analyst_service import mark_investigations_outdated_for_incident_change
 
 logger = logging.getLogger(__name__)
@@ -528,6 +530,7 @@ def create_incident(
         )
         db.commit()
         invalidate_institution_threat_graph_cache(institution_id)
+        invalidate_institution_analytics_cache(institution_id)
         mark_investigations_outdated_for_incident_change(
             db,
             institution_id=institution_id,
@@ -726,15 +729,25 @@ def list_admin_incidents(
     sort: Literal["newest", "severity"],
     limit: int,
     offset: int,
+    category: str | None = None,
+    weekday: int | None = None,
+    hour: int | None = None,
+    tz: str | None = None,
 ) -> PaginatedAdminIncidentsResponse:
     """List and filter incidents strictly scoped to the admin's institution."""
-    filters = [Incident.institution_id == institution_id]
+    filters: list[Any] = [Incident.institution_id == institution_id]
     if status_filter is not None:
         filters.append(Incident.status == status_filter)
     if severity is not None:
         filters.append(Incident.severity == severity)
     if incident_type is not None:
         filters.append(Incident.type == incident_type)
+    if category is not None and category.strip():
+        cat_val = category.strip().lower()
+        if cat_val == "unclassified":
+            filters.append(Incident.category.is_(None))
+        else:
+            filters.append(Incident.category == cat_val)
     if assignee_id is not None:
         if assignee_id == "unassigned":
             filters.append(Incident.assignee_id.is_(None))
@@ -742,10 +755,27 @@ def list_admin_incidents(
             filters.append(Incident.assignee_id == assignee_id)
     if department_id is not None:
         filters.append(Incident.department_id == department_id)
+
+    tz_info: ZoneInfo | None = None
+    if tz and tz.strip():
+        try:
+            tz_info = ZoneInfo(tz.strip())
+        except ZoneInfoNotFoundError as exc:
+            raise HTTPException(
+                status_code=422,
+                detail="Unsupported timezone filter.",
+            ) from exc
+
     if date_from is not None:
-        filters.append(Incident.created_at >= ensure_utc(date_from))
+        if tz_info is not None and date_from.tzinfo is None:
+            filters.append(Incident.created_at >= ensure_utc(date_from.replace(tzinfo=tz_info)))
+        else:
+            filters.append(Incident.created_at >= ensure_utc(date_from))
     if date_to is not None:
-        filters.append(Incident.created_at <= ensure_utc(date_to))
+        if tz_info is not None and date_to.tzinfo is None:
+            filters.append(Incident.created_at <= ensure_utc(date_to.replace(tzinfo=tz_info)))
+        else:
+            filters.append(Incident.created_at <= ensure_utc(date_to))
 
     if search is not None and search.strip():
         escaped = (
@@ -761,6 +791,30 @@ def list_admin_incidents(
                 Incident.description.ilike(pattern, escape="\\"),
             )
         )
+
+    if weekday is not None or hour is not None:
+        effective_tz = tz_info or ZoneInfo(settings.REPORTING_TIMEZONE or "Asia/Kolkata")
+        id_ts_rows = db.execute(
+            select(Incident.id, Incident.created_at)
+            .where(*filters)
+            .order_by(Incident.created_at.desc())
+            .limit(2000)
+        ).all()
+        matched_ids: list[str] = []
+        for row_id, created_at in id_ts_rows:
+            if created_at is None:
+                continue
+            local_dt = ensure_utc(created_at).astimezone(effective_tz)
+            if weekday is not None and local_dt.weekday() != weekday:
+                continue
+            if hour is not None and local_dt.hour != hour:
+                continue
+            matched_ids.append(row_id)
+        if not matched_ids:
+            return PaginatedAdminIncidentsResponse(
+                items=[], total=0, limit=limit, offset=offset
+            )
+        filters.append(Incident.id.in_(matched_ids))
 
     total = db.scalar(select(func.count(Incident.id)).where(*filters)) or 0
 
@@ -881,6 +935,7 @@ def assign_incident(
             assignee_id=payload.assignee_id,
         )
     db.commit()
+    invalidate_institution_analytics_cache(incident.institution_id)
 
     refreshed = _load_admin_incident(
         db,
@@ -935,6 +990,7 @@ def override_incident_severity(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    invalidate_institution_analytics_cache(incident.institution_id)
     mark_investigations_outdated_for_incident_change(
         db,
         institution_id=incident.institution_id,
@@ -1084,6 +1140,7 @@ def change_incident_status(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    invalidate_institution_analytics_cache(incident.institution_id)
     mark_investigations_outdated_for_incident_change(
         db,
         institution_id=incident.institution_id,
@@ -1152,6 +1209,7 @@ def add_admin_note(
     if payload.visibility == NoteVisibility.REPORTER_VISIBLE:
         notification_service.notify_admin_visible_note(db, incident=incident)
     db.commit()
+    invalidate_institution_analytics_cache(incident.institution_id)
     db.refresh(note)
 
     return _to_admin_note(note, actor)
@@ -1322,6 +1380,7 @@ def reanalyze_incident(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(incident.institution_id)
+    invalidate_institution_analytics_cache(incident.institution_id)
     mark_investigations_outdated_for_incident_change(
         db,
         institution_id=incident.institution_id,

@@ -69,6 +69,7 @@ from app.services.common import (
 )
 from app.services.retention_service import get_documented_retention_schedule
 from app.services.threat_graph_service import invalidate_institution_threat_graph_cache
+from app.services.analytics_service import invalidate_institution_analytics_cache
 
 LEGAL_COMPLIANCE_NOTICE = (
     "CampusGuard implements technical privacy and DPDP-readiness safeguards in a prototype "
@@ -908,6 +909,7 @@ def erase_user_account_and_data(
     )
     db.commit()
     invalidate_institution_threat_graph_cache(inst_id)
+    invalidate_institution_analytics_cache(inst_id)
 
     message = (
         "Your personal account and associated data have been permanently erased."

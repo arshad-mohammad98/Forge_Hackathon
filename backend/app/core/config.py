@@ -193,6 +193,9 @@ class Settings(BaseSettings):
     EVALUATION_ALLOW_EXTERNAL_LLM: bool = False
     EVALUATION_ALLOW_ATTACHMENTS: bool = False
 
+    # Default analytics reporting timezone (IANA timezone name)
+    REPORTING_TIMEZONE: str = "Asia/Kolkata"
+
     # Verification & password reset token TTLs and resend cooldown
     EMAIL_VERIFICATION_TOKEN_TTL: int = Field(default=24, ge=1, le=168)  # hours
     PASSWORD_RESET_TOKEN_TTL: int = Field(default=30, ge=5, le=120)  # minutes

@@ -49,6 +49,7 @@ from app.services.ai_analyst_service import (
     ADVISORY_NOTICE,
     _to_recommendation_item,
 )
+from app.services.analytics_service import invalidate_institution_analytics_cache
 from app.services.common import ensure_utc, utc_now, write_audit_log
 
 ApprovalTabFilter = str  # "pending" | "approved" | "rejected" | "revision_requested" | "all"
@@ -171,6 +172,7 @@ def submit_recommendations_for_approval(
     inv.review_status = InvestigationReviewStatus.ACTIVE
     inv.updated_at = now
     db.commit()
+    invalidate_institution_analytics_cache(inv.institution_id)
 
     refreshed_ids = [r.id for r in submitted_items]
     refreshed = list(
@@ -647,6 +649,7 @@ def decide_recommendation(
             ip_address=ip_address,
         )
         db.commit()
+        invalidate_institution_analytics_cache(inv.institution_id)
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(

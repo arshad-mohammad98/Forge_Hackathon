@@ -75,6 +75,7 @@ from app.services.threat_graph_service import (
     invalidate_institution_threat_graph_cache,
     normalize_url_safely,
 )
+from app.services.analytics_service import invalidate_institution_analytics_cache
 
 logger = logging.getLogger(__name__)
 
@@ -1118,6 +1119,7 @@ def create_investigation(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(institution_scope)
     return get_investigation_detail(
         db,
         investigation_id=inv.id,
@@ -1228,6 +1230,7 @@ def regenerate_investigation(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_institution_analytics_cache(institution_scope)
     return get_investigation_detail(
         db,
         investigation_id=inv.id,
@@ -1247,6 +1250,7 @@ def mark_investigations_outdated_for_incident_change(
 ) -> int:
     """Flag investigations as outdated when supporting incident evidence or matches change."""
     invalidate_institution_threat_graph_cache(institution_id)
+    invalidate_institution_analytics_cache(institution_id)
     now = utc_now()
     _, inc_hosts = _extract_safe_urls_and_hosts(incident)
 
@@ -1788,7 +1792,7 @@ def seed_demo_initial_investigation(
     )
     inv.title = "Repeated fee payment impersonation investigation"
 
-    # Submit the first 2 synthetic recommendations: keep rec[0] pending in queue, approve rec[1].
+    # Submit the first 3 synthetic recommendations: keep rec[0] pending in queue, approve rec[1], reject rec[2].
     if len(recs) >= 2:
         recs[0].approval_status = RecommendationStatus.PENDING
         recs[0].submitted_by = admin_user.id
@@ -1801,7 +1805,7 @@ def seed_demo_initial_investigation(
         recs[1].submission_note = "Verified with campus bursar office."
         recs[1].decision_version = 1
         recs[1].decided_by = admin_user.id
-        recs[1].decided_at = now - timedelta(hours=1, minutes=15)
+        recs[1].decided_at = now - timedelta(hours=1, minutes=5)
         recs[1].latest_decision_reason = "Bursar confirmed external checkout host is unauthorized."
         db.add(
             ApprovalDecision(
@@ -1816,7 +1820,32 @@ def seed_demo_initial_investigation(
                 new_status=RecommendationStatus.APPROVED,
                 reason="Bursar confirmed external checkout host is unauthorized.",
                 decision_seq=1,
-                created_at=now - timedelta(hours=1, minutes=15),
+                created_at=now - timedelta(hours=1, minutes=5),
+            )
+        )
+    if len(recs) >= 3:
+        recs[2].approval_status = RecommendationStatus.REJECTED
+        recs[2].submitted_by = admin_user.id
+        recs[2].submitted_at = now - timedelta(hours=2, minutes=10)
+        recs[2].submission_note = "Optional duplicate follow-up check."
+        recs[2].decision_version = 1
+        recs[2].decided_by = admin_user.id
+        recs[2].decided_at = now - timedelta(hours=1, minutes=20)
+        recs[2].latest_decision_reason = "Consolidated under primary campus awareness advisory to avoid duplicate emails."
+        db.add(
+            ApprovalDecision(
+                institution_id=institution.id,
+                investigation_id=inv.id,
+                recommendation_id=recs[2].id,
+                investigation_version=1,
+                reviewer_id=admin_user.id,
+                reviewer_name=admin_user.full_name,
+                action=ApprovalDecisionAction.REJECT,
+                previous_status=RecommendationStatus.PENDING,
+                new_status=RecommendationStatus.REJECTED,
+                reason="Consolidated under primary campus awareness advisory to avoid duplicate emails.",
+                decision_seq=1,
+                created_at=now - timedelta(hours=1, minutes=20),
             )
         )
     db.flush()

@@ -120,6 +120,10 @@ class _IncidentSpec:
     internal_note: str | None = None
     summary_text: str = ""
     signals: tuple[dict[str, object], ...] = ()
+    ist_hour: int = 10
+    first_review_hours: int = 2
+    resolve_hours: int = 14
+    reopened: bool = False
 
 
 _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
@@ -131,7 +135,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=0,
         reporter_kind="primary_student",
         reporter_slot=0,
-        days_ago=2,
+        days_ago=5,
+        ist_hour=10,
+        first_review_hours=1,
         description=(
             "[Sample Data] Received an urgent tuition fee payment request claiming semester "
             "registration will be cancelled within 2 hours unless paid at the link below."
@@ -180,6 +186,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="primary_student",
         reporter_slot=0,
         days_ago=6,
+        ist_hour=11,
+        first_review_hours=1,
+        resolve_hours=4,
         description=(
             "[Sample Data] Received a benign campus announcement about scheduled library "
             "maintenance on Sunday from 02:00 to 04:00 AM and double-checked legitimacy."
@@ -211,6 +220,8 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="primary_faculty",
         reporter_slot=0,
         days_ago=1,
+        ist_hour=14,
+        first_review_hours=3,
         description=(
             "[Sample Data] Impersonation report: Someone claiming to be the Dean of Research "
             "emailed faculty advisors asking for urgent conference voucher codes."
@@ -247,6 +258,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="other_student",
         reporter_slot=1,
         days_ago=0,
+        ist_hour=9,
         description=(
             "[Sample Data] Suspicious scholarship notification promising a guaranteed 50,000 "
             "merit grant if students confirm SSO login credentials before midnight."
@@ -279,6 +291,8 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="other_student",
         reporter_slot=2,
         days_ago=2,
+        ist_hour=3,
+        first_review_hours=4,
         description=(
             "[Sample Data] Unusual login notification: Multi-factor approval alert triggered at "
             "03:15 AM from an unrecognized desktop browser asking to confirm mailbox session credentials."
@@ -372,6 +386,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="other_faculty",
         reporter_slot=1,
         days_ago=5,
+        ist_hour=15,
+        first_review_hours=2,
+        resolve_hours=28,
         description=(
             "[Sample Data] Shared lab drive folder temporarily inherited overly broad view "
             "permissions during midterm grading setup; permissions tightened."
@@ -397,6 +414,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="other_faculty",
         reporter_slot=2,
         days_ago=9,
+        ist_hour=16,
+        first_review_hours=1,
+        resolve_hours=18,
         description=(
             "[Sample Data] Workstation in Electronics Lab 3 flagged an unknown zip archive named "
             "circuit_crack_tool on a shared kiosk machine."
@@ -421,6 +441,9 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         reporter_kind="other_student",
         reporter_slot=5,
         days_ago=4,
+        ist_hour=11,
+        first_review_hours=2,
+        resolve_hours=9,
         description=(
             "[Sample Data] Email warning mailbox session expired and directing students "
             "to confirm SSO credentials via an unrecognized external webmail alert page."
@@ -436,7 +459,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         summary_text="Pre-seeded synthetic fixture depicting classic mailbox-quota phishing.",
         signals=(),
     ),
-    # 11. Mechanical Engineering vendor invoice spoof (CLOSED)
+    # 11. Mechanical Engineering vendor invoice spoof (CLOSED, prior period baseline)
     _IncidentSpec(
         type=IncidentType.PHISHING,
         severity=IncidentSeverity.MEDIUM,
@@ -444,7 +467,10 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=3,
         reporter_kind="other_faculty",
         reporter_slot=3,
-        days_ago=14,
+        days_ago=36,
+        ist_hour=12,
+        first_review_hours=3,
+        resolve_hours=42,
         description=(
             "[Sample Data] Impersonation of lab equipment vendor requesting updated wire routing "
             "details ahead of workshop procurement."
@@ -460,7 +486,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         summary_text="Pre-seeded synthetic fixture illustrating procurement verification workflow.",
         signals=(),
     ),
-    # 12. Business Admin payroll update SMS (INVESTIGATING)
+    # 12. Business Admin payroll update SMS (INVESTIGATING after reopen)
     _IncidentSpec(
         type=IncidentType.PHISHING,
         severity=IncidentSeverity.HIGH,
@@ -468,7 +494,10 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=4,
         reporter_kind="other_faculty",
         reporter_slot=4,
-        days_ago=4,
+        days_ago=8,
+        ist_hour=17,
+        first_review_hours=2,
+        reopened=True,
         description=(
             "[Sample Data] SMS claiming teaching assistant stipend disbursement requires bank "
             "PIN verification on an unknown mobile portal."
@@ -483,7 +512,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         summary_text="Pre-seeded synthetic fixture showing mobile SMS stipend scam.",
         signals=(),
     ),
-    # 13. IT Dept duplicate suspicious login report (CLOSED)
+    # 13. IT Dept duplicate suspicious login report (CLOSED, prior period baseline)
     _IncidentSpec(
         type=IncidentType.SUSPICIOUS_LOGIN,
         severity=IncidentSeverity.LOW,
@@ -491,7 +520,10 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=1,
         reporter_kind="other_student",
         reporter_slot=6,
-        days_ago=16,
+        days_ago=44,
+        ist_hour=10,
+        first_review_hours=5,
+        resolve_hours=64,
         description=(
             "[Sample Data] Student noted a second login alert triggered after switching between "
             "campus Wi-Fi and mobile hotspot while signed into LMS."
@@ -507,7 +539,7 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         summary_text="Pre-seeded synthetic fixture for benign mobile-IP session handoff.",
         signals=(),
     ),
-    # 14. Electronics Dept software license check (RESOLVED)
+    # 14. Electronics Dept software license check (RESOLVED, prior period baseline)
     _IncidentSpec(
         type=IncidentType.OTHER,
         severity=IncidentSeverity.LOW,
@@ -515,7 +547,10 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=2,
         reporter_kind="other_student",
         reporter_slot=7,
-        days_ago=18,
+        days_ago=51,
+        ist_hour=14,
+        first_review_hours=6,
+        resolve_hours=22,
         description=(
             "[Sample Data] Checked whether a campus MATLAB renewal email came from official "
             "academic licensing portal."
@@ -560,7 +595,10 @@ _INCIDENT_SPECS: tuple[_IncidentSpec, ...] = (
         dept_idx=1,
         reporter_kind="other_student",
         reporter_slot=11,
-        days_ago=8,
+        days_ago=12,
+        ist_hour=13,
+        first_review_hours=2,
+        resolve_hours=36,
         description=(
             "[Sample Data] Received unsolicited invoice attachment claiming parcel delivery holds "
             "with password-protected script link."
@@ -829,7 +867,19 @@ def seed_workspace_activity_data(
     note_rows: list[IncidentNote] = []
 
     for seq, spec in enumerate(_INCIDENT_SPECS, start=1):
-        created_at = current_now - timedelta(days=spec.days_ago, hours=seq % 7)
+        # Compute deterministic timestamp shifted to approximate IST daytime reporting pattern (still UTC stored).
+        if spec.days_ago == 0:
+            created_at = current_now - timedelta(minutes=45)
+        else:
+            utc_hour = (spec.ist_hour - 5) % 24
+            base_day = (current_now - timedelta(days=spec.days_ago)).replace(
+                hour=utc_hour,
+                minute=(seq * 7) % 60,
+                second=0,
+                microsecond=0,
+            )
+            created_at = min(base_day, current_now - timedelta(hours=1))
+
         if spec.reporter_kind == "primary_student":
             reporter = primary_student
         elif spec.reporter_kind == "primary_faculty":
@@ -840,12 +890,12 @@ def seed_workspace_activity_data(
             reporter = students[spec.reporter_slot % len(students)]
 
         resolved_at = (
-            created_at + timedelta(hours=14)
+            min(created_at + timedelta(hours=spec.resolve_hours), current_now - timedelta(minutes=20))
             if spec.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}
             else None
         )
         closed_at = (
-            created_at + timedelta(hours=28)
+            min(created_at + timedelta(hours=spec.resolve_hours + 12), current_now - timedelta(minutes=10))
             if spec.status == IncidentStatus.CLOSED
             else None
         )
@@ -891,6 +941,10 @@ def seed_workspace_activity_data(
             )
         )
         if spec.assigned:
+            review_at = min(
+                created_at + timedelta(hours=spec.first_review_hours),
+                current_now - timedelta(minutes=15),
+            )
             event_rows.append(
                 IncidentEvent(
                     incident_id=inc_id,
@@ -899,25 +953,84 @@ def seed_workspace_activity_data(
                     event_type=IncidentEventType.ASSIGNED,
                     from_value=None,
                     to_value=admin_user.full_name,
-                    created_at=created_at + timedelta(hours=1),
+                    created_at=review_at,
                 )
             )
         if spec.status != IncidentStatus.NEW:
-            event_rows.append(
-                IncidentEvent(
-                    incident_id=inc_id,
-                    institution_id=inst.id,
-                    actor_id=admin_user.id,
-                    event_type=(
-                        IncidentEventType.RESOLVED
-                        if spec.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}
-                        else IncidentEventType.STATUS_CHANGED
-                    ),
-                    from_value="new",
-                    to_value=spec.status.value,
-                    created_at=created_at + timedelta(hours=2),
-                )
+            inv_start_at = min(
+                created_at + timedelta(hours=spec.first_review_hours + 1),
+                resolved_at or current_now - timedelta(minutes=10),
             )
+            if spec.status == IncidentStatus.INVESTIGATING:
+                event_rows.append(
+                    IncidentEvent(
+                        incident_id=inc_id,
+                        institution_id=inst.id,
+                        actor_id=admin_user.id,
+                        event_type=IncidentEventType.STATUS_CHANGED,
+                        from_value="new",
+                        to_value=IncidentStatus.INVESTIGATING.value,
+                        created_at=inv_start_at,
+                    )
+                )
+                if spec.reopened:
+                    event_rows.append(
+                        IncidentEvent(
+                            incident_id=inc_id,
+                            institution_id=inst.id,
+                            actor_id=admin_user.id,
+                            event_type=IncidentEventType.RESOLVED,
+                            from_value=IncidentStatus.INVESTIGATING.value,
+                            to_value=IncidentStatus.RESOLVED.value,
+                            created_at=min(inv_start_at + timedelta(hours=4), current_now - timedelta(minutes=8)),
+                        )
+                    )
+                    event_rows.append(
+                        IncidentEvent(
+                            incident_id=inc_id,
+                            institution_id=inst.id,
+                            actor_id=admin_user.id,
+                            event_type=IncidentEventType.REOPENED,
+                            from_value=IncidentStatus.RESOLVED.value,
+                            to_value=IncidentStatus.INVESTIGATING.value,
+                            created_at=min(inv_start_at + timedelta(hours=7), current_now - timedelta(minutes=5)),
+                        )
+                    )
+            elif spec.status in {IncidentStatus.RESOLVED, IncidentStatus.CLOSED}:
+                event_rows.append(
+                    IncidentEvent(
+                        incident_id=inc_id,
+                        institution_id=inst.id,
+                        actor_id=admin_user.id,
+                        event_type=IncidentEventType.STATUS_CHANGED,
+                        from_value="under_review",
+                        to_value=IncidentStatus.INVESTIGATING.value,
+                        created_at=inv_start_at,
+                    )
+                )
+                event_rows.append(
+                    IncidentEvent(
+                        incident_id=inc_id,
+                        institution_id=inst.id,
+                        actor_id=admin_user.id,
+                        event_type=IncidentEventType.RESOLVED,
+                        from_value=IncidentStatus.INVESTIGATING.value,
+                        to_value=spec.status.value,
+                        created_at=resolved_at or min(inv_start_at + timedelta(hours=6), current_now - timedelta(minutes=5)),
+                    )
+                )
+            else:
+                event_rows.append(
+                    IncidentEvent(
+                        incident_id=inc_id,
+                        institution_id=inst.id,
+                        actor_id=admin_user.id,
+                        event_type=IncidentEventType.STATUS_CHANGED,
+                        from_value="new",
+                        to_value=spec.status.value,
+                        created_at=inv_start_at,
+                    )
+                )
 
         if spec.internal_note:
             note_rows.append(
