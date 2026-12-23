@@ -437,6 +437,11 @@ def _load_joblib_bundle(path_str: str) -> dict[str, Any] | None:
             if isinstance(loaded, dict) and "model" in loaded
             else {"model": loaded, "model_version": "legacy-model"}
         )
+        # Single-sample online inference avoids multi-thread joblib pool overhead and Python 3.14
+        # ContextVar warning-filter loss when predicting 1 feature row at a time.
+        estimator = bundle.get("model")
+        if hasattr(estimator, "n_jobs") and getattr(estimator, "n_jobs", 1) != 1:
+            estimator.n_jobs = 1
         _JOBLIB_BUNDLE_CACHE[cache_key] = bundle
         return bundle
 

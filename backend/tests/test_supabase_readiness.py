@@ -144,6 +144,14 @@ def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
         "demo_workspaces",
         "consent_records",
         "privacy_grievances",
+        "investigation_counters",
+        "investigations",
+        "investigation_evidence",
+        "response_recommendations",
+        "approval_decisions",
+        "monitoring_workspaces",
+        "monitoring_exposures",
+        "monitoring_events",
     ]
     for tbl in expected_tables:
         assert f"CREATE TABLE {tbl}" in sql_text
@@ -540,8 +548,10 @@ def test_clean_cloud_seed_idempotency_no_admin_creds_plus_demo_and_eval_fastapi_
         assert login.json()["user"]["is_evaluation"] is True
         assert login.json()["user"]["role"] == "student"
 
+    app.dependency_overrides.clear()
     db.close()
     Base.metadata.drop_all(bind=engine)
+    engine.dispose()
 
 
 def test_run_backend_cloud_overrides_keep_local_env_untouched(

@@ -196,8 +196,10 @@ def phase3_env(
     with TestClient(app) as client:
         yield client, db, mailer, ids
 
+    app.dependency_overrides.clear()
     db.close()
     Base.metadata.drop_all(bind=engine)
+    engine.dispose()
 
 
 def _register_and_verify_eval_student(

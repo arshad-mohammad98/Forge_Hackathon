@@ -187,3 +187,43 @@ class ApprovalDecisionAction(str, Enum):
     APPROVE = "approve"
     REJECT = "reject"
     REQUEST_REVISION = "request_revision"
+
+
+class MonitoringScenarioKey(str, Enum):
+    """Predefined educational telemetry simulation scenarios (Module M7)."""
+
+    NORMAL = "normal"
+    AFTER_HOURS = "after_hours"
+    AUTH_BURST = "auth_burst"
+    TRAFFIC_SPIKE = "traffic_spike"
+
+
+class MonitoringEventType(str, Enum):
+    """Simulated security event categories (Module M7)."""
+
+    EXPOSURE = "exposure"
+    AFTER_HOURS = "after_hours"
+    AUTH_VELOCITY = "auth_velocity"
+    NETWORK_ANOMALY = "network_anomaly"
+
+
+class MonitoringEventStatus(str, Enum):
+    """Review states for simulated M7 monitoring timeline events."""
+
+    OPEN = "open"
+    REVIEWED = "reviewed"
+    DISMISSED = "dismissed"
+
+
+class ExposureStatus(str, Enum):
+    """Simulated account exposure status values."""
+
+    EXPOSED = "exposed"
+    NO_EXPOSURE = "no_exposure"
+
+
+class ExposureReviewStatus(str, Enum):
+    """Review workflow states for fictional account exposure simulations."""
+
+    UNRESOLVED = "unresolved"
+    REVIEWED = "reviewed"

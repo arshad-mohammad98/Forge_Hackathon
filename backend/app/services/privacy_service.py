@@ -30,6 +30,9 @@ from app.models import (
     InvestigationEvidence,
     LoginAnomaly,
     LoginHistory,
+    MonitoringEvent,
+    MonitoringExposure,
+    MonitoringWorkspace,
     Notification,
     PasswordResetToken,
     PrivacyGrievance,
@@ -768,6 +771,21 @@ def erase_user_account_and_data(
         update(AuditLog)
         .where(or_(AuditLog.actor_user_id == user_id, AuditLog.entity_id == user_id))
         .values(ip_address=None)
+    )
+    db.execute(
+        update(MonitoringWorkspace)
+        .where(MonitoringWorkspace.updated_by == user_id)
+        .values(updated_by=None)
+    )
+    db.execute(
+        update(MonitoringExposure)
+        .where(MonitoringExposure.reviewed_by == user_id)
+        .values(reviewed_by=None)
+    )
+    db.execute(
+        update(MonitoringEvent)
+        .where(MonitoringEvent.reviewed_by == user_id)
+        .values(reviewed_by=None)
     )
 
     # Scrub identifying PII from retained incidents/notes authored by or reported by the erased user.

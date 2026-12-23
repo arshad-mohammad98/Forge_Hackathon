@@ -46,6 +46,7 @@ from app.models import (
 from app.models.mixins import new_uuid
 from app.services.ai_analyst_service import seed_demo_initial_investigation
 from app.services.common import utc_now, write_audit_log
+from app.services.security_monitoring_service import seed_demo_security_monitoring
 
 DEMO_INSTITUTION_NAME = "CampusGuard Demo University"
 DEMO_EMAIL_DOMAIN = "demo-campus.example.test"
@@ -1335,4 +1336,5 @@ def seed_workspace_activity_data(
                 },
                 ip_address="192.0.2.5",
             )
+    seed_demo_security_monitoring(db, institution_id=inst.id, now=current_now)
     db.flush()

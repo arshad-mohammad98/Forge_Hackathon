@@ -328,21 +328,27 @@ def m5_env(monkeypatch: pytest.MonkeyPatch):
     app_instance.dependency_overrides[get_db] = _override_db
     app_instance.dependency_overrides[get_email_service] = lambda: _NoopMailer()
 
-    yield (
-        app_instance,
-        db,
-        {"dit": dit, "su": su, "eval": eval_inst},
-        {"cs": dept_cs, "it": dept_it, "ba": dept_ba, "su": dept_su},
-        {
-            "dit_admin": dit_admin,
-            "dit_student": dit_student,
-            "dit_faculty": dit_faculty,
-            "su_admin": su_admin,
-            "eval_student": eval_student,
-            "super_admin": super_admin,
-        },
-        {"inc1": inc1, "inc2": inc2, "inc3": inc3, "su_inc": su_inc},
-    )
+    try:
+        yield (
+            app_instance,
+            db,
+            {"dit": dit, "su": su, "eval": eval_inst},
+            {"cs": dept_cs, "it": dept_it, "ba": dept_ba, "su": dept_su},
+            {
+                "dit_admin": dit_admin,
+                "dit_student": dit_student,
+                "dit_faculty": dit_faculty,
+                "su_admin": su_admin,
+                "eval_student": eval_student,
+                "super_admin": super_admin,
+            },
+            {"inc1": inc1, "inc2": inc2, "inc3": inc3, "su_inc": su_inc},
+        )
+    finally:
+        app_instance.dependency_overrides.clear()
+        bind = db.get_bind()
+        db.close()
+        bind.dispose()
 
 
 def _auth_hdr(user: User) -> dict[str, str]:

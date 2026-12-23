@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 import logging
@@ -36,7 +37,8 @@ from app.services.file_service import get_uploads_root
 from scripts.seed_dev import seed_dev_data, seed_institutions_only
 
 
-def _isolated_session() -> Session:
+@contextmanager
+def _isolated_session() -> Generator[Session, None, None]:
     engine = create_engine(
         "sqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -51,7 +53,12 @@ def _isolated_session() -> Session:
 
     Base.metadata.create_all(bind=engine)
     TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    return TestingSession()
+    db = TestingSession()
+    try:
+        yield db
+    finally:
+        db.close()
+        engine.dispose()
 
 
 def test_postgres_url_normalization_and_ddl_compilation() -> None:
@@ -81,46 +88,46 @@ def test_postgres_url_normalization_and_ddl_compilation() -> None:
 
 def test_readiness_endpoint_reports_db_schema_and_handles_unmigrated_db() -> None:
     """GET /api/ready verifies DB connectivity, seeded institutions, and safe 503 failure."""
-    db = _isolated_session()
-    seed_institutions_only(db)
+    with _isolated_session() as db:
+        seed_institutions_only(db)
 
-    app_instance = create_app(Settings(ENV="development"))
+        app_instance = create_app(Settings(ENV="development"))
 
-    def _override_db() -> Generator[Session, None, None]:
-        yield db
+        def _override_db() -> Generator[Session, None, None]:
+            yield db
 
-    app_instance.dependency_overrides[get_db] = _override_db
-    client = TestClient(app_instance)
+        app_instance.dependency_overrides[get_db] = _override_db
+        with TestClient(app_instance) as client:
+            ready_resp = client.get("/api/ready")
+            assert ready_resp.status_code == 200
+            body = ready_resp.json()
+            assert body["status"] == "ready"
+            assert body["database"] == "ok"
+            assert body["active_institutions"] == 2
+            assert body["ml_models"] in {"loaded", "rules_fallback"}
+            assert "DATABASE_URL" not in str(body)
 
-    ready_resp = client.get("/api/ready")
-    assert ready_resp.status_code == 200
-    body = ready_resp.json()
-    assert body["status"] == "ready"
-    assert body["database"] == "ok"
-    assert body["active_institutions"] == 2
-    assert body["ml_models"] in {"loaded", "rules_fallback"}
-    assert "DATABASE_URL" not in str(body)
+            # Simulate an unmigrated database missing the institutions table.
+            empty_engine = create_engine(
+                "sqlite:///:memory:",
+                connect_args={"check_same_thread": False},
+                poolclass=StaticPool,
+            )
+            EmptySession = sessionmaker(bind=empty_engine)
+            empty_db = EmptySession()
 
-    # Simulate an unmigrated database missing the institutions table.
-    empty_engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    EmptySession = sessionmaker(bind=empty_engine)
-    empty_db = EmptySession()
+            def _override_empty_db() -> Generator[Session, None, None]:
+                yield empty_db
 
-    def _override_empty_db() -> Generator[Session, None, None]:
-        yield empty_db
-
-    app_instance.dependency_overrides[get_db] = _override_empty_db
-    unready_resp = client.get("/api/ready")
-    assert unready_resp.status_code == 503
-    assert unready_resp.json()["status"] == "not_ready"
-    assert unready_resp.json()["database"] == "unavailable"
-
-    empty_db.close()
-    db.close()
+            try:
+                app_instance.dependency_overrides[get_db] = _override_empty_db
+                unready_resp = client.get("/api/ready")
+                assert unready_resp.status_code == 503
+                assert unready_resp.json()["status"] == "not_ready"
+                assert unready_resp.json()["database"] == "unavailable"
+            finally:
+                empty_db.close()
+                empty_engine.dispose()
 
 
 def test_production_blocks_console_email_and_config_paths_override(
@@ -146,120 +153,115 @@ def test_seed_institutions_only_and_production_placeholder_guard(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """--institutions-only creates institutions without passworded accounts; prod rejects placeholder seed."""
-    db = _isolated_session()
-    res1 = seed_institutions_only(db)
-    assert res1.institutions_created == 2
-    assert res1.users_created == 0
-    assert len(db.scalars(select(User)).all()) == 0
+    with _isolated_session() as db:
+        res1 = seed_institutions_only(db)
+        assert res1.institutions_created == 2
+        assert res1.users_created == 0
+        assert len(db.scalars(select(User)).all()) == 0
 
-    res2 = seed_institutions_only(db)
-    assert res2.institutions_created == 0
-    assert res2.departments_created == 0
+        res2 = seed_institutions_only(db)
+        assert res2.institutions_created == 0
+        assert res2.departments_created == 0
 
-    monkeypatch.setattr(settings, "ENV", "production")
-    with pytest.raises(ValueError, match="placeholder"):
-        seed_dev_data(db, PLACEHOLDER_SEED_PASSWORD)
-
-    db.close()
+        monkeypatch.setattr(settings, "ENV", "production")
+        with pytest.raises(ValueError, match="placeholder"):
+            seed_dev_data(db, PLACEHOLDER_SEED_PASSWORD)
 
 
 def test_registration_response_never_leaks_token_and_expired_link_can_resend() -> None:
     """Registration never leaks verification tokens and expired tokens can be refreshed via resend."""
-    db = _isolated_session()
-    seed_institutions_only(db)
-    dit = db.scalar(select(Institution).where(Institution.code == "DIT"))
-    assert dit is not None
+    with _isolated_session() as db:
+        seed_institutions_only(db)
+        dit = db.scalar(select(Institution).where(Institution.code == "DIT"))
+        assert dit is not None
 
-    from app.models import Department
+        from app.models import Department
 
-    dept = db.scalar(select(Department).where(Department.institution_id == dit.id))
-    assert dept is not None
+        dept = db.scalar(select(Department).where(Department.institution_id == dit.id))
+        assert dept is not None
 
-    captured_tokens: list[tuple[str, str]] = []
+        captured_tokens: list[tuple[str, str]] = []
 
-    class CaptureMailer:
-        def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
-            captured_tokens.append((recipient_email, raw_token))
+        class CaptureMailer:
+            def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
+                captured_tokens.append((recipient_email, raw_token))
 
-        def send_account_status_email(
-            self,
-            recipient_email: str,
-            *,
-            full_name: str,
-            approved: bool,
-            reason: str | None = None,
-        ) -> None:
-            pass
+            def send_account_status_email(
+                self,
+                recipient_email: str,
+                *,
+                full_name: str,
+                approved: bool,
+                reason: str | None = None,
+            ) -> None:
+                pass
 
-    from app.services.email_service import get_email_service as dep_email
+        from app.services.email_service import get_email_service as dep_email
 
-    rate_limiter.reset()
-    login_attempt_limiter.reset()
+        rate_limiter.reset()
+        login_attempt_limiter.reset()
 
-    app_instance = create_app(Settings(ENV="development"))
+        app_instance = create_app(Settings(ENV="development"))
 
-    def _override_db() -> Generator[Session, None, None]:
-        yield db
+        def _override_db() -> Generator[Session, None, None]:
+            yield db
 
-    app_instance.dependency_overrides[get_db] = _override_db
-    app_instance.dependency_overrides[dep_email] = lambda: CaptureMailer()
-    client = TestClient(app_instance)
+        app_instance.dependency_overrides[get_db] = _override_db
+        app_instance.dependency_overrides[dep_email] = lambda: CaptureMailer()
+        with TestClient(app_instance) as client:
+            reg_resp = client.post(
+                "/api/auth/register/student",
+                json={
+                    "full_name": "Regression Student",
+                    "email": "reg.student@demo-it.edu",
+                    "password": "StrongPassword123",
+                    "confirm_password": "StrongPassword123",
+                    "institution_id": dit.id,
+                    "department_id": dept.id,
+                    "enrollment_number": "DIT-REG-900",
+                    "course": "B.Tech CS",
+                    "current_year": "2nd Year",
+                    "semester": "Semester 4",
+                    "terms_accepted": True,
+                },
+            )
+            assert reg_resp.status_code == 201
+            assert captured_tokens and len(captured_tokens) == 1
+            first_email, first_token = captured_tokens[0]
+            assert first_email == "reg.student@demo-it.edu"
+            # Raw verification token must never appear in the HTTP response body.
+            assert first_token not in reg_resp.text
 
-    reg_resp = client.post(
-        "/api/auth/register/student",
-        json={
-            "full_name": "Regression Student",
-            "email": "reg.student@demo-it.edu",
-            "password": "StrongPassword123",
-            "confirm_password": "StrongPassword123",
-            "institution_id": dit.id,
-            "department_id": dept.id,
-            "enrollment_number": "DIT-REG-900",
-            "course": "B.Tech CS",
-            "current_year": "2nd Year",
-            "semester": "Semester 4",
-            "terms_accepted": True,
-        },
-    )
-    assert reg_resp.status_code == 201
-    assert captured_tokens and len(captured_tokens) == 1
-    first_email, first_token = captured_tokens[0]
-    assert first_email == "reg.student@demo-it.edu"
-    # Raw verification token must never appear in the HTTP response body.
-    assert first_token not in reg_resp.text
+            # Force expiry of first token to simulate opening an expired link.
+            token_row = db.scalar(select(EmailVerificationToken))
+            assert token_row is not None
+            token_row.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
+            db.commit()
 
-    # Force expiry of first token to simulate opening an expired link.
-    token_row = db.scalar(select(EmailVerificationToken))
-    assert token_row is not None
-    token_row.expires_at = datetime.now(timezone.utc) - timedelta(hours=1)
-    db.commit()
+            expired_resp = client.post("/api/auth/verify-email", json={"token": first_token})
+            assert expired_resp.status_code == 400
 
-    expired_resp = client.post("/api/auth/verify-email", json={"token": first_token})
-    assert expired_resp.status_code == 400
+            # User triggers resend from /verify-email and verifies with fresh token.
+            resend_resp = client.post(
+                "/api/auth/resend-verification",
+                json={"email": "reg.student@demo-it.edu"},
+            )
+            assert resend_resp.status_code == 200
+            assert len(captured_tokens) == 2
+            _, fresh_token = captured_tokens[1]
+            assert fresh_token not in resend_resp.text
 
-    # User triggers resend from /verify-email and verifies with fresh token.
-    resend_resp = client.post(
-        "/api/auth/resend-verification",
-        json={"email": "reg.student@demo-it.edu"},
-    )
-    assert resend_resp.status_code == 200
-    assert len(captured_tokens) == 2
-    _, fresh_token = captured_tokens[1]
-    assert fresh_token not in resend_resp.text
+            verify_ok = client.post("/api/auth/verify-email", json={"token": fresh_token})
+            assert verify_ok.status_code == 200
+            assert verify_ok.json()["status"] == "active"
 
-    verify_ok = client.post("/api/auth/verify-email", json={"token": fresh_token})
-    assert verify_ok.status_code == 200
-    assert verify_ok.json()["status"] == "active"
-
-    # Student can now log in successfully.
-    login_resp = client.post(
-        "/api/auth/login",
-        json={"email": "reg.student@demo-it.edu", "password": "StrongPassword123"},
-    )
-    assert login_resp.status_code == 200
-    assert login_resp.json()["user"]["role"] == "student"
-
-    db.close()
+            # Student can now log in successfully.
+            login_resp = client.post(
+                "/api/auth/login",
+                json={"email": "reg.student@demo-it.edu", "password": "StrongPassword123"},
+            )
+            assert login_resp.status_code == 200
+            assert login_resp.json()["user"]["role"] == "student"
 
 
 def test_supabase_ssl_normalization_and_brevo_https_email(
@@ -349,124 +351,121 @@ def test_private_supabase_storage_upload_download_scoping_and_cleanup(
     from app.models import Department
     from app.services import storage_service
 
-    db = _isolated_session()
-    seed_institutions_only(db)
-    dit = db.scalar(select(Institution).where(Institution.code == "DIT"))
-    su = db.scalar(select(Institution).where(Institution.code == "SU"))
-    assert dit is not None and su is not None
-    dit_dept = db.scalar(select(Department).where(Department.institution_id == dit.id))
-    assert dit_dept is not None
+    with _isolated_session() as db:
+        seed_institutions_only(db)
+        dit = db.scalar(select(Institution).where(Institution.code == "DIT"))
+        su = db.scalar(select(Institution).where(Institution.code == "SU"))
+        assert dit is not None and su is not None
+        dit_dept = db.scalar(select(Department).where(Department.institution_id == dit.id))
+        assert dit_dept is not None
 
-    pw_hash = hash_password("StrongTestPass1")
-    dit_student = User(
-        institution_id=dit.id,
-        department_id=dit_dept.id,
-        role=UserRole.STUDENT,
-        status=AccountStatus.ACTIVE,
-        full_name="DIT Reporter",
-        email="reporter@demo-it.edu",
-        password_hash=pw_hash,
-        email_verified=True,
-    )
-    su_admin = User(
-        institution_id=su.id,
-        role=UserRole.ADMIN,
-        status=AccountStatus.ACTIVE,
-        full_name="SU Admin",
-        email="admin@sample-uni.edu",
-        password_hash=pw_hash,
-        email_verified=True,
-    )
-    db.add_all([dit_student, su_admin])
-    db.commit()
+        pw_hash = hash_password("StrongTestPass1")
+        dit_student = User(
+            institution_id=dit.id,
+            department_id=dit_dept.id,
+            role=UserRole.STUDENT,
+            status=AccountStatus.ACTIVE,
+            full_name="DIT Reporter",
+            email="reporter@demo-it.edu",
+            password_hash=pw_hash,
+            email_verified=True,
+        )
+        su_admin = User(
+            institution_id=su.id,
+            role=UserRole.ADMIN,
+            status=AccountStatus.ACTIVE,
+            full_name="SU Admin",
+            email="admin@sample-uni.edu",
+            password_hash=pw_hash,
+            email_verified=True,
+        )
+        db.add_all([dit_student, su_admin])
+        db.commit()
 
-    stored_objects: dict[str, tuple[bytes, str]] = {}
-    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        stored_objects: dict[str, tuple[bytes, str]] = {}
+        png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
-    def _storage_handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["authorization"] == "Bearer sb-service-secret"
-        path = request.url.path
-        if request.method == "POST" and "/storage/v1/object/incident-attachments/" in path:
-            key = path.split("/storage/v1/object/incident-attachments/", 1)[1]
-            stored_objects[key] = (request.content, request.headers.get("content-type", "application/octet-stream"))
-            return httpx.Response(200, json={"Key": f"incident-attachments/{key}"})
-        if request.method == "GET" and "/storage/v1/object/authenticated/incident-attachments/" in path:
-            key = path.split("/storage/v1/object/authenticated/incident-attachments/", 1)[1]
-            if key not in stored_objects:
-                return httpx.Response(404, json={"error": "not_found"})
-            content, ctype = stored_objects[key]
-            return httpx.Response(200, content=content, headers={"Content-Type": ctype})
-        if request.method == "DELETE" and "/storage/v1/object/incident-attachments/" in path:
-            key = path.split("/storage/v1/object/incident-attachments/", 1)[1]
-            stored_objects.pop(key, None)
-            return httpx.Response(200, json={})
-        return httpx.Response(400)
+        def _storage_handler(request: httpx.Request) -> httpx.Response:
+            assert request.headers["authorization"] == "Bearer sb-service-secret"
+            path = request.url.path
+            if request.method == "POST" and "/storage/v1/object/incident-attachments/" in path:
+                key = path.split("/storage/v1/object/incident-attachments/", 1)[1]
+                stored_objects[key] = (request.content, request.headers.get("content-type", "application/octet-stream"))
+                return httpx.Response(200, json={"Key": f"incident-attachments/{key}"})
+            if request.method == "GET" and "/storage/v1/object/authenticated/incident-attachments/" in path:
+                key = path.split("/storage/v1/object/authenticated/incident-attachments/", 1)[1]
+                if key not in stored_objects:
+                    return httpx.Response(404, json={"error": "not_found"})
+                content, ctype = stored_objects[key]
+                return httpx.Response(200, content=content, headers={"Content-Type": ctype})
+            if request.method == "DELETE" and "/storage/v1/object/incident-attachments/" in path:
+                key = path.split("/storage/v1/object/incident-attachments/", 1)[1]
+                stored_objects.pop(key, None)
+                return httpx.Response(200, json={})
+            return httpx.Response(400)
 
-    fake_storage = storage_service.SupabasePrivateStorage(
-        supabase_url="https://demo-proj.supabase.co",
-        service_role_key="sb-service-secret",
-        bucket="incident-attachments",
-        transport=httpx.MockTransport(_storage_handler),
-    )
-    monkeypatch.setattr(storage_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
-    from app.services import file_service, incident_service
-    monkeypatch.setattr(file_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
-    monkeypatch.setattr(incident_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
+        fake_storage = storage_service.SupabasePrivateStorage(
+            supabase_url="https://demo-proj.supabase.co",
+            service_role_key="sb-service-secret",
+            bucket="incident-attachments",
+            transport=httpx.MockTransport(_storage_handler),
+        )
+        monkeypatch.setattr(storage_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
+        from app.services import file_service, incident_service
+        monkeypatch.setattr(file_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
+        monkeypatch.setattr(incident_service, "get_attachment_storage", lambda *_a, **_kw: fake_storage)
 
-    rate_limiter.reset()
-    app_instance = create_app(Settings(ENV="development"))
+        rate_limiter.reset()
+        app_instance = create_app(Settings(ENV="development"))
 
-    def _override_db() -> Generator[Session, None, None]:
-        yield db
+        def _override_db() -> Generator[Session, None, None]:
+            yield db
 
-    app_instance.dependency_overrides[get_db] = _override_db
-    client = TestClient(app_instance)
+        app_instance.dependency_overrides[get_db] = _override_db
+        with TestClient(app_instance) as client:
+            from app.core.security import create_access_token
 
-    from app.core.security import create_access_token
+            student_token = create_access_token(
+                user_id=dit_student.id, role=dit_student.role.value, institution_id=dit.id
+            )
+            su_admin_token = create_access_token(
+                user_id=su_admin.id, role=su_admin.role.value, institution_id=su.id
+            )
 
-    student_token = create_access_token(
-        user_id=dit_student.id, role=dit_student.role.value, institution_id=dit.id
-    )
-    su_admin_token = create_access_token(
-        user_id=su_admin.id, role=su_admin.role.value, institution_id=su.id
-    )
+            create_resp = client.post(
+                "/api/incidents",
+                headers={"Authorization": f"Bearer {student_token}"},
+                data={"type": "phishing", "description": "Suspicious screenshot uploaded via private bucket."},
+                files=[("files", ("evidence.png", png_bytes, "image/png"))],
+            )
+            assert create_resp.status_code == 201, create_resp.text
+            assert len(stored_objects) == 1
+            obj_key = next(iter(stored_objects))
+            assert obj_key.startswith(f"incidents/{dit.id}/")
 
-    create_resp = client.post(
-        "/api/incidents",
-        headers={"Authorization": f"Bearer {student_token}"},
-        data={"type": "phishing", "description": "Suspicious screenshot uploaded via private bucket."},
-        files=[("files", ("evidence.png", png_bytes, "image/png"))],
-    )
-    assert create_resp.status_code == 201, create_resp.text
-    assert len(stored_objects) == 1
-    obj_key = next(iter(stored_objects))
-    assert obj_key.startswith(f"incidents/{dit.id}/")
+            detail = client.get(
+                f"/api/incidents/{create_resp.json()['id']}",
+                headers={"Authorization": f"Bearer {student_token}"},
+            )
+            assert detail.status_code == 200
+            att_id = detail.json()["attachments"][0]["id"]
 
-    detail = client.get(
-        f"/api/incidents/{create_resp.json()['id']}",
-        headers={"Authorization": f"Bearer {student_token}"},
-    )
-    assert detail.status_code == 200
-    att_id = detail.json()["attachments"][0]["id"]
+            # Authorized student downloads attachment privately via authenticated proxy endpoint.
+            dl_ok = client.get(
+                f"/api/incidents/{create_resp.json()['id']}/attachments/{att_id}",
+                headers={"Authorization": f"Bearer {student_token}"},
+            )
+            assert dl_ok.status_code == 200
+            assert dl_ok.content == png_bytes
+            assert dl_ok.headers["cache-control"] == "private, no-store"
+            assert dl_ok.headers["x-content-type-options"] == "nosniff"
 
-    # Authorized student downloads attachment privately via authenticated proxy endpoint.
-    dl_ok = client.get(
-        f"/api/incidents/{create_resp.json()['id']}/attachments/{att_id}",
-        headers={"Authorization": f"Bearer {student_token}"},
-    )
-    assert dl_ok.status_code == 200
-    assert dl_ok.content == png_bytes
-    assert dl_ok.headers["cache-control"] == "private, no-store"
-    assert dl_ok.headers["x-content-type-options"] == "nosniff"
-
-    # Cross-institution admin receives 404 without hitting Supabase Storage.
-    dl_cross = client.get(
-        f"/api/incidents/{create_resp.json()['id']}/attachments/{att_id}",
-        headers={"Authorization": f"Bearer {su_admin_token}"},
-    )
-    assert dl_cross.status_code == 404
-
-    db.close()
+            # Cross-institution admin receives 404 without hitting Supabase Storage.
+            dl_cross = client.get(
+                f"/api/incidents/{create_resp.json()['id']}/attachments/{att_id}",
+                headers={"Authorization": f"Bearer {su_admin_token}"},
+            )
+            assert dl_cross.status_code == 404
 
 
 def test_missing_ml_artifacts_report_honest_degraded_mode_and_provision_sha256(
@@ -641,87 +640,85 @@ def test_production_readiness_fails_closed_redacts_details_and_checks_security_b
     from app.ml.features import FEATURE_NAMES, extract_feature_vector
     from app.services import analysis_service
 
-    db = _isolated_session()
-    seed_institutions_only(db)
+    with _isolated_session() as db:
+        seed_institutions_only(db)
 
-    empty_dir = tmp_path / "prod_empty_models"
-    empty_dir.mkdir()
-    monkeypatch.setattr(settings, "ML_MODELS_DIR", str(empty_dir))
-    analysis_service.clear_model_cache()
+        empty_dir = tmp_path / "prod_empty_models"
+        empty_dir.mkdir()
+        monkeypatch.setattr(settings, "ML_MODELS_DIR", str(empty_dir))
+        analysis_service.clear_model_cache()
 
-    prod_cfg = Settings(
-        ENV="production",
-        SHARE_MODE=True,
-        SECRET_KEY="a-very-strong-production-secret-key",
-        ML_MODELS_DIR=str(empty_dir),
-    )
-    app_instance = create_app(prod_cfg)
-
-    def _override_prod_db() -> Generator[Session, None, None]:
-        yield db
-
-    app_instance.dependency_overrides[get_db] = _override_prod_db
-    client = TestClient(app_instance)
-
-    fail_ready = client.get("/api/ready")
-    assert fail_ready.status_code == 503
-    fail_body = fail_ready.json()
-    assert fail_body["status"] == "not_ready"
-    assert fail_body["ml_models"] == "rules_fallback"
-    for redacted_key in (
-        "database_backend",
-        "active_institutions",
-        "email_backend",
-        "storage_backend",
-        "gemini_configured",
-    ):
-        assert redacted_key not in fail_body
-
-    # Populate valid models -> returns 200 ready while keeping details redacted
-    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
-    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
-    joblib.dump(
-        {
-            "model": LogisticRegression().fit([vec0, vec1], [0, 1]),
-            "feature_names": list(FEATURE_NAMES),
-            "model_version": "url-prod-check",
-        },
-        empty_dir / "url_model.joblib",
-    )
-    joblib.dump(
-        {
-            "model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(
-                ["class room 204", "urgent verify otp password"], [0, 1]
-            ),
-            "model_version": "msg-prod-check",
-        },
-        empty_dir / "message_model.joblib",
-    )
-    analysis_service.clear_model_cache()
-
-    ok_ready = client.get("/api/ready")
-    assert ok_ready.status_code == 200
-    ok_body = ok_ready.json()
-    assert ok_body == {
-        "status": "ready",
-        "service": "cyber-platform-api",
-        "database": "ok",
-        "ml_models": "loaded",
-    }
-
-    with pytest.raises(RuntimeError, match="32 characters"):
-        validate_runtime_security(Settings(ENV="production", SECRET_KEY="too-short"))
-    with pytest.raises(RuntimeError, match="FORWARDED_ALLOW_IPS"):
-        validate_runtime_security(
-            Settings(
-                ENV="production",
-                SECRET_KEY="a-very-strong-production-secret-key",
-                FORWARDED_ALLOW_IPS="*",
-            )
+        prod_cfg = Settings(
+            ENV="production",
+            SHARE_MODE=True,
+            SECRET_KEY="a-very-strong-production-secret-key",
+            ML_MODELS_DIR=str(empty_dir),
         )
+        app_instance = create_app(prod_cfg)
 
-    analysis_service.clear_model_cache()
-    db.close()
+        def _override_prod_db() -> Generator[Session, None, None]:
+            yield db
+
+        app_instance.dependency_overrides[get_db] = _override_prod_db
+        with TestClient(app_instance) as client:
+            fail_ready = client.get("/api/ready")
+            assert fail_ready.status_code == 503
+            fail_body = fail_ready.json()
+            assert fail_body["status"] == "not_ready"
+            assert fail_body["ml_models"] == "rules_fallback"
+            for redacted_key in (
+                "database_backend",
+                "active_institutions",
+                "email_backend",
+                "storage_backend",
+                "gemini_configured",
+            ):
+                assert redacted_key not in fail_body
+
+            # Populate valid models -> returns 200 ready while keeping details redacted
+            vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+            vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+            joblib.dump(
+                {
+                    "model": LogisticRegression().fit([vec0, vec1], [0, 1]),
+                    "feature_names": list(FEATURE_NAMES),
+                    "model_version": "url-prod-check",
+                },
+                empty_dir / "url_model.joblib",
+            )
+            joblib.dump(
+                {
+                    "model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(
+                        ["class room 204", "urgent verify otp password"], [0, 1]
+                    ),
+                    "model_version": "msg-prod-check",
+                },
+                empty_dir / "message_model.joblib",
+            )
+            analysis_service.clear_model_cache()
+
+            ok_ready = client.get("/api/ready")
+            assert ok_ready.status_code == 200
+            ok_body = ok_ready.json()
+            assert ok_body == {
+                "status": "ready",
+                "service": "cyber-platform-api",
+                "database": "ok",
+                "ml_models": "loaded",
+            }
+
+            with pytest.raises(RuntimeError, match="32 characters"):
+                validate_runtime_security(Settings(ENV="production", SECRET_KEY="too-short"))
+            with pytest.raises(RuntimeError, match="FORWARDED_ALLOW_IPS"):
+                validate_runtime_security(
+                    Settings(
+                        ENV="production",
+                        SECRET_KEY="a-very-strong-production-secret-key",
+                        FORWARDED_ALLOW_IPS="*",
+                    )
+                )
+
+            analysis_service.clear_model_cache()
 
 
 def test_upload_ml_models_refuses_public_bucket_and_overwrites(
@@ -797,108 +794,106 @@ def test_health_skips_ml_and_ready_caches_verified_models_and_checks_sha256(
     from app.services import analysis_service
     from scripts.provision_ml_models import verify_local_models
 
-    db = _isolated_session()
-    seed_institutions_only(db)
+    with _isolated_session() as db:
+        seed_institutions_only(db)
 
-    models_dir = tmp_path / "cached_models"
-    models_dir.mkdir()
-    monkeypatch.setattr(settings, "ML_MODELS_DIR", str(models_dir))
-    analysis_service.clear_model_cache()
+        models_dir = tmp_path / "cached_models"
+        models_dir.mkdir()
+        monkeypatch.setattr(settings, "ML_MODELS_DIR", str(models_dir))
+        analysis_service.clear_model_cache()
 
-    # Verify missing models report accurately without crashing startup or caching None forever
-    assert verify_local_models(models_dir=models_dir)["status"] == "missing"
-    assert analysis_service._load_joblib_bundle(str(models_dir / "url_model.joblib")) is None
+        # Verify missing models report accurately without crashing startup or caching None forever
+        assert verify_local_models(models_dir=models_dir)["status"] == "missing"
+        assert analysis_service._load_joblib_bundle(str(models_dir / "url_model.joblib")) is None
 
-    app_instance = create_app(
-        Settings(
-            ENV="production",
-            SHARE_MODE=True,
-            SECRET_KEY="a-very-strong-production-secret-key",
-            ML_MODELS_DIR=str(models_dir),
+        app_instance = create_app(
+            Settings(
+                ENV="production",
+                SHARE_MODE=True,
+                SECRET_KEY="a-very-strong-production-secret-key",
+                ML_MODELS_DIR=str(models_dir),
+            )
         )
-    )
 
-    def _override_db() -> Generator[Session, None, None]:
-        yield db
+        def _override_db() -> Generator[Session, None, None]:
+            yield db
 
-    app_instance.dependency_overrides[get_db] = _override_db
-    client = TestClient(app_instance)
+        app_instance.dependency_overrides[get_db] = _override_db
+        with TestClient(app_instance) as client:
+            # /api/health returns 200 immediately even before ML models exist
+            health_resp = client.get("/api/health")
+            assert health_resp.status_code == 200
+            assert health_resp.json()["status"] == "ok"
 
-    # /api/health returns 200 immediately even before ML models exist
-    health_resp = client.get("/api/health")
-    assert health_resp.status_code == 200
-    assert health_resp.json()["status"] == "ok"
+            # Write valid models onto disk after initial None lookup (verifies None was NOT cached)
+            vec0 = extract_feature_vector("https://portal.university.example.test/courses")
+            vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
+            joblib.dump(
+                {"model": LogisticRegression().fit([vec0, vec1], [0, 1]), "feature_names": list(FEATURE_NAMES), "model_version": "url-cache-v1"},
+                models_dir / "url_model.joblib",
+            )
+            joblib.dump(
+                {"model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(["class schedule", "urgent otp"], [0, 1]), "model_version": "msg-cache-v1"},
+                models_dir / "message_model.joblib",
+            )
 
-    # Write valid models onto disk after initial None lookup (verifies None was NOT cached)
-    vec0 = extract_feature_vector("https://portal.university.example.test/courses")
-    vec1 = extract_feature_vector("http://192.0.2.10/login/verify")
-    joblib.dump(
-        {"model": LogisticRegression().fit([vec0, vec1], [0, 1]), "feature_names": list(FEATURE_NAMES), "model_version": "url-cache-v1"},
-        models_dir / "url_model.joblib",
-    )
-    joblib.dump(
-        {"model": Pipeline([("v", CountVectorizer()), ("c", LogisticRegression())]).fit(["class schedule", "urgent otp"], [0, 1]), "model_version": "msg-cache-v1"},
-        models_dir / "message_model.joblib",
-    )
+            url_sha = analysis_service.sha256_local_file(models_dir / "url_model.joblib")
+            msg_sha = analysis_service.sha256_local_file(models_dir / "message_model.joblib")
+            assert (
+                verify_local_models(
+                    models_dir=models_dir,
+                    url_sha256=url_sha,
+                    msg_sha256=msg_sha,
+                )["status"]
+                == "present"
+            )
+            assert (
+                verify_local_models(
+                    models_dir=models_dir,
+                    url_sha256="0" * 64,
+                    msg_sha256=msg_sha,
+                )["status"]
+                == "checksum_mismatch"
+            )
 
-    url_sha = analysis_service.sha256_local_file(models_dir / "url_model.joblib")
-    msg_sha = analysis_service.sha256_local_file(models_dir / "message_model.joblib")
-    assert (
-        verify_local_models(
-            models_dir=models_dir,
-            url_sha256=url_sha,
-            msg_sha256=msg_sha,
-        )["status"]
-        == "present"
-    )
-    assert (
-        verify_local_models(
-            models_dir=models_dir,
-            url_sha256="0" * 64,
-            msg_sha256=msg_sha,
-        )["status"]
-        == "checksum_mismatch"
-    )
+            load_calls = 0
+            original_joblib_load = joblib.load
 
-    load_calls = 0
-    original_joblib_load = joblib.load
+            def _counting_joblib_load(*args, **kwargs):
+                nonlocal load_calls
+                load_calls += 1
+                return original_joblib_load(*args, **kwargs)
 
-    def _counting_joblib_load(*args, **kwargs):
-        nonlocal load_calls
-        load_calls += 1
-        return original_joblib_load(*args, **kwargs)
+            monkeypatch.setattr(joblib, "load", _counting_joblib_load)
 
-    monkeypatch.setattr(joblib, "load", _counting_joblib_load)
+            first_ready = client.get("/api/ready")
+            assert first_ready.status_code == 200
+            assert first_ready.json()["ml_models"] == "loaded"
+            assert load_calls == 2  # url_model + message_model loaded once
 
-    first_ready = client.get("/api/ready")
-    assert first_ready.status_code == 200
-    assert first_ready.json()["ml_models"] == "loaded"
-    assert load_calls == 2  # url_model + message_model loaded once
+            # Repeated /api/ready checks hit readiness cache without re-running joblib.load
+            for _ in range(3):
+                repeat_ready = client.get("/api/ready")
+                assert repeat_ready.status_code == 200
+                assert repeat_ready.json()["ml_models"] == "loaded"
+            assert load_calls == 2
 
-    # Repeated /api/ready checks hit readiness cache without re-running joblib.load
-    for _ in range(3):
-        repeat_ready = client.get("/api/ready")
-        assert repeat_ready.status_code == 200
-        assert repeat_ready.json()["ml_models"] == "loaded"
-    assert load_calls == 2
+            # Pinned checksum mismatch must fail readiness closed with 503
+            bad_hash_app = create_app(
+                Settings(
+                    ENV="production",
+                    SHARE_MODE=True,
+                    SECRET_KEY="a-very-strong-production-secret-key",
+                    ML_MODELS_DIR=str(models_dir),
+                    ML_URL_MODEL_SHA256="f" * 64,
+                )
+            )
+            bad_hash_app.dependency_overrides[get_db] = _override_db
+            with TestClient(bad_hash_app) as bad_client:
+                bad_ready = bad_client.get("/api/ready")
+                assert bad_ready.status_code == 503
+                assert bad_ready.json()["ml_models"] == "checksum_mismatch"
 
-    # Pinned checksum mismatch must fail readiness closed with 503
-    bad_hash_app = create_app(
-        Settings(
-            ENV="production",
-            SHARE_MODE=True,
-            SECRET_KEY="a-very-strong-production-secret-key",
-            ML_MODELS_DIR=str(models_dir),
-            ML_URL_MODEL_SHA256="f" * 64,
-        )
-    )
-    bad_hash_app.dependency_overrides[get_db] = _override_db
-    bad_client = TestClient(bad_hash_app)
-    bad_ready = bad_client.get("/api/ready")
-    assert bad_ready.status_code == 503
-    assert bad_ready.json()["ml_models"] == "checksum_mismatch"
-
-    analysis_service.clear_model_cache()
-    db.close()
+            analysis_service.clear_model_cache()
 
 

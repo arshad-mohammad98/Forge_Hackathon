@@ -310,7 +310,9 @@ def m6_env(monkeypatch: pytest.MonkeyPatch) -> Generator[dict[str, object], None
         analytics_service.clear_all_analytics_cache()
         clear_all_threat_graph_cache()
         app.dependency_overrides.clear()
+        bind = db.get_bind()
         db.close()
+        bind.dispose()
 
 
 def _auth_header(user: User) -> dict[str, str]:

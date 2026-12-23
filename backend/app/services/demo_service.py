@@ -37,6 +37,9 @@ from app.models import (
     InvestigationEvidence,
     LoginAnomaly,
     LoginHistory,
+    MonitoringEvent,
+    MonitoringExposure,
+    MonitoringWorkspace,
     Notification,
     RefreshToken,
     ResponseRecommendation,
@@ -235,6 +238,9 @@ def cleanup_expired_demo_workspaces(
         db.execute(delete(ApprovalDecision).where(ApprovalDecision.institution_id == inst_id))
         db.execute(delete(ResponseRecommendation).where(ResponseRecommendation.institution_id == inst_id))
         db.execute(delete(InvestigationEvidence).where(InvestigationEvidence.institution_id == inst_id))
+        db.execute(delete(MonitoringEvent).where(MonitoringEvent.institution_id == inst_id))
+        db.execute(delete(MonitoringExposure).where(MonitoringExposure.institution_id == inst_id))
+        db.execute(delete(MonitoringWorkspace).where(MonitoringWorkspace.institution_id == inst_id))
         db.execute(delete(Investigation).where(Investigation.institution_id == inst_id))
         db.execute(delete(InvestigationCounter).where(InvestigationCounter.institution_id == inst_id))
         db.execute(
@@ -683,6 +689,9 @@ def reset_demo_workspace(
     db.execute(delete(ApprovalDecision).where(ApprovalDecision.institution_id == inst_id))
     db.execute(delete(ResponseRecommendation).where(ResponseRecommendation.institution_id == inst_id))
     db.execute(delete(InvestigationEvidence).where(InvestigationEvidence.institution_id == inst_id))
+    db.execute(delete(MonitoringEvent).where(MonitoringEvent.institution_id == inst_id))
+    db.execute(delete(MonitoringExposure).where(MonitoringExposure.institution_id == inst_id))
+    db.execute(delete(MonitoringWorkspace).where(MonitoringWorkspace.institution_id == inst_id))
     db.execute(delete(Investigation).where(Investigation.institution_id == inst_id))
     db.execute(delete(InvestigationCounter).where(InvestigationCounter.institution_id == inst_id))
     db.execute(

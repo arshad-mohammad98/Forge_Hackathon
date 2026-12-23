@@ -195,6 +195,7 @@ def demo_env(
     finally:
         app_instance.dependency_overrides.clear()
         db.close()
+        engine.dispose()
         rate_limiter.reset()
         login_attempt_limiter.reset()
 

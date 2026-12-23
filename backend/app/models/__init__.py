@@ -10,6 +10,8 @@ from app.models.enums import (
     AnomalyStatus,
     ApprovalDecisionAction,
     EvidenceCategory,
+    ExposureReviewStatus,
+    ExposureStatus,
     GrievanceStatus,
     IncidentEventType,
     IncidentSeverity,
@@ -19,6 +21,9 @@ from app.models.enums import (
     InvestigationPriority,
     InvestigationReviewStatus,
     InvestigationSourceType,
+    MonitoringEventStatus,
+    MonitoringEventType,
+    MonitoringScenarioKey,
     NoteVisibility,
     NotificationType,
     PrivacyRequestCategory,
@@ -47,6 +52,11 @@ from app.models.password_reset_token import PasswordResetToken
 from app.models.privacy import ConsentRecord, PrivacyGrievance
 from app.models.refresh_token import RefreshToken
 from app.models.scan_result import ScanResult
+from app.models.security_monitoring import (
+    MonitoringEvent,
+    MonitoringExposure,
+    MonitoringWorkspace,
+)
 from app.models.staff_profile import StaffProfile
 from app.models.student_profile import StudentProfile
 from app.models.user import User
@@ -63,6 +73,8 @@ __all__ = [
     "Department",
     "EmailVerificationToken",
     "EvidenceCategory",
+    "ExposureReviewStatus",
+    "ExposureStatus",
     "GrievanceStatus",
     "Incident",
     "IncidentAttachment",
@@ -83,6 +95,12 @@ __all__ = [
     "InvestigationSourceType",
     "LoginAnomaly",
     "LoginHistory",
+    "MonitoringEvent",
+    "MonitoringEventStatus",
+    "MonitoringEventType",
+    "MonitoringExposure",
+    "MonitoringScenarioKey",
+    "MonitoringWorkspace",
     "NoteVisibility",
     "Notification",
     "NotificationType",

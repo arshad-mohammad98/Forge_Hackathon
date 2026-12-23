@@ -197,7 +197,10 @@ def graph_env(monkeypatch: pytest.MonkeyPatch):
     }, users
 
     clear_all_threat_graph_cache()
+    app.dependency_overrides.clear()
+    bind = db.get_bind()
     db.close()
+    bind.dispose()
 
 
 def _headers(user: User) -> dict[str, str]:
