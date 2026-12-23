@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { RefreshCw, Search } from "lucide-react";
 
 import {
@@ -90,15 +91,45 @@ interface IncidentAiMeta {
   classification: ThreatClassification | string | null;
 }
 
+const WEEKDAY_SHORT = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+
 function AdminIncidentsContent() {
   const { user } = useAuth();
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const limit = 20;
 
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [severityFilter, setSeverityFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState("all");
-  const [assigneeFilter, setAssigneeFilter] = useState("all");
-  const [departmentFilter, setDepartmentFilter] = useState("all");
+  const initialStatus = searchParams.get("status") || "all";
+  const initialSeverity = searchParams.get("severity") || "all";
+  const initialType = searchParams.get("type") || "all";
+  const initialAssignee = searchParams.get("assignee_id") || "all";
+  const initialDept = searchParams.get("department_id") || "all";
+  const initialDateFrom = searchParams.get("date_from") || "";
+  const initialDateTo = searchParams.get("date_to") || "";
+  const initialCategory = searchParams.get("category") || "";
+  const initialWeekdayParam = searchParams.get("weekday");
+  const initialHourParam = searchParams.get("hour");
+  const initialTz = searchParams.get("tz") || "";
+
+  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [severityFilter, setSeverityFilter] = useState(initialSeverity);
+  const [typeFilter, setTypeFilter] = useState(initialType);
+  const [assigneeFilter, setAssigneeFilter] = useState(initialAssignee);
+  const [departmentFilter, setDepartmentFilter] = useState(initialDept);
+  const [dateFromFilter, setDateFromFilter] = useState(initialDateFrom);
+  const [dateToFilter, setDateToFilter] = useState(initialDateTo);
+  const [categoryFilter, setCategoryFilter] = useState(initialCategory);
+  const [weekdayFilter, setWeekdayFilter] = useState<number | undefined>(() => {
+    if (initialWeekdayParam === null) return undefined;
+    const n = Number(initialWeekdayParam);
+    return Number.isInteger(n) && n >= 0 && n <= 6 ? n : undefined;
+  });
+  const [hourFilter, setHourFilter] = useState<number | undefined>(() => {
+    if (initialHourParam === null) return undefined;
+    const n = Number(initialHourParam);
+    return Number.isInteger(n) && n >= 0 && n <= 23 ? n : undefined;
+  });
+  const [tzFilter, setTzFilter] = useState(initialTz);
   const [sortBy, setSortBy] = useState<QueueSortOption>("newest");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -227,6 +258,12 @@ function AdminIncidentsContent() {
       assignee_id: assigneeFilter !== "all" ? assigneeFilter : undefined,
       department_id:
         departmentFilter !== "all" ? departmentFilter : undefined,
+      date_from: dateFromFilter || undefined,
+      date_to: dateToFilter || undefined,
+      category: categoryFilter || undefined,
+      weekday: weekdayFilter,
+      hour: hourFilter,
+      tz: tzFilter || undefined,
       search: appliedSearch.trim() || undefined,
       sort: sortBy === "severity" ? "severity" : "newest",
       limit,
@@ -238,6 +275,12 @@ function AdminIncidentsContent() {
     typeFilter,
     assigneeFilter,
     departmentFilter,
+    dateFromFilter,
+    dateToFilter,
+    categoryFilter,
+    weekdayFilter,
+    hourFilter,
+    tzFilter,
     appliedSearch,
     sortBy,
     offset,
@@ -299,10 +342,17 @@ function AdminIncidentsContent() {
     setTypeFilter("all");
     setAssigneeFilter("all");
     setDepartmentFilter("all");
+    setDateFromFilter("");
+    setDateToFilter("");
+    setCategoryFilter("");
+    setWeekdayFilter(undefined);
+    setHourFilter(undefined);
+    setTzFilter("");
     setSortBy("newest");
     setSearchInput("");
     setAppliedSearch("");
     setOffset(0);
+    router.replace("/app/incidents");
   };
 
   if (error) {
@@ -381,6 +431,36 @@ function AdminIncidentsContent() {
               </Button>
             </div>
           </form>
+
+          {/* Active analytics drill-down pills when opened from charts/heatmap */}
+          {(dateFromFilter ||
+            dateToFilter ||
+            categoryFilter ||
+            weekdayFilter !== undefined ||
+            hourFilter !== undefined) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-primary/25 bg-sky-100/60 px-3 py-2 text-xs text-foreground">
+              <span className="font-medium text-primary-dark">Analytics slice active:</span>
+              {dateFromFilter && dateToFilter && (
+                <Badge variant="outline">
+                  Window: {dateFromFilter.slice(0, 10)} to {dateToFilter.slice(0, 10)}
+                </Badge>
+              )}
+              {categoryFilter && (
+                <Badge variant="outline">AI category: {categoryFilter}</Badge>
+              )}
+              {weekdayFilter !== undefined && (
+                <Badge variant="outline">Day: {WEEKDAY_SHORT[weekdayFilter]}</Badge>
+              )}
+              {hourFilter !== undefined && (
+                <Badge variant="outline">
+                  Hour: {String(hourFilter).padStart(2, "0")}:00 ({tzFilter || "Asia/Kolkata"})
+                </Badge>
+              )}
+              <Button type="button" variant="ghost" size="xs" onClick={clearFilters}>
+                Clear slice
+              </Button>
+            </div>
+          )}
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
             <div className="flex flex-col gap-1.5">
@@ -659,7 +739,9 @@ function AdminIncidentsContent() {
 export default function AdminIncidentsPage() {
   return (
     <RoleGuard allowedRoles={["admin"]}>
-      <AdminIncidentsContent />
+      <Suspense fallback={<TableRowsSkeleton rows={6} />}>
+        <AdminIncidentsContent />
+      </Suspense>
     </RoleGuard>
   );
 }

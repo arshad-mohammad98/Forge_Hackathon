@@ -75,9 +75,18 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 7,
+    title: "Inspect Security Analytics & Reports (M6)",
+    description:
+      "Open Analytics to view period deltas, department attention scores, the submission heatmap, and export synthetic PDF or CSV reports.",
+    targetHref: "/app/analytics",
+    targetLabel: "Open analytics",
+    recommendedRole: "admin",
+  },
+  {
+    number: 8,
     title: "Verify audit logs (M6)",
     description:
-      "Inspect Audit Logs for server-recorded investigation, approval, rejection, scan, and role-switch entries.",
+      "Inspect Audit Logs for server-recorded investigation, approval, rejection, report export, scan, and role-switch entries.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",

@@ -1,6 +1,6 @@
 # CampusGuard Cloud Database Status
 
-**Environment State:** Supabase PostgreSQL initialized, security-hardened, and cleanly seeded (`Phase 4C–4F` complete).  
+**Environment State:** Supabase PostgreSQL migrated to Module M5 (`f8c3d2a19e45`), security-hardened, and verified (`Phase 08A` complete).  
 **Local Preservation:** Local SQLite (`./cyber_platform.db`) remains active and unchanged for local development; `backend/.env` still points `DATABASE_URL` to SQLite and `STORAGE_BACKEND=local`.
 
 ---
@@ -9,9 +9,9 @@
 
 - **Engine:** PostgreSQL `17.12` (`aarch64-unknown-linux-gnu`) via Supabase Session Pooler (`aws-*.pooler.supabase.com:5432`)
 - **Driver & Transport:** `psycopg` (`3.3.10`), `sslmode=require`, `client_tls_ssl_in_use: True`, `prepare_threshold=None`, `connect_timeout=10`
-- **Schema State (Live Remote Production Supabase):** `e7a4b9c21d08` (`22` app tables + `alembic_version` = `23` tables, RLS enabled & hardened). **Pending repository head:** `f8c3d2a19e45` (Module M5 adds `5` normalized tables -> `27` app tables + `alembic_version` = `28` tables once migrated).
-- **Current Remote Revision:** `e7a4b9c21d08` | **Expected Local Repository Head:** `f8c3d2a19e45`
-- **Applied Production Migration Chain (9 revisions):**
+- **Schema State (Live Remote Production Supabase):** `f8c3d2a19e45` (`27` app tables + `alembic_version` = `28` tables, `schema_state: up_to_date`, `pending_migrations: 0`, RLS enabled & hardened).
+- **Current Remote Revision:** `f8c3d2a19e45` | **Expected Local Repository Head:** `f8c3d2a19e45`
+- **Applied Production Migration Chain (10 revisions):**
   1. `294093a2ef56` — foundation auth, institutions, departments, profiles, audit logs
   2. `2cd1948134a4` — incidents, attachments, atomic `incident_counters`
   3. `8bc34ada87a4` — incident notes and event timeline
@@ -20,24 +20,21 @@
   6. `a95b555c370e` — `category` and `threat_score` columns on `incidents` and `scan_results`
   7. `c3e1d9a48f21` — `demo_workspaces` and `is_demo` isolation flags
   8. `d4b2c8e19f03` — `institution_type`, `is_evaluation`, and `password_reset_tokens`
-  9. `e7a4b9c21d08` — `consent_records`, `privacy_grievances`, and `users` DPDP privacy fields *(currently live on Supabase)*
+  9. `e7a4b9c21d08` — `consent_records`, `privacy_grievances`, and `users` DPDP privacy fields
+  10. `f8c3d2a19e45` — `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, and `approval_decisions` *(live on Supabase)*
 
-### Pending Production Migration Requirements (`e7a4b9c21d08` -> `f8c3d2a19e45`, NOT yet applied remotely)
+### Phase 08A Live M5 Migration Verification (`e7a4b9c21d08` -> `f8c3d2a19e45`)
 
-Before deploying M5 backend code against production Supabase, apply the additive M5 migration (`f8c3d2a19e45_add_m5_investigations_and_approvals.py`) cleanly:
-- **Tables added (`5`):** `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, `approval_decisions`.
-- **In-Transaction Security:** `f8c3d2a19e45` enables `ROW LEVEL SECURITY` and revokes `ALL` privileges from `PUBLIC`, `anon`, and `authenticated` inside the PostgreSQL migration transaction itself, and `backend/scripts/supabase_rls_hardening.sql` covers all `28` CampusGuard tables.
-- **Exact Rollout Sequence (without dropping data):**
-  1. Verify clean read-only pre-check & logical backup (`check_db_connection --target supabase --check-storage`).
-  2. Run `python -m scripts.harden_supabase_exposure --pre-migration`.
-  3. Run `python -m alembic upgrade f8c3d2a19e45`.
-  4. Run `python -m scripts.harden_supabase_exposure` and `python -m scripts.check_db_connection --target supabase --check-storage` (confirming `missing_app_tables_count: 0`, `unprotected_public_tables: []`, `exposed_anon_authenticated_grants: []`).
+- **Pre-Migration Backup:** Verified Git-excluded logical backup created before schema changes (`backend/backups/supabase_logical_pre_f8c3d2a19e45_20261222_164435.json`, `23` tables, `469` total rows preserved with exact post-migration row-count parity).
+- **Additive Tables Created (`5`):** `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, `approval_decisions` (starting with `0` rows).
+- **Execution Sequence:** `harden_supabase_exposure --pre-migration` (`pg_default_acl` verified for migration role) -> `alembic upgrade f8c3d2a19e45` -> `harden_supabase_exposure` -> `check_db_connection --target supabase --check-storage` (`missing_app_tables_count: 0`, `unprotected_public_tables: []`, `exposed_anon_authenticated_grants: []`).
+- **In-Transaction Protection:** `f8c3d2a19e45` enabled `ROW LEVEL SECURITY` and revoked `ALL` privileges from `PUBLIC`, `anon`, and `authenticated` inside the PostgreSQL migration transaction itself, reinforced across all `28` public tables by [backend/scripts/supabase_rls_hardening.sql](../backend/scripts/supabase_rls_hardening.sql).
 
 ---
 
-## 2. Application Table Inventory (`20` Application Tables + `alembic_version`)
+## 2. Application Table Inventory (`27` Application Tables + `alembic_version`)
 
-All `20` CampusGuard application tables exist in `public` (`missing_app_tables_count: 0`), alongside `alembic_version` (`table_count: 21`):
+All `27` CampusGuard application tables exist in `public` (`missing_app_tables_count: 0`), alongside `alembic_version` (`table_count: 28`):
 
 | Table | Category | Purpose | RLS & Grants |
 | --- | --- | --- | --- |
@@ -63,48 +60,38 @@ All `20` CampusGuard application tables exist in `public` (`missing_app_tables_c
 | `demo_workspaces` | Judge Demo | Temporary isolated judge demo workspace tracking | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `privacy_grievances` | Compliance | DPDP privacy rights & grievance desk requests (`GRV-YYYY-...`) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `consent_records` | Compliance | Append-only user consent grant/withdrawal ledger | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
-| `investigation_counters` | M5 Analyst | Pending production (`f8c3d2a19e45`): yearly atomic `INV-YYYY-NNNN` sequence | RLS ON + revoked inside `f8c3d2a19e45` |
-| `investigations` | M5 Analyst | Pending production (`f8c3d2a19e45`): versioned brief & priority snapshots | RLS ON + revoked inside `f8c3d2a19e45` |
-| `investigation_evidence` | M5 Analyst | Pending production (`f8c3d2a19e45`): separated fact/ML/correlation evidence | RLS ON + revoked inside `f8c3d2a19e45` |
-| `response_recommendations` | M5 Approval | Pending production (`f8c3d2a19e45`): catalogued defensive action proposals | RLS ON + revoked inside `f8c3d2a19e45` |
-| `approval_decisions` | M5 Approval | Pending production (`f8c3d2a19e45`): sequential decision history with CAS/unique seq | RLS ON + revoked inside `f8c3d2a19e45` |
-| `alembic_version` | Migrations | Schema version tracking table (`e7a4b9c21d08` live; `f8c3d2a19e45` local) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `investigation_counters` | M5 Analyst | Yearly atomic `INV-YYYY-NNNN` sequence per institution | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `investigations` | M5 Analyst | Versioned AI security analyst brief & priority snapshots | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `investigation_evidence` | M5 Analyst | Separated observed fact, ML signal & correlation evidence rows | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `response_recommendations` | M5 Approval | Catalogued advisory response proposals (`draft` -> `pending` -> decision) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `approval_decisions` | M5 Approval | Sequential human reviewer decision history with optimistic lock sequence | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `alembic_version` | Migrations | Schema version tracking table (`f8c3d2a19e45` live & local) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 
 ---
 
 ## 3. Database Security & Storage Status
 
-- **Row Level Security:** Enabled on all `21` CampusGuard tables in `public` (`unprotected_public_tables: []`).
+- **Row Level Security:** Enabled on all `28` CampusGuard tables in `public` (`unprotected_public_tables: []`).
 - **Default-Deny Policies:** `0` permissive RLS policies exist on CampusGuard tables, blocking Supabase Data API (`anon` and `authenticated`) row reads and writes.
-- **Explicit Grant Revocations:** `REVOKE ALL ON TABLE ... FROM anon, authenticated, PUBLIC` applied across all `21` CampusGuard tables (`exposed_anon_authenticated_grants: []`, `effective_anon_or_auth_table_privs: []`).
-- **Default Privilege Lockdown:** `ALTER DEFAULT PRIVILEGES IN SCHEMA public` revokes table and sequence grants from `anon`, `authenticated`, and `PUBLIC` (applied before migrations and verified after).
-- **Direct PostgreSQL Role Verification:** `SET LOCAL ROLE anon` and `SET LOCAL ROLE authenticated` inside rolled-back transactions returned `DENIED (ProgrammingError)` on `institutions`, `users`, `email_verification_tokens`, `password_reset_tokens`, `refresh_tokens`, `audit_logs`, `incidents`, and `alembic_version`.
+- **Explicit Grant Revocations:** `REVOKE ALL ON TABLE ... FROM anon, authenticated, PUBLIC` applied across all `28` CampusGuard tables (`exposed_anon_authenticated_grants: []`).
+- **Default Privilege Lockdown:** `ALTER DEFAULT PRIVILEGES IN SCHEMA public` revokes table and sequence grants from `anon`, `authenticated`, and `PUBLIC` (applied before migrations and verified after on the `postgres` migration role).
+- **Direct PostgreSQL Role Verification:** `SET LOCAL ROLE anon` and `SET LOCAL ROLE authenticated` inside rolled-back transactions returned `DENIED (ProgrammingError)` across `22` role/table checks covering `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, `approval_decisions`, `users`, `consent_records`, `privacy_grievances`, `incidents`, `audit_logs`, and `institutions`.
 - **Managed Services Preserved:** Broad schema-wide `REVOKE USAGE ON SCHEMA public` and `REVOKE ALL ON ALL FUNCTIONS` were avoided so Supabase managed helpers (`public.rls_auto_enable`) and system schemas (`auth`, `storage`, `realtime`, `vault`, `extensions`) remain intact.
-- **Private Storage (`incident-attachments`):** Verified read-only via `sb_secret_` key (`connected: True`, `http_status: 200`, `bucket_exists: True`, `bucket_private: True`, `storage.buckets.public = False`).
+- **Private Storage (`incident-attachments` & `ml-models`):** Both buckets verified read-only via `sb_secret_` key (`connected: True`, `http_status: 200`, `bucket_exists: True`, `bucket_private: True`).
 
 ---
 
-## 4. Clean Cloud Seed Counts & Isolation
+## 4. Clean Cloud Seed Baseline & Live Read-Only Verification
 
-- **Institutions Seeded (`3` total, `0` demo workspaces pre-seeded):**
+- **Initial Clean Seed Baseline (`3` standard/eval institutions, `15` departments, `0` pre-seeded users/incidents/demos):**
   - `Demo Institute of Technology` (`DIT`, `standard`, active) — `5` departments
   - `Sample University` (`SU`, `standard`, active) — `4` departments
   - `CampusGuard Evaluation University` (`CGEVAL`, `evaluation`, active) — `6` departments
-- **Total Departments:** `15` (`9` standard + `6` evaluation)
-- **Zero Private/Local Data Imported:**
-  - `users`: `0`
-  - `admin_invitations`: `0`
-  - `incidents`: `0`
-  - `audit_logs`: `0`
-  - `demo_workspaces`: `0`
-  - `email_verification_tokens`: `0`
-  - `password_reset_tokens`: `0`
-  - `refresh_tokens`: `0`
-  - `login_history`: `0`
-  - `scan_results`: `0`
+- **Live Production Data Preserved Through Phase 08A Migration:** Pre- and post-migration table counts matched `1:1` across all `23` existing tables (`469` total rows including `5` institutions, `25` departments, `49` users, `35` incidents, `65` audit logs, `5` scan results, `2` demo workspaces, `21` notifications, `59` login history rows, `10` login anomalies, `0` consent/grievance records), while all `5` new M5 tables started cleanly at `0` rows.
 - **Public API Resolution Verified (Read-Only):**
-  - `GET /api/institutions` returned `DIT` (`5` departments) and `SU` (`4` departments)
+  - `GET /api/institutions` returned `2` active standard institutions (`DIT` and `SU`)
   - `GET /api/auth/evaluation/config` returned `enabled: true`, `institution_name: "CampusGuard Evaluation University"`, and `6` departments
+  - `GET /api/privacy/policy` returned `policy_version: "dpdp-readiness-v1"`
 
 ---
 
@@ -160,6 +147,7 @@ When applying new Alembic migrations against Supabase PostgreSQL (from `backend/
 ## 7. Recovery & Rollback Guidance
 
 - **Local SQLite Backup Preserved:** `backend/backups/cyber_platform.backup_phase4c_20261218_211233.db` (`1,241,088` bytes, `PRAGMA integrity_check = ok`, revision `d4b2c8e19f03`, `60` local users, `96` synthetic incidents).
+- **Pre-M5 Supabase Logical Backup (Git-Excluded):** `backend/backups/supabase_logical_pre_f8c3d2a19e45_20261222_164435.json` (`371,413` bytes, `23` tables, `469` rows at `e7a4b9c21d08`; SHA-256 `5f96916e4b12a0022979a8e0e76ed9777cedbc720409404c6936098b166c5606`).
 - **Schema Rollback Without Dropping Databases:** Never drop schemas or run destructive resets on live Supabase. Use targeted `alembic downgrade <prior_revision>` only after verifying impact, followed by `python -m scripts.harden_supabase_exposure`.
 - **Re-applying Exposure Lock:** If any future table is added manually or via migration, run `python -m scripts.harden_supabase_exposure` (or [backend/scripts/supabase_rls_hardening.sql](../backend/scripts/supabase_rls_hardening.sql) in the SQL Editor) and confirm `unprotected_public_tables: []` and `exposed_anon_authenticated_grants: []` via `scripts.check_db_connection`.
 - **Local Fallback:** Because `backend/.env` retains `DATABASE_URL=sqlite:///./cyber_platform.db`, local backend development and regression testing continue unaffected until intentional cloud cutover.

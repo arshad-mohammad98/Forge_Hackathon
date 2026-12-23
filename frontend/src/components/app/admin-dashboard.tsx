@@ -4,10 +4,13 @@ import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  BarChart3,
   Bot,
   CheckCircle2,
   CheckSquare,
   Clock3,
+  FileSpreadsheet,
+  Network,
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
@@ -53,6 +56,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
+import {
+  type AnalyticsBundleResponse,
+  formatDurationCompact,
+  getAnalyticsBundle,
+} from "@/lib/api/analytics";
 import { broadcastAnnouncement } from "@/lib/api/announcements";
 import {
   type DashboardSummaryResponse,
@@ -93,6 +101,7 @@ function formatDepartmentAxisLabel(name: string): string {
 }
 
 function AdminDashboardContent() {
+  const { demoSessionEpoch } = useAuth();
   const prefersReduced = useSafeReducedMotion();
   const wakeState = useBackendReadiness();
   const [mounted, setMounted] = useState(false);
@@ -102,6 +111,8 @@ function AdminDashboardContent() {
   );
   const [departments, setDepartments] = useState<DepartmentRiskItem[]>([]);
   const [activity, setActivity] = useState<RecentActivityItem[]>([]);
+  const [analyticsSnap, setAnalyticsSnap] =
+    useState<AnalyticsBundleResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -122,19 +133,21 @@ function AdminDashboardContent() {
       setRefreshing(true);
     }
     try {
-      const [sumRes, tsRes, deptRes, actRes] = await fetchWithColdStartRecovery(
+      const [sumRes, tsRes, deptRes, actRes, snapRes] = await fetchWithColdStartRecovery(
         () =>
           Promise.all([
             getAdminDashboardSummary(),
             getAdminDashboardTimeseries(30),
             getAdminDepartmentRisk(),
             getAdminRecentActivity(),
+            getAnalyticsBundle({ date_range: "30d" }).catch(() => null),
           ]),
       );
       setSummary(sumRes);
       setTimeseries(tsRes);
       setDepartments(deptRes);
       setActivity(actRes);
+      setAnalyticsSnap(snapRes);
       setError(null);
     } catch (err) {
       if (!(err instanceof Error && err.name === "AbortError")) {
@@ -156,15 +169,17 @@ function AdminDashboardContent() {
           getAdminDashboardTimeseries(30),
           getAdminDepartmentRisk(),
           getAdminRecentActivity(),
+          getAnalyticsBundle({ date_range: "30d" }).catch(() => null),
         ]),
       { signal: controller.signal },
     )
-      .then(([sumRes, tsRes, deptRes, actRes]) => {
+      .then(([sumRes, tsRes, deptRes, actRes, snapRes]) => {
         if (!active) return;
         setSummary(sumRes);
         setTimeseries(tsRes);
         setDepartments(deptRes);
         setActivity(actRes);
+        setAnalyticsSnap(snapRes);
         setError(null);
       })
       .catch((err) => {
@@ -181,7 +196,7 @@ function AdminDashboardContent() {
       active = false;
       controller.abort();
     };
-  }, []);
+  }, [demoSessionEpoch]);
 
   const handleBroadcast = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -279,6 +294,20 @@ function AdminDashboardContent() {
               <RefreshCw className="size-4" strokeWidth={1.5} />
               Refresh
             </Button>
+            <Link
+              href="/app/analytics"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <BarChart3 className="size-4" strokeWidth={1.5} />
+              Detailed analytics
+            </Link>
+            <Link
+              href="/app/analytics/reports"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <FileSpreadsheet className="size-4" strokeWidth={1.5} />
+              Reports
+            </Link>
             <Link
               href="/app/incidents"
               className={buttonVariants({ variant: "default" })}
@@ -385,6 +414,48 @@ function AdminDashboardContent() {
           </CardContent>
         </Card>
       </section>
+
+      {/* Executive Analytics Snapshot Strip */}
+      {analyticsSnap && (
+        <Card accent="blue">
+          <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-foreground">
+                  30-day executive summary ({analyticsSnap.filters.timezone})
+                </p>
+                <span className="text-xs text-muted-foreground">
+                  · Median resolution:{" "}
+                  {formatDurationCompact(
+                    analyticsSnap.response_times.median_time_to_resolution_hours,
+                  )}{" "}
+                  · Potential campaigns:{" "}
+                  {analyticsSnap.campaigns.potential_campaigns_count}
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {analyticsSnap.executive_summary.text}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/app/threat-graph"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Network className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Threat graph
+              </Link>
+              <Link
+                href="/app/analytics"
+                className={buttonVariants({ variant: "default", size: "sm" })}
+              >
+                <BarChart3 className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Open analytics
+              </Link>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* AI Analyst & Human Approval Summary */}
       <Card accent="violet">

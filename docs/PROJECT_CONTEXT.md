@@ -237,7 +237,7 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - **M3 — AI Threat Detection:** `scikit-learn` classification/risk scoring combined with Gemini API natural-language threat explanations.
 - **M4 — Threat Graph *(Complete)*:** Offline deterministic correlation (`app/services/threat_graph_service.py`), tenant-scoped `/api/admin/threat-graph*` endpoints (`app/api/threat_graph.py`), interactive `react-force-graph-2d` investigation UI (`/app/threat-graph`), cohesive potential campaign grouping, and accessible list view (see `docs/THREAT_GRAPH.md`).
 - **M5 — AI Analyst & Approval Workflow *(Complete)*:** Administrator-only investigation intelligence (`app/services/ai_analyst_service.py`, `app/ai/analyst_llm.py`) generating versioned briefs (`INV-YYYY-NNNN`) with Mode A local analysis and sanitized Mode B Gemini fallback, strictly separated evidence categories, stale-evidence invalidation hooks, server-controlled defensive recommendation catalog, and transactional human approval queue (`app/services/approval_service.py`, `/app/ai-analyst`, `/app/approvals` — see `docs/AI_SECURITY_ANALYST.md` and `docs/APPROVAL_WORKFLOW.md`).
-- **M6 — Admin Dashboard & Audit Logs:** Institution security metrics (`Recharts`), incident triage queues, and tamper-evident `audit_log` inspection.
+- **M6 — Security Analytics, Admin Dashboard, Audit Logs & Report Exports *(Complete)*:** Institution executive security dashboard (`/app`), comprehensive analytics system (`/app/analytics`) with synchronized `Today`/`7d`/`30d`/`90d`/`Custom` filters, `Asia/Kolkata` reporting timezone, period-vs-stock metrics, `Recharts` multi-series incident trends, heuristic population-aware department Security Attention Score, 7x24 submission-time heatmap, event-based resolution latencies & backlog aging, M4/M5 telemetry funnels, deterministic executive summaries, and multi-page PDF / formula-safe CSV exports (`/app/analytics/reports`, `docs/SECURITY_ANALYTICS.md`, `docs/REPORT_EXPORTS.md`) alongside tamper-evident `audit_log` inspection (`/app/audit-logs`).
 - **M7 — Leak Detection & Network Anomaly:** Synthetic/authorized credential exposure monitoring and network anomaly detection views.
 - **M8 — Digital Twin & Attack Simulator:** Institutional infrastructure digital twin and simulated attack path modeling (labeled as simulations/estimates).
 - **M9 — Predictions & Awareness:** Predictive threat trend forecasting (labeled as estimates) and tailored cybersecurity awareness guidance for students and faculty.
@@ -280,9 +280,9 @@ All tables use string UUID (`String(36)`) primary keys (except 1:1 profile table
 - [x] Implement AI Analyst investigation summaries and proposed response plans (`docs/AI_SECURITY_ANALYST.md`)
 - [x] Enforce human-in-the-loop admin approval/rejection workflow with `audit_log` entries (`docs/APPROVAL_WORKFLOW.md`)
 
-### P4 — Admin Dashboard, Audit Logs, Leak Detection & Network Anomaly (M6, M7)
-- [ ] Build institution admin dashboard and analytics charts with `Recharts`
-- [ ] Add filterable `audit_log` viewer for admins and super admins
+### P4 — Advanced Security Analytics, Reporting, Leak Detection & Network Anomaly (M6 Complete, M7)
+- [x] Build institution admin dashboard (`/app`), synchronized analytics portal (`/app/analytics`), Recharts trends, heuristic department Security Attention Score, `7x24` `Asia/Kolkata` heatmap, event-based response analytics, M4/M5 governance funnel, and PDF/CSV export studio (`/app/analytics/reports`) (`docs/SECURITY_ANALYTICS.md`, `docs/REPORT_EXPORTS.md`)
+- [x] Add filterable `audit_log` viewer and formula-safe CSV export for admins and super admins (`/app/audit-logs`)
 - [ ] Implement synthetic/authorized leak detection and network anomaly analysis
 
 ### P5 — Digital Twin, Attack Simulator, Predictions & Awareness (M8, M9)

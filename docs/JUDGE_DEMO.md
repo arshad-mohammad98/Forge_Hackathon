@@ -96,7 +96,7 @@ To verify downgrade cleanly on an isolated temporary SQLite file:
 1. **Discovery (`GET /api/demo/config`):** Publicly reports `{enabled, ttl_minutes, allow_attachments, allow_external_llm}` so `/demo` renders enabled role cards cleanly (or a clear disabled state when `DEMO_MODE_ENABLED=false`) plus cold-start wake-up recovery (`GET /api/ready`).
 2. **Initialization (`POST /api/demo/start`):**
    - If the browser already carries an active, unexpired `demo_session` cookie, resumes that same workspace at the requested role without allocating duplicate rows.
-   - Otherwise, enforces IP rate limits and `DEMO_MAX_ACTIVE_WORKSPACES` (after bounded cleanup of up to 10 expired/exited workspaces), creates an isolated `CampusGuard Demo University` institution with 5 departments (`Computer Science`, `Information Technology`, `Electronics and Communication`, `Mechanical Engineering`, `Business Administration`), 15 fictional students, 5 fictional faculty, 1 demo admin, 16 synthetic incidents across all statuses and 7 required scenario categories, notifications, notes, login anomalies, and audit logs in a single DB transaction.
+   - Otherwise, enforces IP rate limits and `DEMO_MAX_ACTIVE_WORKSPACES` (after bounded cleanup of up to 10 expired/exited workspaces), creates an isolated `CampusGuard Demo University` institution with 5 departments (`Computer Science`, `Information Technology`, `Electronics and Communication`, `Mechanical Engineering`, `Business Administration`), 15 fictional students, 5 fictional faculty, 1 demo admin, 20 synthetic incidents across all statuses and 7 required scenario categories (plus M4 threat-graph correlations, M5 investigation briefs/approvals, and M6 resolution/reopen event history), notifications, notes, login anomalies, and audit logs in a single DB transaction.
 3. **Active Usage (`/app/*`):** Reuses real M1–M3 & M6 endpoints, scoping queries automatically by `user.institution_id`. Historical seeded incidents carry `ai_model_version="demo-synthetic-fixture"` so newly generated scan/incident results stand out clearly.
 4. **Reset (`POST /api/demo/reset`):** Requires explicit confirmation (`{"confirm": true}`), deletes transactional items only for that judge's `institution_id`, re-seeds fresh synthetic fixtures, increments `session_version`, and re-issues tokens.
 5. **Exit (`POST /api/demo/exit`):** Revokes all workspace refresh tokens, marks `is_active=false`, increments `session_version`, logs `demo.session_exited`, clears both `demo_session` and `refresh_token` cookies, and returns to `/`.
@@ -111,7 +111,7 @@ To verify downgrade cleanly on an isolated temporary SQLite file:
 - **No Super Admin Option:** Both `/api/demo/start` and `/api/demo/switch-role` reject `super_admin` (`403`), and `/demo` presents only Student, Faculty, and Administrator.
 - **Demo Admin Governance Guard (`require_non_demo`):** Blocks demo admins (`403`) from `/api/superadmin/*`, `/api/admin/invitations*`, `/api/admin/users/pending`, and `/api/admin/users/{id}/approve|reject|suspend|reactivate`.
 - **Real User Separation:** Opening `/demo` while signed in as a real non-demo user warns and prevents overwriting the active real session until explicitly signed out.
-- **Restricted Future Modules (`M4`–`M9`):** Hidden from the Demo sidebar so only working workflows are exposed.
+- **Restricted Future Modules (`M7`–`M9`):** Hidden from the Demo sidebar so only working workflows (`M1`–`M6` and `M10`) are exposed.
 
 ---
 
@@ -143,13 +143,15 @@ cd backend
 ## 9. Judge End-to-End Walkthrough
 
 1. Open `/` and click **Explore Live Demo** (`/demo`).
-2. Keep **Start with interactive 5-step guided tour** checked (or toggle anytime from the demo toolbar) and click **Explore as Student**.
+2. Keep **Start with interactive 8-step guided tour** checked (or toggle anytime from the demo toolbar) and click **Explore as Student**.
 3. Open **Scan link or message** (`/app/scan`), click **Try sample message** (or **Try sample URL** / **Try safe campus notice**), and click **Analyze** to view the ML + heuristic risk score, signals, recommendations, and local deterministic explanation.
-4. Click **Report this as an incident** to open `/app/report` pre-filled (notice file uploads are disabled in public demo), then click **Submit incident report** and note the reference (`INC-YYYY-0017`).
+4. Click **Report this as an incident** to open `/app/report` pre-filled (notice file uploads are disabled in public demo), then click **Submit incident report** and note the reference (`INC-YYYY-0021`).
 5. Click **Administrator** in the topbar **Switch Role** control -> opens Security Dashboard -> click **Incidents** (`/app/incidents`) and select the new report.
 6. Add a **Reporter visible** investigation note, transition status `New -> Under Review -> Investigating`, and verify **Audit logs** (`/app/audit-logs`) records `demo.role_switched`, `incident.created`, `incident.note_added`, and `incident.status_changed`.
-7. Click **Student** in **Switch Role** -> inspect **My reports** and topbar **Notifications** bell to see the admin update and new status.
-8. Optional: try **Restart Demo** (with confirmation dialog) or **Exit Demo** to return safely to `/`.
+7. Click **Approve** or **Reject** on queued recommendations in **Approvals** (`/app/approvals`) to verify human authorization updates analytics without auto-execution.
+8. Open **Analytics** (`/app/analytics`) to view updated incident counts, department Security Attention Scores (`Why this score?`), the `Asia/Kolkata` submission heatmap, and export a `"Demonstration report — synthetic data"` PDF or safe CSV from **Reports** (`/app/analytics/reports`).
+9. Verify **Audit Logs** (`/app/audit-logs`) contains `demo.role_switched`, `incident.created`, `investigation.created`, `recommendation.approved`, and `analytics.report_exported`, then click **Student** in **Switch Role** -> inspect **My reports** and notifications.
+10. Optional: try **Restart Demo** (with confirmation dialog) or **Exit Demo** to return safely to `/`.
 
 ---
 
@@ -167,4 +169,4 @@ cd backend
 - **Shared NAT IP Rate Limiting:** In-memory IP rate limiting (`DEMO_START_RATE_LIMIT=30` per `3600`s) balances shared hackathon campus Wi-Fi egress NATs against workspace exhaustion; browsers holding an active `demo_session` cookie resume without consuming new creation slots, and admins can tune `DEMO_START_RATE_LIMIT` up to `200` if needed. Client IP is read exclusively via `request.client.host` after Uvicorn `--proxy-headers --forwarded-allow-ips` so untrusted clients cannot spoof `X-Forwarded-For`.
 - **Process-Local Lock & Rate Limiter:** Consistent with Render Free (`--workers 1`), `_DEMO_START_LOCK` and `rate_limiter` are process-local. Multi-worker deployments later require Redis.
 - **Attachments Disabled in Public Demo:** Uploading binary screenshots requires `DEMO_ALLOW_ATTACHMENTS=true` (disabled by default to avoid untrusted public file storage growth on INR 0 hosting).
-- **Planned Modules M4–M9 Hidden in Demo:** Threat Graph, AI Analyst proposals, Simulator, Leak Scanner, Network, Predictions, and Awareness remain outside Phase 2 scope and are omitted from demo navigation.
+- **Planned Modules M7–M9 Hidden in Demo:** Simulator, Leak Scanner, Network, Predictions, and Awareness remain hidden until implemented; M4 Threat Graph, M5 AI Analyst & Approvals, and M6 Security Analytics & Report Exports are active under **Explore as Administrator**.

@@ -120,6 +120,10 @@ export interface ListAdminIncidentsParams {
   department_id?: string;
   date_from?: string;
   date_to?: string;
+  category?: string;
+  weekday?: number;
+  hour?: number;
+  tz?: string;
   search?: string;
   sort?: "newest" | "severity";
   limit?: number;
@@ -143,6 +147,10 @@ export async function listAdminIncidents(
   if (params.department_id) search.set("department_id", params.department_id);
   if (params.date_from) search.set("date_from", params.date_from);
   if (params.date_to) search.set("date_to", params.date_to);
+  if (params.category) search.set("category", params.category);
+  if (params.weekday !== undefined) search.set("weekday", String(params.weekday));
+  if (params.hour !== undefined) search.set("hour", String(params.hour));
+  if (params.tz) search.set("tz", params.tz);
   if (params.search?.trim()) search.set("search", params.search.trim());
   search.set("sort", params.sort ?? "newest");
   search.set("limit", String(params.limit ?? 20));

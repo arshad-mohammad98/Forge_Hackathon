@@ -1,6 +1,6 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P3 Complete (M1–M6 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), and DPDP privacy readiness controls wired end-to-end.
+Status: P4 M6 Complete (M1–M6 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), and DPDP privacy readiness controls wired end-to-end.
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
@@ -18,7 +18,8 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/app/reports` & `/app/reports/[id]` — Paginated reporter history, status stepper, filtered public timeline, non-clickable plain-text URL display with copy button, authenticated attachment previews/downloads, priority notice banner (no AI scores or signals), and follow-up notes
 - `/app/scan` — Live threat scanner (`POST /api/scan`, `20/hour/user` rate limit) with 10,000-char message & optional URL validation, risk score + colored progress bar, classification pill (`Safe`, `Suspicious`, `Likely phishing`), signals, recommendations, Gemini/template explanation, **Report this as an incident** pre-fill link, and paginated personal scan history (`GET /api/scan/history`)
 - `/app/alerts` — Real notification feed with unread highlighting, individual/bulk mark-as-read, and live 30-second topbar bell polling
-- `/app` — Role-aware portal overview: reporter stats & faculty department aggregate summary for students/faculty; Recharts incident timeseries, department risk breakdown, announcement broadcaster, and recent activity feed for admins
+- `/app` — Role-aware portal overview: reporter stats & faculty department aggregate summary for students/faculty; Recharts incident timeseries, 30-day executive summary snapshot, department risk breakdown, announcement broadcaster, and recent activity feed for admins
+- `/app/analytics` & `/app/analytics/reports` — Administrator-only **Security Analytics & Reporting System** (Module M6): synchronized global filters (`Today`, `7d`, `30d`, `90d`, `Custom`), `Asia/Kolkata` timezone reporting, period-vs-stock KPI comparisons, interactive multi-series incident trends, heuristic department Security Attention Score with **"Why this score?"** drawer, 7x24 submission-time heatmap, event-based triage/resolution latencies, M4 campaign & M5 approval funnels, deterministic executive summary, plus multi-page PDF and formula-safe anonymized CSV exports (`docs/SECURITY_ANALYTICS.md`, `docs/REPORT_EXPORTS.md`)
 - `/app/incidents` & `/app/incidents/[id]` — Admin triage queue (filterable by status, severity, type, assignee, department, search, severity & AI score sorting, AI score & classification columns) and detail workspace (valid status transitions, assignment, severity override with reason, AI analysis card with signals table, summary auto-retry & **Re-run analysis**, internal vs. reporter-visible notes, resolution workflow, and full timeline)
 - `/app/security` — Admin Security Signals view: 30-day login anomaly summary stats, filterable login anomaly table, **Run scan** batch trigger (rule detectors + Isolation Forest), interactive detail review/dismiss panel, and ML model metrics/confusion matrix/feature-set transparency panel (`/api/scan/model-info`)
 - `/app/threat-graph` — Administrator-only Interactive Threat Correlation Graph (`react-force-graph-2d` + accessible list view): offline deterministic correlation linking shared URLs, normalized hostnames, TF-IDF message patterns, departments, and advisory potential campaigns within each institution, with direct **Analyze campaign** handoff to M5 (`docs/THREAT_GRAPH.md`)
@@ -186,6 +187,8 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Security Analytics Architecture (Module M6)](docs/SECURITY_ANALYTICS.md)
+- [PDF & CSV Report Exports (Module M6)](docs/REPORT_EXPORTS.md)
 - [AI Security Analyst (Module M5)](docs/AI_SECURITY_ANALYST.md)
 - [Human Approval Workflow (Module M5)](docs/APPROVAL_WORKFLOW.md)
 - [Interactive Threat Correlation Graph (Module M4)](docs/THREAT_GRAPH.md)

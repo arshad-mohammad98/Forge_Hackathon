@@ -13,12 +13,14 @@ import { AnimatePresence, motion } from "motion/react";
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Bell,
   BellRing,
   BookOpen,
   Bot,
   CheckSquare,
   Crosshair,
+  FileSpreadsheet,
   FileText,
   KeyRound,
   LayoutDashboard,
@@ -76,6 +78,8 @@ const REPORTER_NAV: readonly NavItem[] = [
 
 const ADMIN_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
+  { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
   { label: "Security signals", href: "/app/security", icon: ShieldCheck },
   { label: "Users", href: "/app/users", icon: Users },
@@ -119,6 +123,8 @@ const DEMO_FACULTY_NAV: readonly NavItem[] = [
 
 const DEMO_ADMIN_NAV: readonly NavItem[] = [
   { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
+  { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
   { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
   { label: "Threat graph", href: "/app/threat-graph", icon: Network },
   { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
@@ -158,8 +164,8 @@ function getNavForRole(role: UserRole, isDemo = false): readonly NavItem[] {
 }
 
 function isNavItemActive(pathname: string, href: string): boolean {
-  if (href === "/app") {
-    return pathname === "/app";
+  if (href === "/app" || href === "/app/analytics") {
+    return pathname === href;
   }
   return pathname === href || pathname.startsWith(`${href}/`);
 }
