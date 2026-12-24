@@ -84,6 +84,15 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 8,
+    title: "Explore Digital Twin (M8)",
+    description:
+      "Open Digital twin under Administrator, launch a guided campus resilience drill, pause at a human response checkpoint, and compare simulated recovery outcomes.",
+    targetHref: "/app/digital-twin",
+    targetLabel: "Open digital twin",
+    recommendedRole: "admin",
+  },
+  {
+    number: 9,
     title: "Inspect Security Analytics & Reports (M6)",
     description:
       "Open Analytics to view period deltas, department attention scores, the submission heatmap, and export synthetic PDF or CSV reports.",
@@ -92,10 +101,10 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 9,
-    title: "Verify audit logs (M6/M7)",
+    number: 10,
+    title: "Verify audit logs (M6–M8)",
     description:
-      "Inspect Audit Logs for server-recorded monitoring scenario switches, event reviews, incident escalations, investigations, approvals, and report exports.",
+      "Inspect Audit Logs for server-recorded monitoring scenario switches, Digital Twin simulation milestones, event reviews, incident escalations, investigations, approvals, and report exports.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",

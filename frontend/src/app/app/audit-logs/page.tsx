@@ -41,6 +41,7 @@ const ENTITY_TYPE_OPTIONS: SelectOption[] = [
   { value: "monitoring_event", label: "Security Monitoring Event" },
   { value: "monitoring_exposure", label: "Simulated Exposure" },
   { value: "monitoring_workspace", label: "Monitoring Scenario" },
+  { value: "digital_twin_simulation", label: "Digital Twin Simulation" },
   { value: "user", label: "User" },
   { value: "announcement", label: "Announcement" },
   { value: "institution", label: "Institution" },

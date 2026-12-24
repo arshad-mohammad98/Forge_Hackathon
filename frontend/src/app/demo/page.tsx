@@ -98,6 +98,7 @@ const ROLE_CARDS: readonly RoleCardSpec[] = [
       "Security dashboard",
       "Incident management",
       "Login anomaly signals",
+      "Campus Digital Twin",
       "Audit logs",
     ],
     accent: "coral",
@@ -368,7 +369,7 @@ function DemoSelectionContent() {
                   strokeWidth={1.6}
                   aria-hidden="true"
                 />
-                <span>Start with interactive 9-step guided tour</span>
+                <span>Start with interactive 10-step guided tour</span>
               </label>
               <span className="text-xs text-muted-foreground">
                 Workspace lifetime:{" "}

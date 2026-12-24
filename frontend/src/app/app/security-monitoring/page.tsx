@@ -447,6 +447,12 @@ function SecurityMonitoringContent() {
               >
                 Login signals (M3)
               </Link>
+              <Link
+                href={`/app/digital-twin?m7_scenario=${encodeURIComponent(data.active_scenario)}`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                Digital twin (M8)
+              </Link>
             </nav>
           </div>
           <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">

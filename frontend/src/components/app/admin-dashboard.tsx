@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bot,
+  Building2,
   CheckCircle2,
   CheckSquare,
   Clock3,
@@ -538,6 +539,13 @@ function AdminDashboardContent() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Link
+                href="/app/digital-twin"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Building2 className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                Open digital twin (M8)
+              </Link>
               <Link
                 href="/app/security-monitoring"
                 className={buttonVariants({ variant: "outline", size: "sm" })}
