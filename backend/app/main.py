@@ -16,6 +16,7 @@ from app.api.admin_incidents import router as admin_incidents_router
 from app.api.admin_investigations import router as admin_investigations_router
 from app.api.admin_security import router as admin_security_router
 from app.api.analytics import router as admin_analytics_router
+from app.api.digital_twin import router as admin_digital_twin_router
 from app.api.security_monitoring import router as admin_security_monitoring_router
 from app.api.auth import router as auth_router
 from app.api.demo import router as demo_router
@@ -144,6 +145,7 @@ def create_app(cfg: Settings | None = None) -> FastAPI:
     fastapi_app.include_router(admin_investigations_router, prefix="/api")
     fastapi_app.include_router(admin_security_router, prefix="/api")
     fastapi_app.include_router(admin_security_monitoring_router, prefix="/api")
+    fastapi_app.include_router(admin_digital_twin_router, prefix="/api")
     fastapi_app.include_router(admin_dashboard_router, prefix="/api")
     fastapi_app.include_router(admin_analytics_router, prefix="/api")
     fastapi_app.include_router(admin_audit_router, prefix="/api")
