@@ -54,6 +54,8 @@ All endpoints require an active `admin` (`require_roles(UserRole.ADMIN)`) scoped
 - **`auth_burst`** — Simulated `148 failures/hr` vs `18 +/- 6 failures/hr` baseline (`peak_z = +21.67 sigma`) from RFC 5737 `203.0.113.45` correlated with `sso-verify-scholarship.example.test` (links directly into M4 Threat Graph & M5 AI Security Analyst investigations).
 - **`traffic_spike`** — Simulated outbound volume spike (`420 MB/hr` vs `115 +/- 22 MB/hr`, `peak_z = +13.86 sigma`).
 
+*Digital Twin Linkage (M8):* Every scenario inside `/app/security-monitoring` includes a contextual **Digital twin (M8)** navigation link (`/app/digital-twin?m7_scenario=<active_scenario>`) that maps `normal`, `after_hours`, `auth_burst`, and `traffic_spike` to the corresponding educational resilience exercise inside Module M8 (`docs/DIGITAL_TWIN.md`).
+
 ---
 
 ## 5. Verification Commands & Hardening Summary

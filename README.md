@@ -1,12 +1,12 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P4 Complete (M1–M7 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), Security Monitoring Simulator (M7), and DPDP privacy readiness controls wired end-to-end.
+Status: P4 + M8 Complete (M1–M8 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), Security Monitoring Simulator (M7), Campus Digital Twin & Security Resilience Simulator (M8), and DPDP privacy readiness controls wired end-to-end.
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
 ### Implemented Routes & Modules
 - `/` — Security-operations landing page with primary **Explore Live Demo** (`/demo`) CTA alongside **Sign in** and **Create account**
-- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 9-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
+- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 10-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
 - `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, password visibility toggle, `/forgot-password` recovery link, and friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
 - `/register` — Dual-mode registration: **Institutional Account** (`Student`, `Faculty`, invited `Administrator` loading active standard institutions from `/api/institutions`) and **Personal Email — Explore CampusGuard** (`EVALUATION_SIGNUP_ENABLED`-gated student onboarding into `CampusGuard Evaluation University` with Gmail/Outlook), plus link to `/demo`
 - `/verify-email` — Explicit button confirmation step (`Confirm email verification`) protecting single-use tokens from email preview scanners, transitioning verified students/evaluation accounts to `active` (`pending_approval` for faculty/admins), plus rate-limited resend with cooldown
@@ -28,7 +28,8 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/app/audit-logs` — Institution-scoped (or global for `super_admin`) read-only audit trail with multi-field filtering (including M5 `investigation` & `response_recommendation` entities) and formula-injection-hardened CSV export
 - `/privacy` & `/grievance` — Public DPDP readiness privacy notice, retention schedule, under-18 protection disclosures, optional analytics preference controls, and Data Principal Grievance Officer desk (`docs/PRIVACY_AND_DPDP.md`)
 - `/app/security-monitoring` — Administrator-only **Security Monitoring Simulator** (Module M7, labeled **Simulated Campus Telemetry**): predefined anomaly scenarios (`Normal`, `After-hours surge`, `Authentication failure burst`, `Aggregate traffic spike`), fictional `@demo-campus.example.test` **Account Exposure Simulator**, transparent statistical `z`-score network/velocity baselines (`ml_claim=False`), filterable chronological event timeline with review/dismiss state, demo-only escalation into M2/M4/M5/M6 incidents, and permanent redirects from `/app/leak-scanner` and `/app/network` (`docs/SECURITY_MONITORING.md`)
-- `/app/awareness`, `/app/simulator`, `/app/predictions` — Planned module placeholders reserved for later milestones (M8–M9)
+- `/app/digital-twin` — Administrator-only **Campus Digital Twin & Security Resilience Simulator** (Module M8, labeled **Campus Digital Twin — Simulated Environment**, with `/app/simulator` redirecting permanently): interactive 9-facility isometric SVG campus illustration, accessible list view, 6 deterministic resilience scenarios (`Campus Phishing Wave Awareness`, `Student Portal Unavailability`, `Unusual Sign-in Activity`, `Examination System Disruption`, `Department Communication Interruption`, `Normal Campus Baseline`), playback scrubber & speed controls, auto-paused human response decision checkpoints with cost/trade-off cards, transparent before-vs-after Recharts recovery comparison, Guided Simulation mode (~2 min), M7 scenario deep-linking, and isolated demo cross-links (`docs/DIGITAL_TWIN.md`)
+- `/app/awareness`, `/app/predictions` — Planned module placeholders reserved for later milestones (M9)
 
 ## Core Loop
 
@@ -188,6 +189,7 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Campus Digital Twin & Resilience Simulator (Module M8)](docs/DIGITAL_TWIN.md)
 - [Security Monitoring Simulator (Module M7)](docs/SECURITY_MONITORING.md)
 - [Security Analytics Architecture (Module M6)](docs/SECURITY_ANALYTICS.md)
 - [PDF & CSV Report Exports (Module M6)](docs/REPORT_EXPORTS.md)

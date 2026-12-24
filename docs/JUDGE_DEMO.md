@@ -143,16 +143,17 @@ cd backend
 ## 9. Judge End-to-End Walkthrough
 
 1. Open `/` and click **Explore Live Demo** (`/demo`).
-2. Keep **Start with interactive 9-step guided tour** checked (or toggle anytime from the demo toolbar) and click **Explore as Student**.
+2. Keep **Start with interactive 10-step guided tour** checked (or toggle anytime from the demo toolbar) and click **Explore as Student**.
 3. Open **Scan link or message** (`/app/scan`), click **Try sample message** (or **Try sample URL** / **Try safe campus notice**), and click **Analyze** to view the ML + heuristic risk score, signals, recommendations, and local deterministic explanation.
 4. Click **Report this as an incident** to open `/app/report` pre-filled (notice file uploads are disabled in public demo), then click **Submit incident report** and note the reference (`INC-YYYY-0021`).
 5. Click **Administrator** in the topbar **Switch Role** control -> opens Security Dashboard -> click **Incidents** (`/app/incidents`) and select the new report.
 6. Add a **Reporter visible** investigation note, transition status `New -> Under Review -> Investigating`, and verify **Audit logs** (`/app/audit-logs`) records `demo.role_switched`, `incident.created`, `incident.note_added`, and `incident.status_changed`.
 7. Click **Approve** or **Reject** on queued recommendations in **Approvals** (`/app/approvals`) to verify human authorization updates analytics without auto-execution.
 8. Open **Security monitoring** (`/app/security-monitoring`), switch scenario to **Authentication failure burst**, review a fictional account in **Account exposure simulator** and a simulated burst event in the **Interactive security event timeline**, then click **Create demonstration incident** to escalate safely into the demo M2/M4/M5/M6 pipeline.
-9. Open **Analytics** (`/app/analytics`) to view updated incident counts, department Security Attention Scores (`Why this score?`), the `Asia/Kolkata` submission heatmap, and export a `"Demonstration report — synthetic data"` PDF or safe CSV from **Reports** (`/app/analytics/reports`).
-10. Verify **Audit Logs** (`/app/audit-logs`) contains `demo.role_switched`, `incident.created`, `investigation.created`, `recommendation.approved`, `analytics.report_exported`, and `security_monitoring.*` actions, then click **Student** in **Switch Role** -> inspect **My reports** and notifications.
-11. Optional: try **Restart Demo** (with confirmation dialog) or **Exit Demo** to return safely to `/`.
+9. Open **Digital twin** (`/app/digital-twin`, also reachable from Step 8 of the tour or via **Digital twin (M8)** inside Security Monitoring), launch **Start Guided Simulation (~2 min)**, pause at the human response decision checkpoints to weigh trade-offs, inspect individual synthetic buildings on the isometric SVG campus map, and review **Before vs. after resilience comparison** charts (`docs/DIGITAL_TWIN.md`).
+10. Open **Analytics** (`/app/analytics`) to view updated incident counts, department Security Attention Scores (`Why this score?`), the `Asia/Kolkata` submission heatmap, and export a `"Demonstration report — synthetic data"` PDF or safe CSV from **Reports** (`/app/analytics/reports`).
+11. Verify **Audit Logs** (`/app/audit-logs`) contains `demo.role_switched`, `incident.created`, `investigation.created`, `recommendation.approved`, `analytics.report_exported`, `security_monitoring.*`, and `digital_twin.*` actions, then click **Student** in **Switch Role** -> inspect **My reports** and notifications.
+12. Optional: try **Restart Demo** (with confirmation dialog) or **Exit Demo** to return safely to `/`.
 
 ---
 
@@ -170,4 +171,4 @@ cd backend
 - **Shared NAT IP Rate Limiting:** In-memory IP rate limiting (`DEMO_START_RATE_LIMIT=30` per `3600`s) balances shared hackathon campus Wi-Fi egress NATs against workspace exhaustion; browsers holding an active `demo_session` cookie resume without consuming new creation slots, and admins can tune `DEMO_START_RATE_LIMIT` up to `200` if needed. Client IP is read exclusively via `request.client.host` after Uvicorn `--proxy-headers --forwarded-allow-ips` so untrusted clients cannot spoof `X-Forwarded-For`.
 - **Process-Local Lock & Rate Limiter:** Consistent with Render Free (`--workers 1`), `_DEMO_START_LOCK` and `rate_limiter` are process-local. Multi-worker deployments later require Redis.
 - **Attachments Disabled in Public Demo:** Uploading binary screenshots requires `DEMO_ALLOW_ATTACHMENTS=true` (disabled by default to avoid untrusted public file storage growth on INR 0 hosting).
-- **Planned Modules M8–M9 Hidden in Demo:** Simulator, Predictions, and Awareness remain hidden until implemented; M4 Threat Graph, M5 AI Analyst & Approvals, M6 Security Analytics & Report Exports, and M7 Security Monitoring Simulator (`/app/security-monitoring`, labeled `Simulated Campus Telemetry`) are active under **Explore as Administrator**.
+- **Planned Module M9 Hidden in Demo:** Predictions and Awareness (`/app/predictions`, `/app/awareness`) remain hidden until implemented; M4 Threat Graph, M5 AI Analyst & Approvals, M6 Security Analytics & Report Exports, M7 Security Monitoring Simulator (`/app/security-monitoring`, labeled `Simulated Campus Telemetry`), and M8 Campus Digital Twin & Resilience Simulator (`/app/digital-twin`, labeled `Campus Digital Twin — Simulated Environment`) are active under **Explore as Administrator**.
