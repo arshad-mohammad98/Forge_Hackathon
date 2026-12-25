@@ -122,6 +122,8 @@ class PredictionOverviewResponse(BaseModel):
     sufficiency: DataSufficiencyCheck
     thirty_day_supported: bool
     thirty_day_note: str
+    today_partial_observed: int = 0
+    today_local_date: str | None = None
     next_7d_estimate: float | None = None
     next_30d_estimate: float | None = None
     recent_7d_observed: int

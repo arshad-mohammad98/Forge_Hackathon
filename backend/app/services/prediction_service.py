@@ -44,9 +44,9 @@ MIN_DAYS_FOR_7D = 14
 MIN_INCIDENTS_FOR_7D = 7
 MIN_ACTIVE_DAYS_FOR_7D = 4
 
-MIN_DAYS_FOR_30D = 28
-MIN_INCIDENTS_FOR_30D = 14
-MIN_ACTIVE_DAYS_FOR_30D = 6
+MIN_DAYS_FOR_30D = 45
+MIN_INCIDENTS_FOR_30D = 20
+MIN_ACTIVE_DAYS_FOR_30D = 8
 
 _CATEGORY_LABELS: dict[IncidentType, str] = {
     IncidentType.PHISHING: "Phishing & suspicious links",
@@ -68,6 +68,20 @@ _SENSITIVE_CATEGORY_AWARENESS_MAP: dict[IncidentType, tuple[str, str]] = {
 # ---------------------------------------------------------------------------
 # Pure deterministic time-series forecasting primitives
 # ---------------------------------------------------------------------------
+
+
+def _linear_quantile(sorted_vals: Sequence[float], q: float) -> float:
+    """Compute linear-interpolated empirical quantile over non-empty sorted residuals."""
+    n = len(sorted_vals)
+    if n == 0:
+        return 0.0
+    if n == 1:
+        return float(sorted_vals[0])
+    pos = max(0.0, min(1.0, q)) * (n - 1)
+    lo_idx = int(math.floor(pos))
+    hi_idx = min(n - 1, lo_idx + 1)
+    frac = pos - lo_idx
+    return float(sorted_vals[lo_idx]) * (1.0 - frac) + float(sorted_vals[hi_idx]) * frac
 
 
 def _mae(actuals: Sequence[float], preds: Sequence[float]) -> float:
@@ -279,9 +293,13 @@ def evaluate_statistical_forecast(
         ),
     )
 
-    # Walk-forward chronological rolling evaluation (zero future leakage)
-    warmup = max(7, n - min(14, max(7, n // 3)))
-    origins = list(range(warmup, n))
+    # Walk-forward chronological rolling evaluation matched to the requested horizon (zero leakage)
+    eval_horizon = 30 if horizon_days == 30 else 7
+    min_train = 14 if eval_horizon == 30 else 7
+    max_origins = 15
+    earliest_origin = max(min_train, n - eval_horizon - (max_origins - 1))
+    last_origin = n - eval_horizon
+    origins = list(range(earliest_origin, last_origin + 1))
     float_series = [float(c) for c in counts]
 
     eval_records: dict[str, dict[str, object]] = {}
@@ -289,18 +307,18 @@ def evaluate_statistical_forecast(
         actual_vals: list[float] = []
         pred_vals: list[float] = []
         residuals: list[float] = []
+        residuals_by_step: dict[int, list[float]] = {s: [] for s in range(1, eval_horizon + 1)}
         for origin in origins:
             train_prefix = float_series[:origin]
-            steps_avail = min(7, n - origin)
-            if steps_avail <= 0:
-                continue
-            f_preds = fn(train_prefix, steps_avail)  # type: ignore[operator]
-            for step_idx in range(steps_avail):
+            f_preds = fn(train_prefix, eval_horizon)  # type: ignore[operator]
+            for step_idx in range(eval_horizon):
                 actual = float_series[origin + step_idx]
                 pred = max(0.0, float(f_preds[step_idx]))
+                resid = actual - pred
                 actual_vals.append(actual)
                 pred_vals.append(pred)
-                residuals.append(actual - pred)
+                residuals.append(resid)
+                residuals_by_step[step_idx + 1].append(resid)
 
         eval_records[key] = {
             "key": key,
@@ -311,6 +329,7 @@ def evaluate_statistical_forecast(
             "mae": round(_mae(actual_vals, pred_vals), 3),
             "rmse": round(_rmse(actual_vals, pred_vals), 3),
             "residuals": residuals,
+            "residuals_by_step": residuals_by_step,
             "n_points": len(actual_vals),
         }
 
@@ -355,21 +374,35 @@ def evaluate_statistical_forecast(
     winner_fn = winner["fn"]
     future_preds = winner_fn(float_series, horizon_days)  # type: ignore[operator]
 
-    # Qualified empirical residual range based strictly on chronological holdout residuals
+    # Prefer empirical horizon-specific residual quantiles (p15/p85) when >=10 samples exist per step;
+    # fall back cleanly to empirical RMS scaling when holdout origin count is small (<10).
     winner_resids: list[float] = list(winner["residuals"])  # type: ignore[arg-type]
+    winner_step_resids: dict[int, list[float]] = dict(winner["residuals_by_step"])  # type: ignore[arg-type]
     if len(winner_resids) >= 5:
         resid_rms = math.sqrt(sum(r * r for r in winner_resids) / len(winner_resids))
     else:
         resid_rms = float(winner["rmse"])
 
+    empirical_steps_used = 0
     last_date = dates[-1]
     forecast_points: list[ForecastPoint] = []
     for lead in range(1, horizon_days + 1):
         d = last_date + timedelta(days=lead)
         y_hat = round(max(0.0, float(future_preds[lead - 1])), 2)
-        spread = round(0.85 * resid_rms * math.sqrt(min(lead, 7)), 2) if resid_rms > 0 else None
-        lo = round(max(0.0, y_hat - spread), 2) if spread is not None else None
-        hi = round(y_hat + spread, 2) if spread is not None else None
+        step_list = sorted(winner_step_resids.get(lead, ()))
+        if len(step_list) >= 10:
+            err_lo = min(0.0, _linear_quantile(step_list, 0.15))
+            err_hi = max(0.0, _linear_quantile(step_list, 0.85))
+            lo: float | None = round(max(0.0, y_hat + err_lo), 2)
+            hi: float | None = round(max(y_hat, y_hat + err_hi), 2)
+            empirical_steps_used += 1
+        elif resid_rms > 0:
+            spread = round(0.85 * resid_rms * math.sqrt(min(lead, eval_horizon)), 2)
+            lo = round(max(0.0, y_hat - spread), 2)
+            hi = round(y_hat + spread, 2)
+        else:
+            lo = None
+            hi = None
         forecast_points.append(
             ForecastPoint(
                 date=d.isoformat(),
@@ -388,18 +421,29 @@ def evaluate_statistical_forecast(
     )
     if selected_key == "seasonal_naive_7d":
         rationale = (
-            f"Retained the 7-day seasonal naive baseline (MAE {baseline_mae:.2f}) because no more "
-            "complex candidate demonstrated a meaningful out-of-sample MAE reduction across rolling holdout splits."
+            f"Retained the 7-day seasonal naive baseline (MAE {baseline_mae:.2f}) across {eval_horizon}-day "
+            "evaluation horizons because no more complex candidate demonstrated >0.02 out-of-sample MAE reduction."
         )
     else:
         rationale = (
             f"Selected {winner['label']} (MAE {best_mae:.2f} vs naive baseline MAE {baseline_mae:.2f}, "
-            f"{mae_improvement}% lower holdout error across {winner['n_points']} evaluated observations)."
+            f"{mae_improvement}% lower holdout error across {winner['n_points']} evaluated {eval_horizon}-day steps)."
+        )
+
+    if empirical_steps_used == horizon_days:
+        uncertainty_text = (
+            f"Shaded upper/lower bounds reflect empirical 15th–85th percentile residuals observed at each exact "
+            f"{eval_horizon}-day lead step across {len(origins)} chronological splits (illustrative only; not a calibrated confidence interval)."
+        )
+    else:
+        uncertainty_text = (
+            f"Shaded upper/lower range uses empirical RMS dispersion (0.85 × RMS × sqrt(min(lead, {eval_horizon}))) "
+            f"because <10 per-step splits existed at this horizon (illustrative only; not a formal confidence interval)."
         )
 
     backtest = ForecastBacktestSummary(
         evaluation_method=(
-            f"Chronological walk-forward holdout across {len(origins)} origin cutoffs "
+            f"Chronological walk-forward holdout across {len(origins)} origin cutoffs at exact {eval_horizon}-day horizons "
             "(strictly prefix-fitted; zero future-data leakage)"
         ),
         holdout_origin_count=len(origins),
@@ -412,19 +456,16 @@ def evaluate_statistical_forecast(
         selected_model_rmse=round(best_rmse, 2),
         mae_improvement_pct=mae_improvement,
         selection_rationale=rationale,
-        uncertainty_disclaimer=(
-            "Shaded upper/lower range reflects historical chronological out-of-sample residual dispersion "
-            "(0.85 × RMS residual × sqrt(min(lead, 7))); illustrative only, not a formal confidence interval."
-        ),
+        uncertainty_disclaimer=uncertainty_text,
         candidates=candidates,
     )
 
     next_7d_est = round(
         sum(float(p.predicted_count or 0.0) for p in forecast_points[:7]),
-        1,
+        2,
     )
     next_30d_est = (
-        round(sum(float(p.predicted_count or 0.0) for p in forecast_points[:30]), 1)
+        round(sum(float(p.predicted_count or 0.0) for p in forecast_points[:30]), 2)
         if horizon_days == 30 and thirty_day_supported
         else None
     )
@@ -571,12 +612,10 @@ def get_admin_predictions_overview(
 
     tz_name, tz = analytics_service._resolve_timezone(None)
     now_utc = utc_now()
-    end_local = ensure_utc(now_utc).astimezone(tz).date()
-    start_local = end_local - timedelta(days=hist_window - 1)
-
-    dates: list[date] = [
-        start_local + timedelta(days=i) for i in range(hist_window)
-    ]
+    today_local = ensure_utc(now_utc).astimezone(tz).date()
+    # Exclude today's unfinished calendar day from model fitting and backtest evaluation
+    last_complete_date = today_local - timedelta(days=1)
+    requested_start_local = last_complete_date - timedelta(days=hist_window - 1)
 
     inc_rows = db.execute(
         select(
@@ -592,17 +631,23 @@ def get_admin_predictions_overview(
     recent_cat: Counter[IncidentType] = Counter()
     prev_cat: Counter[IncidentType] = Counter()
     open_backlog_total = 0
+    today_partial_observed = 0
+    earliest_inc_local: date | None = None
 
-    recent_cutoff = end_local - timedelta(days=29)
+    recent_cutoff = today_local - timedelta(days=29)
     prev_cutoff = recent_cutoff - timedelta(days=30)
 
     for i_type, _sev, st, _dept_id, created_at in inc_rows:
         if created_at is None:
             continue
         local_d = ensure_utc(created_at).astimezone(tz).date()
-        if start_local <= local_d <= end_local:
+        if earliest_inc_local is None or local_d < earliest_inc_local:
+            earliest_inc_local = local_d
+        if local_d == today_local:
+            today_partial_observed += 1
+        elif requested_start_local <= local_d <= last_complete_date:
             daily_map[local_d] += 1
-        if recent_cutoff <= local_d <= end_local:
+        if recent_cutoff <= local_d <= today_local:
             recent_cat[i_type] += 1
         elif prev_cutoff <= local_d < recent_cutoff:
             prev_cat[i_type] += 1
@@ -610,6 +655,9 @@ def get_admin_predictions_overview(
             open_backlog_total += 1
 
     if inst.is_demo:
+        dates = [
+            requested_start_local + timedelta(days=i) for i in range(hist_window)
+        ]
         counts = _synthetic_demo_daily_counts(
             institution_id=institution_id,
             dates=dates,
@@ -617,7 +665,20 @@ def get_admin_predictions_overview(
         )
         data_source_label = "Synthetic Demo Observations (CampusGuard Demo University)"
     else:
-        counts = [daily_map.get(d, 0) for d in dates]
+        inst_created_local = ensure_utc(inst.created_at).astimezone(tz).date()
+        monitoring_start = (
+            min(inst_created_local, earliest_inc_local)
+            if earliest_inc_local is not None
+            else inst_created_local
+        )
+        effective_start = max(requested_start_local, monitoring_start)
+        if effective_start <= last_complete_date:
+            num_days = (last_complete_date - effective_start).days + 1
+            dates = [effective_start + timedelta(days=i) for i in range(num_days)]
+            counts = [daily_map.get(d, 0) for d in dates]
+        else:
+            dates = [last_complete_date]
+            counts = [0]
         data_source_label = f"Observed Institutional Reporting History ({inst.name})"
 
     (
@@ -718,9 +779,13 @@ def get_admin_predictions_overview(
     )
 
     thirty_note = (
-        "30-day statistical horizon satisfied (>=28 days and >=14 incidents)."
+        f"30-day statistical horizon satisfied (>={MIN_DAYS_FOR_30D} complete days, "
+        f">={MIN_INCIDENTS_FOR_30D} reports, >={MIN_ACTIVE_DAYS_FOR_30D} active days)."
         if thirty_day_supported
-        else "30-day estimate requires >=28 observed days, >=14 total incidents, and >=6 active reporting days."
+        else (
+            f"Validated 30-day forecasts require >={MIN_DAYS_FOR_30D} complete historical days "
+            f"(>=14-day warmup + 30-day holdout), >={MIN_INCIDENTS_FOR_30D} reports, and >={MIN_ACTIVE_DAYS_FOR_30D} active days."
+        )
     )
 
     return PredictionOverviewResponse(
@@ -731,8 +796,9 @@ def get_admin_predictions_overview(
         is_synthetic_demo_data=bool(inst.is_demo),
         data_source_label=data_source_label,
         methodology_disclaimer=(
-            "Statistical estimates evaluate trailing daily aggregate reporting volume via chronological holdout "
-            "and strictly exclude user PII or external attack intelligence."
+            "Statistical estimates evaluate complete trailing calendar days in institutional reporting timezone "
+            f"({tz_name}), excluding today's partial day ({today_partial_observed} report(s) on {today_local.isoformat()}) "
+            "and pre-onboarding dates, via zero-leakage walk-forward holdout."
         ),
         non_attack_prediction_notice=(
             "Forecasts estimate expected incident report submission volume for administrative readiness planning only; "
@@ -741,6 +807,8 @@ def get_admin_predictions_overview(
         sufficiency=sufficiency,
         thirty_day_supported=thirty_day_supported,
         thirty_day_note=thirty_note,
+        today_partial_observed=today_partial_observed,
+        today_local_date=today_local.isoformat(),
         next_7d_estimate=next_7d_est,
         next_30d_estimate=next_30d_est,
         recent_7d_observed=recent_7d,

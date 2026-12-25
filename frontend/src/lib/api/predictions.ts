@@ -96,6 +96,8 @@ export interface PredictionOverviewResponse {
   sufficiency: DataSufficiencyCheck;
   thirty_day_supported: boolean;
   thirty_day_note: string;
+  today_partial_observed?: number;
+  today_local_date?: string | null;
   next_7d_estimate: number | null;
   next_30d_estimate: number | null;
   recent_7d_observed: number;

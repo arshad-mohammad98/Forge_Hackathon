@@ -279,7 +279,7 @@ function AdminPredictionsView() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                Prior 7-day window: {data.previous_7d_observed} observed report(s).
+                Prior 7 complete days: {data.previous_7d_observed} report(s). Today (partial, excluded from calibration): {data.today_partial_observed ?? 0}.
               </CardContent>
             </Card>
 
