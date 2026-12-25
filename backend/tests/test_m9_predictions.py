@@ -74,11 +74,24 @@ def test_statistical_forecast_insufficient_data_withholds_estimates() -> None:
 
 
 def test_statistical_forecast_prevents_negative_predictions_and_avoids_leakage() -> None:
-    """Declining counts never go negative, zero-count days hold cleanly, and chronological splits obey causality."""
-    start = date(2026, 11, 1)
-    dates = [start + timedelta(days=i) for i in range(42)]
-    # Steep decline toward zeros
-    declining = [max(0, 10 - (i // 3)) for i in range(42)]
+    """Validate 7d/30d horizon-specific evaluation, insufficient 42d 30d gate, empirical quantiles, and non-negativity."""
+    start = date(2026, 10, 1)
+    # 42 days suffices for 7d, MUST withhold validated 30d forecasts (< 45 complete days required)
+    dates_42 = [start + timedelta(days=i) for i in range(42)]
+    declining_42 = [max(0, 10 - (i // 3)) for i in range(42)]
+    suff_30_short, _s42, bt_42, _n7_42, n30_42, thirty_ok_42, _ = evaluate_statistical_forecast(
+        dates=dates_42,
+        counts=declining_42,
+        horizon_days=30,
+    )
+    assert suff_30_short.status == "insufficient"
+    assert thirty_ok_42 is False
+    assert bt_42 is None
+    assert n30_42 is None
+
+    # 56 days (>= 45 threshold) evaluates full 30-day multi-step horizons out of sample
+    dates = [start + timedelta(days=i) for i in range(56)]
+    declining = [max(0, 10 - (i // 4)) for i in range(56)]
 
     suff, series, backtest, next7, next30, thirty_ok, _ = evaluate_statistical_forecast(
         dates=dates,
@@ -88,21 +101,41 @@ def test_statistical_forecast_prevents_negative_predictions_and_avoids_leakage()
     assert suff.status == "sufficient"
     assert thirty_ok is True
     assert backtest is not None
+    assert "30-day horizons" in backtest.evaluation_method
+    assert backtest.total_evaluated_points == backtest.holdout_origin_count * 30
+    assert "15th–85th percentile" in backtest.uncertainty_disclaimer
     assert next7 is not None and next7 >= 0.0
     assert next30 is not None and next30 >= 0.0
 
-    for pt in series:
-        if pt.is_forecast:
-            assert pt.predicted_count is not None and pt.predicted_count >= 0.0
-            if pt.lower_bound is not None:
-                assert pt.lower_bound >= 0.0
+    # Forecast aggregate estimates must match sum of displayed daily points cleanly
+    f_pts = [pt for pt in series if pt.is_forecast]
+    assert len(f_pts) == 30
+    assert round(sum(float(pt.predicted_count or 0.0) for pt in f_pts[:7]), 2) == next7
+    assert round(sum(float(pt.predicted_count or 0.0) for pt in f_pts[:30]), 2) == next30
 
-    # Leakage verification: mutating the LAST day cannot alter a prefix model evaluation ending prior to it
+    for pt in f_pts:
+        assert pt.predicted_count is not None and pt.predicted_count >= 0.0
+        if pt.lower_bound is not None:
+            assert pt.lower_bound >= 0.0
+        if pt.upper_bound is not None and pt.lower_bound is not None:
+            assert pt.lower_bound <= float(pt.predicted_count) <= pt.upper_bound
+
+    # 18-day 7d series (<10 origins per step) cleanly falls back to documented RMS dispersion
+    suff18, _s18, bt18, _est18, _unused, _ok18, _ = evaluate_statistical_forecast(
+        dates=dates[:18],
+        counts=[2 + (i % 4) for i in range(18)],
+        horizon_days=7,
+    )
+    assert suff18.status == "sufficient"
+    assert bt18 is not None
+    assert bt18.total_evaluated_points == bt18.holdout_origin_count * 7
+    assert "RMS dispersion" in bt18.uncertainty_disclaimer
+
+    # Leakage verification: mutating future values beyond prefix [:20] never changes prefix evaluation
     dates_30 = dates[:30]
     counts_a = [2 + (i % 3) for i in range(30)]
     counts_b = list(counts_a)
-    counts_b[-1] = 999  # Future spike on very final day only affects origins after or including final eval
-    # Compare forecasts generated solely on prefix [:20]
+    counts_b[-1] = 999
     _, _, bt_prefix_a, est_a, _, _, _ = evaluate_statistical_forecast(
         dates=dates_30[:20],
         counts=counts_a[:20],
@@ -116,8 +149,8 @@ def test_statistical_forecast_prevents_negative_predictions_and_avoids_leakage()
     assert bt_prefix_a == bt_prefix_b
     assert est_a == est_b
 
-    # All-zero days beyond minimum? With 0 incidents it MUST return insufficient cleanly
-    zeros = [0] * 42
+    # Zero incidents across all 56 days -> cleanly insufficient
+    zeros = [0] * 56
     suff_z, _sz, bt_z, nz7, _, _, _ = evaluate_statistical_forecast(
         dates=dates,
         counts=zeros,
@@ -175,9 +208,12 @@ def m9_pred_env() -> Generator[tuple[TestClient, Session, dict[str, Institution]
     db.add_all([admin_a, faculty_a, student_a, super_admin, admin_demo, *extra_large_users])
     db.flush()
 
-    # Seed 35 days of realistic history inside Alpha (0 incidents inside Beta!)
+    # Seed 54 complete days of realistic history inside Alpha plus 2 partial incidents today;
+    # Beta has an admin newly created today with 0 history (pre-onboarding days must NOT be padded as zeros!)
     now = utc_now()
-    for i in range(32):
+    admin_beta = User(institution_id=inst_b.id, role=UserRole.ADMIN, status=AccountStatus.ACTIVE, full_name="Admin B", email="admin@beta.edu", password_hash=pw, email_verified=True)
+    db.add(admin_beta)
+    for i in range(54):
         inc = Incident(
             institution_id=inst_a.id,
             department_id=dept_large.id if i % 2 == 0 else dept_small.id,
@@ -187,9 +223,24 @@ def m9_pred_env() -> Generator[tuple[TestClient, Session, dict[str, Institution]
             description=f"Synthetic evaluation incident {i}",
             severity=IncidentSeverity.HIGH if i % 4 == 0 else IncidentSeverity.MEDIUM,
             status=IncidentStatus.NEW if i < 4 else IncidentStatus.RESOLVED,
-            created_at=now - timedelta(days=i % 34),
+            created_at=now - timedelta(days=1 + (i % 54)),
         )
         db.add(inc)
+    # 2 partial incidents logged today (must stay separated into today_partial_observed)
+    for j in range(2):
+        db.add(
+            Incident(
+                institution_id=inst_a.id,
+                department_id=dept_large.id,
+                reporter_id=student_a.id,
+                reference=f"INC-2026-TODAY-{j + 1}",
+                type=IncidentType.PHISHING,
+                description=f"Today partial report {j}",
+                severity=IncidentSeverity.MEDIUM,
+                status=IncidentStatus.NEW,
+                created_at=now,
+            )
+        )
     db.commit()
 
     app = create_app()
@@ -204,7 +255,7 @@ def m9_pred_env() -> Generator[tuple[TestClient, Session, dict[str, Institution]
             db,
             {"alpha": inst_a, "beta": inst_b, "demo": inst_demo},
             {"large": dept_large, "small": dept_small, "b": dept_b},
-            {"admin_a": admin_a, "faculty_a": faculty_a, "student_a": student_a, "super_admin": super_admin, "admin_demo": admin_demo},
+            {"admin_a": admin_a, "admin_b": admin_beta, "faculty_a": faculty_a, "student_a": student_a, "super_admin": super_admin, "admin_demo": admin_demo},
         )
 
 
@@ -228,11 +279,20 @@ def test_predictions_rbac_department_privacy_and_demo_isolation(m9_pred_env: tup
     assert r_adm.status_code == 200
     body = r_adm.json()
     assert body["is_synthetic_demo_data"] is False
+    assert body["today_partial_observed"] == 2
     assert body["sufficiency"]["status"] == "sufficient"
     assert body["backtest"] is not None
     assert body["backtest"]["selected_model_mae"] >= 0.0
     assert body["next_30d_estimate"] is not None and body["next_30d_estimate"] >= 0.0
     assert len(body["awareness_priorities"]) >= 1
+
+    # Brand-new Beta institution (0 post-onboarding complete days) must NOT pad missing dates as 60 zero days
+    r_beta = client.get("/api/predictions/overview?horizon_days=7&history_days=60", headers=_auth(users["admin_b"]))
+    assert r_beta.status_code == 200
+    beta_body = r_beta.json()
+    assert beta_body["sufficiency"]["status"] == "insufficient"
+    assert beta_body["sufficiency"]["days_observed"] <= 1
+    assert beta_body["backtest"] is None
 
     dept_by_name = {d["department_name"]: d for d in body["department_indicators"]}
     assert dept_by_name["Computer Science"]["active_members_count"] >= 5

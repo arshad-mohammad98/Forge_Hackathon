@@ -1,6 +1,6 @@
 # CampusGuard Module M9 — Predictive Security Intelligence & Cybersecurity Awareness Centre
 
-> **Module Status:** Phase 12 complete (`155` backend tests passing, `14` frontend tests passing, `36` Next.js production routes built, Alembic head `9c2d4e8a1b07`).  
+> **Module Status:** Phase 12A complete (`156` backend tests passing, `14` frontend tests passing, `36` Next.js production routes built, local & Supabase PostgreSQL Alembic head `9c2d4e8a1b07`).
 > **Safety & Scientific Boundary:** Statistical volume forecasts estimate **expected aggregate incident report counts** strictly from institutional history (`max(0.0, y_hat)`) for preparedness planning; they **never predict specific future cyberattacks, individual threat actors, or compromised users**. Judge Demo analytics carry prominent **"Synthetic Demo Observations"** / **"Synthetic Demo Aggregate Telemetry"** badges and evaluate in-memory deterministic fixtures inside isolated `CampusGuard Demo University` tenants.
 
 ---
@@ -31,34 +31,33 @@ All candidate models operate solely on dense daily submission counts `y[0..n-1]`
 | `exp_smoothing` | **Simple exponential smoothing (SES)** | $L_i = \alpha y_i + (1 - \alpha) L_{i-1}$, selecting $\alpha \in \{0.20, 0.35, 0.50\}$ by lowest in-prefix MAE inside `train[:origin]` only. | Adapts quickly to recent levels without modeling weekly periodicity. |
 | `damped_trend_regression` | **Damped trailing linear trend** | Ordinary least-squares linear trend over the trailing $\le 28$ days with `0.55` slope shrinkage and step-wise geometric damping: $\hat{y}_{t+k} = \max\left(0,\, \hat{y}_t + (0.55 \cdot \beta_{\text{OLS}}) \sum_{j=0}^{k-1} 0.85^j\right)$. | Assumes gradual linear momentum and can lag abrupt weekly oscillations. |
 
-### 2.2 Zero-Leakage Chronological Backtesting & Parsimony Selection
+### 2.2 Zero-Leakage Horizon-Specific Backtesting & Empirical Dispersion
 
-- **Walk-Forward Evaluation:** Warmup origin starts at `max(7, n - min(14, max(7, n // 3)))`. At each origin cutoff `origin` (`7..14` origins depending on window length), every candidate fits strictly on `series[:origin]` and predicts `min(7, n - origin)` unseen steps ahead (`horizon_days` evaluation points total), never peaking at future dates.
-- **Accuracy Metrics:** Computed across all out-of-sample held-out predictions using Mean Absolute Error ($\text{MAE} = \frac{1}{N}\sum |y - \hat{y}|$) and Root Mean Squared Error ($\text{RMSE} = \sqrt{\frac{1}{N}\sum (y - \hat{y})^2}$).
-- **Parsimony Gate:** Complex models (`moving_average_7d`, `exp_smoothing`, `damped_trend_regression`) replace the `seasonal_naive_7d` baseline **only** when their out-of-sample holdout MAE improves on baseline by strictly more than `0.02` (`cand_mae < best_mae - 0.02`), or ties within `1e-6` with an RMSE improvement exceeding `0.02`.
-- **Illustrative Error Dispersion Band:** Based strictly on the winning model's out-of-sample chronological holdout residuals ($\text{RMS}_{\text{resid}}$):
-  $$\text{half\_width}(k) = 0.85 \times \text{RMS}_{\text{resid}} \times \sqrt{\min(k, 7)}, \quad \text{lower}(k) = \max(0,\, \hat{y}_k - \text{half\_width}(k)), \quad \text{upper}(k) = \hat{y}_k + \text{half\_width}(k)$$
-  Visibly labeled in the UI and API response as an **illustrative empirical residual range (not a formal statistical confidence interval)**.
+- **Horizon-Specific Walk-Forward Evaluation:**
+  - Every `7-day` forecast evaluates all 4 candidate models strictly across trailing full `7`-day held-out windows (`origins = range(max(7, n - 21), n - 6)`, up to `15` chronological cutoffs × `7` steps = up to `105` out-of-sample steps).
+  - Every `30-day` forecast evaluates all 4 candidates strictly across trailing full `30`-day held-out windows (`origins = range(max(14, n - 44), n - 29)`, up to `15` chronological cutoffs × `30` steps = up to `450` out-of-sample steps). Short 7-day proxy errors are **never** presented as validated 30-day accuracy.
+  - Every cutoff `origin` fits strictly on `series[:origin]` and predicts forward with zero future-data leakage.
+- **Incomplete Current Day, Timezone & Pre-Onboarding Dates:**
+  - All timestamps convert into the operational reporting timezone (`Asia/Kolkata`). Today's in-progress calendar day is excluded cleanly from model calibration/backtesting and surfaced separately as `today_partial_observed` so partial-day troughs do not bias trailing baselines or forecasts.
+  - For real institutions, history spans strictly from institution monitoring onset (`min(inst.created_at, earliest_incident_date)`) through `yesterday`; days before onboarding are treated as unmonitored rather than fabricated confirmed zero-report days.
+- **Accuracy Metrics & Parsimony Gate:** Candidates are compared using Mean Absolute Error ($\text{MAE}$) and Root Mean Squared Error ($\text{RMSE}$). Complex candidates replace `seasonal_naive_7d` **only** when out-of-sample holdout MAE improves on baseline by strictly more than `0.02` (or ties within `1e-6` with RMSE reduction `> 0.02`). Aggregate estimates (`next_7d_estimate`, `next_30d_estimate`) equal the exact rounded sums of displayed daily points.
+- **Empirical Residual Quantiles vs. RMS Fallback Disclosure:**
+  - When $\ge 10$ out-of-sample residuals exist at lead step $k$, bounds reflect **non-parametric empirical 15th–85th percentile signed holdout residuals** at each exact step ($\text{lo} = \max(0, \hat{y}_k + \min(0, q_{0.15}))$, $\text{hi} = \max(\hat{y}_k, \hat{y}_k + \max(0, q_{0.85}))$).
+  - When $< 10$ splits exist at lead step $k$ (e.g., short `14..20`-day history), the band falls back to empirical RMS scaling $0.85 \times \text{RMS}_{\text{resid}} \times \sqrt{\min(k, H)}$. Both dispersion estimates reflect trailing empirical residual spread (heuristically bounded under `sqrt` lead growth for visual readability, not formal calibrated parametric confidence intervals).
 
 ### 2.3 Justified Data Sufficiency Thresholds
 
-| Horizon | Min Total Days | Min Submitted Incidents | Min Non-Zero Active Days | Below-Threshold Behavior |
+| Horizon | Min Complete Historical Days | Min Submitted Incidents | Min Non-Zero Active Days | Below-Threshold Behavior |
 | :--- | :---: | :---: | :---: | :--- |
-| **7-day forecast** | `14` days | `7` reports | `4` active days | Sets `sufficiency.status = "insufficient"`, omits `series` forecast points, omits `next_7d_estimate` / `backtest`, and states exact missing counts (`observed / required`). |
-| **30-day estimate** | `28` days | `14` reports | `6` active days | Sets `thirty_day_supported = false`; if 7-day thresholds pass, preserves the 7-day summary while disabling or qualifying 30-day extrapolation cleanly. |
+| **7-day forecast** | `14` complete days | `7` reports | `4` active days | Withholds `series` forecast points, `next_7d_estimate`, and `backtest`; explains observed-vs-required counts cleanly. |
+| **30-day estimate** | `45` complete days *(>=14d warmup + 30d holdout)* | `20` reports | `8` active days | Sets `thirty_day_supported = false`; withholds validated 30-day projection rather than presenting unvalidated 7-day proxy extrapolation. |
 
-### 2.4 Verified Synthetic Demo Backtest Snapshot (60-Day Window, Isolated Demo Tenant)
+### 2.4 Verified Synthetic Demo Backtest Snapshot (Isolated 60-Day Fixture)
 
-Measured via `prediction_service.get_admin_predictions_overview` on an initialized Judge Demo `CampusGuard Demo University` fixture (`60` history days, `143` observations across `53` active days, `14` walk-forward holdout origins / `77` evaluated horizon steps):
-
-| Candidate Model | Selected | Holdout MAE | Holdout RMSE | Beats Baseline (`> 0.02`) |
-| :--- | :---: | :---: | :---: | :---: |
-| **7-day seasonal naive baseline** | **Yes** | `0.38` | `0.61` | Baseline |
-| 7-day trailing moving average | No | `1.02` | `1.17` | No |
-| Simple exponential smoothing (SES) | No | `1.05` | `1.22` | No |
-| Damped trailing linear trend | No | `1.06` | `1.20` | No |
-
-*(Resulting synthetic demo projection: `20` reports observed last 7d -> `~20.0` estimated next 7d, `~82.0` estimated next 30d; individual session UUID seeds vary minor seeded noise deterministically, e.g., `1.03 MAE` observed in Chromium screenshot `69_prediction_dashboard.png`.)*
+Measured via isolated SQLAlchemy benchmark (`CampusGuard Demo University`, complete trailing 60-day fixture excluding today's partial count):
+- **7-day horizon evaluation (`105` steps across `15` chronological splits):** Selected `seasonal_naive_7d` (`0.59 MAE`, `1.05 RMSE`) using empirical `15th–85th` per-step residual bounds.
+- **30-day horizon evaluation (`450` steps across `15` chronological splits):** Selected `seasonal_naive_7d` (`0.47 MAE`, `0.75 RMSE`) using empirical `15th–85th` per-step residual bounds.
+*(Exact seeded demo values vary deterministically per isolated session `institution_id`, e.g., `0.73 MAE` / `0.50 MAE` observed in Chromium screenshots `69`–`70`.)*
 
 ### 2.5 Department Attention Indicators & Privacy Guards
 
@@ -97,7 +96,7 @@ Recommendation ranking is strictly deterministic (`quiz_review` missed topics ->
 - **Consent Withdrawal (`consent_withdrawn_at` set):** Halts adaptive interest profiling and incident-priority personalization, clearing `AwarenessPreference` and falling back strictly to neutral `curriculum_next` sequencing.
 - **Minor Accounts (`is_minor=True` & unverified guardian consent):** Disables optional topic interest profiling and `PUT /api/awareness/preferences` updates automatically.
 - **Optional Analytics Opt-Out (`optional_analytics_consent=False`):** Retains learner-only missed quiz question review while rejecting optional interest topic storage (`403` on `/preferences`).
-- **Admin Awareness Analytics (`GET /api/awareness/admin/analytics`):** Enforces a minimum `>= 5` respondent privacy threshold before revealing per-module quiz score averages (`Suppressed (<5)` otherwise) and suppresses per-department metrics when `eligible_learners < 5` or active department learners `< 5` (e.g., all `5` seeded 4-member departments in the Judge Demo cleanly display `"Suppressed (< 5 active learners privacy threshold)."` while institution totals reflect `9 / 20` active participants = `45.0%`, `78.7%` mean quiz score).
+- **Admin Awareness Analytics (`GET /api/awareness/admin/analytics`):** Enforces a minimum `>= 5` respondent privacy threshold before revealing per-module quiz score averages (`Suppressed (<5)` otherwise) and suppresses per-department metrics whenever `eligible_learners < 5` or respondents `< 5`. Inside isolated `CampusGuard Demo University` workspaces (`20` eligible learners across 5 departments), **Computer Science** (`6` eligible, `6` active = `100.0%`, `80.4%` avg) and **Information Technology** (`6` eligible, `5` active = `83.3%`, `80.0%` avg) clear `PRIVACY_SMALL_GROUP_THRESHOLD = 5` transparently while **Electronics & Communication** (`3`), **Mechanical Engineering** (`3`), and **Business Administration** (`2`) stay strictly suppressed (`Protected (<5 threshold)`).
 - **Data Principal Rights (`M10`):** JSON export includes learner module progress, quiz attempt summaries, and preferences; user account erasure purges all 3 M9 tables cleanly; retention job (`apply_retention_policies`) removes aged quiz attempts per `ANALYTICS_RETENTION_DAYS`.
 
 ---
@@ -116,9 +115,9 @@ Recommendation ranking is strictly deterministic (`quiz_review` missed topics ->
   - `PUT /api/awareness/preferences` (`student`, `faculty`, `admin`, DPDP consent-checked + audited)
   - `GET /api/awareness/admin/analytics` (`admin` only)
 
-### 4.2 Database Migration & Production Parity
+### 4.2 Database Migration & Live Supabase Parity
 - Migration `backend/alembic/versions/9c2d4e8a1b07_add_m9_awareness_tables.py` creates `awareness_module_progress`, `awareness_quiz_attempts`, and `awareness_preferences` on top of M7 revision `7b4e9d2c1a05`, enables PostgreSQL `ROW LEVEL SECURITY` inside the migration transaction, and revokes `PUBLIC`, `anon`, and `authenticated` table privileges (also synchronized in `backend/scripts/supabase_rls_hardening.sql` and verified by `backend/tests/test_supabase_readiness.py`).
-- **Deployment Reminder:** Before deploying Phase 12 to live Render/Supabase production (currently on `7b4e9d2c1a05`), run the authorized migration `python -m alembic upgrade 9c2d4e8a1b07` followed by `harden_supabase_exposure.py` against Supabase Session Pooler.
+- **Live Supabase Verified State:** Phase 12A created a restore-verified pre-migration logical backup (`supabase_logical_pre_9c2d4e8a1b07_20261225_180214.json`, `366,239` bytes, `31` tables, `473` rows), executed `harden_supabase_exposure --pre-migration`, applied `alembic upgrade 9c2d4e8a1b07`, and ran `harden_supabase_exposure` — confirming `34` tables, `0` rows in new M9 tables, `473` preserved records, RLS enabled on all `34` tables, and `DENIED` across `anon`/`authenticated` role probes.
 
 ---
 
@@ -134,10 +133,14 @@ Recommendation ranking is strictly deterministic (`quiz_review` missed topics ->
 
 ## 6. Measured Performance, Bundle Impact & Screenshot Evidence (`69`–`79`)
 
-- **Backend Endpoint Mean Warm Latency (Isolated Chromium + Production Next/Uvicorn Verification):**
-  - `GET /api/predictions/overview`: **`38.33 ms`**
-  - `GET /api/awareness/admin/analytics`: **`17.33 ms`**
-- **FastAPI Process Memory (`create_app()` + M9 services active):** **`192.68 MiB`** RSS working set (`250.65 MiB` peak) on Python 3.14 Windows — well inside Render Free `512 MiB` RAM ceiling.
+- **Backend Operations Benchmark (Isolated SQLite + SQLAlchemy Query Counter):**
+  - `demo_start`: `336.96 ms` (`38` SQL queries)
+  - `forecast_7d_60d` (cold M6 bundle): `110.40 ms` (`14` queries) · `forecast_30d_60d` (warm M6 cache): `5.69 ms` (`2` queries)
+  - `awareness_overview`: `11.53 ms` (`3` queries) · `lesson_complete`: `7.66 ms` (`9` queries) · `quiz_submit`: `11.49 ms` (`12` queries)
+  - `awareness_admin_analytics`: `8.34 ms` (`5` queries) · `demo_reset`: `75.35 ms` (`62` queries) · `demo_cleanup_expired`: `18.15 ms` (`33` queries)
+- **End-to-End Browser Latency (Isolated Chrome CDP + Production Next/Uvicorn Verification):**
+  - `GET /api/predictions/overview`: **`78.75 ms`** mean · `GET /api/awareness/admin/analytics`: **`28.74 ms`** mean (`12.7s` full two-context Judge journey including `Restart Demo` and `Exit Demo`).
+- **FastAPI Process Memory (`create_app()` + M9 services active):** **`194.85 MiB`** RSS working set (`250.89 MiB` peak) on Python 3.14 Windows — well inside Render Free `512 MiB` RAM ceiling.
 - **Compiled Next.js 16 Client JS Footprint (`npm run build`):**
   - `/app/predictions`: `14` page script chunks = **`818.00 KiB` raw (`266.83 KiB` gzipped)** total shared+route JS; **`+7.78 KiB` raw (`+2.72 KiB` gzip)** client entry delta over `/app/profile`.
   - `/app/awareness`: `14` page script chunks = **`818.05 KiB` raw (`266.84 KiB` gzipped)** total; **`+7.82 KiB` raw (`+2.72 KiB` gzip)** client entry delta over `/app/profile`.

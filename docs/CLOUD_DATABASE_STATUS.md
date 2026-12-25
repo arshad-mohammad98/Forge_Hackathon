@@ -1,7 +1,7 @@
 # CampusGuard Cloud Database Status
 
-**Environment State:** Live Supabase PostgreSQL AND local development SQLite (`./cyber_platform.db`) are both migrated to Module M7 (`7b4e9d2c1a05`, `+3` M7 simulation tables, `Phase 10A` verified).  
-**Local Preservation:** Local SQLite (`./cyber_platform.db`) retains pre-M7 backup at `backend/backups/cyber_platform.pre_m7_20261223_221504.db`; `backend/.env` still points `DATABASE_URL` to SQLite and `STORAGE_BACKEND=local`.
+**Environment State:** Live Supabase PostgreSQL is migrated to Module M9 (`9c2d4e8a1b07`, `33` application tables + `alembic_version` = `34` tables, `Phase 12A` verified); local development SQLite (`./cyber_platform.db`) intentionally preserves prior M7 dev data (`7b4e9d2c1a05`, pre-M7 backup at `backend/backups/cyber_platform.pre_m7_20261223_221504.db`).
+**Local Preservation:** `backend/.env` remains pointed at `DATABASE_URL=sqlite:///./cyber_platform.db` and `STORAGE_BACKEND=local`.
 
 ---
 
@@ -9,9 +9,9 @@
 
 - **Engine:** PostgreSQL `17.12` (`aarch64-unknown-linux-gnu`) via Supabase Session Pooler (`aws-*.pooler.supabase.com:5432`)
 - **Driver & Transport:** `psycopg` (`3.3.10`), `sslmode=require`, `client_tls_ssl_in_use: True`, `prepare_threshold=None`, `connect_timeout=10`
-- **Schema State (Live Remote Production Supabase):** `7b4e9d2c1a05` (`30` app tables + `alembic_version` = `31` tables, `schema_state: up_to_date`, `pending_migrations: 0`, RLS enabled & hardened).
-- **Current Live Remote Revision (Supabase):** `7b4e9d2c1a05` | **Expected Local Repository Head:** `7b4e9d2c1a05`
-- **Applied Production Migration Chain (11 revisions live on Supabase):**
+- **Schema State (Live Remote Production Supabase):** `9c2d4e8a1b07` (`33` app tables + `alembic_version` = `34` tables, `schema_state: up_to_date`, `pending_migrations: 0`, RLS enabled & hardened).
+- **Current Live Remote Revision (Supabase):** `9c2d4e8a1b07` | **Expected Local Repository Head:** `9c2d4e8a1b07`
+- **Applied Production Migration Chain (12 revisions live on Supabase):**
   1. `294093a2ef56` — foundation auth, institutions, departments, profiles, audit logs
   2. `2cd1948134a4` — incidents, attachments, atomic `incident_counters`
   3. `8bc34ada87a4` — incident notes and event timeline
@@ -22,20 +22,21 @@
   8. `d4b2c8e19f03` — `institution_type`, `is_evaluation`, and `password_reset_tokens`
   9. `e7a4b9c21d08` — `consent_records`, `privacy_grievances`, and `users` DPDP privacy fields
   10. `f8c3d2a19e45` — `investigation_counters`, `investigations`, `investigation_evidence`, `response_recommendations`, and `approval_decisions`
-  11. `7b4e9d2c1a05` — `monitoring_workspaces`, `monitoring_exposures`, and `monitoring_events` *(live on Supabase)*
+  11. `7b4e9d2c1a05` — `monitoring_workspaces`, `monitoring_exposures`, and `monitoring_events`
+  12. `9c2d4e8a1b07` — `awareness_module_progress`, `awareness_quiz_attempts`, and `awareness_preferences` *(live on Supabase)*
 
-### Phase 10A Live M7 Migration Verification (`f8c3d2a19e45` -> `7b4e9d2c1a05`)
+### Phase 12A Live M9 Migration Verification (`7b4e9d2c1a05` -> `9c2d4e8a1b07`)
 
-- **Pre-Migration Backup (Git-Excluded & Restore-Tested):** Verified logical backup created before schema changes (`backend/backups/supabase_logical_pre_7b4e9d2c1a05_20261223_182037.json`, `361,962` bytes, SHA-256 `c230e9571f29edeb9333397434704b0ca3625554fea4405e5d35f48b43df455a`, `28` tables, `469` total rows at `f8c3d2a19e45`, restore-tested `1:1` against an isolated disposable database).
-- **Additive Tables Created (`3`):** `monitoring_workspaces`, `monitoring_exposures`, `monitoring_events` (all verified at `0` rows; zero synthetic monitoring rows seeded into live Supabase).
-- **Execution Sequence:** `harden_supabase_exposure --pre-migration` -> `alembic upgrade 7b4e9d2c1a05` -> `harden_supabase_exposure` -> `check_db_connection --target supabase --check-storage` (`missing_app_tables_count: 0`, `unprotected_public_tables: []`, `exposed_anon_authenticated_grants: []`).
-- **In-Transaction Protection:** `7b4e9d2c1a05` enabled `ROW LEVEL SECURITY` and revoked `ALL` privileges from `PUBLIC`, `anon`, and `authenticated` inside the PostgreSQL migration transaction itself, reinforced across all `31` public tables by [backend/scripts/supabase_rls_hardening.sql](../backend/scripts/supabase_rls_hardening.sql).
+- **Pre-Migration Backup (Git-Excluded & Restore-Tested):** Verified logical backup created before schema changes (`backend/backups/supabase_logical_pre_9c2d4e8a1b07_20261225_180214.json`, `366,239` bytes, SHA-256 `8b01ef9b8a9ec902cdc6212ce44b52b6dfebc2f57ca90ce93ba5ca88e3c4860e`, `31` tables, `473` total rows at `7b4e9d2c1a05`, restore-tested `1:1` across all `473` rows with `0` FK violations onto an isolated disposable schema).
+- **Additive Tables Created (`3`):** `awareness_module_progress`, `awareness_quiz_attempts`, `awareness_preferences` (all verified at `0` rows; zero demo/test rows seeded into live Supabase).
+- **Execution Sequence:** `harden_supabase_exposure --pre-migration` -> `alembic upgrade 9c2d4e8a1b07` -> `harden_supabase_exposure` -> `check_db_connection --target supabase --check-storage` (`missing_app_tables_count: 0`, `unprotected_public_tables: []`, `exposed_anon_authenticated_grants: []`, preserved all `473` pre-existing rows).
+- **In-Transaction Protection:** `9c2d4e8a1b07` enabled `ROW LEVEL SECURITY` and revoked `ALL` privileges from `PUBLIC`, `anon`, and `authenticated` inside the PostgreSQL migration transaction itself, reinforced across all `34` public tables by [backend/scripts/supabase_rls_hardening.sql](../backend/scripts/supabase_rls_hardening.sql).
 
 ---
 
-## 2. Application Table Inventory (`30` Application Tables + `alembic_version`)
+## 2. Application Table Inventory (`33` Application Tables + `alembic_version`)
 
-All `30` CampusGuard application tables exist in `public` (`missing_app_tables_count: 0`), alongside `alembic_version` (`table_count: 31`):
+All `33` CampusGuard application tables exist in `public` (`missing_app_tables_count: 0`), alongside `alembic_version` (`table_count: 34`):
 
 | Table | Category | Purpose | RLS & Grants |
 | --- | --- | --- | --- |
@@ -69,17 +70,20 @@ All `30` CampusGuard application tables exist in `public` (`missing_app_tables_c
 | `monitoring_workspaces` | M7 Simulator | Per-institution active M7 telemetry scenario state (`normal`..`traffic_spike`) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `monitoring_exposures` | M7 Simulator | Predefined fictional `@demo-campus.example.test` exposure simulation items | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 | `monitoring_events` | M7 Simulator | Synthetic timeline events, statistical `z`-scores, reviews & demo incident links | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
-| `alembic_version` | Migrations | Schema version tracking table (`7b4e9d2c1a05` live & local) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `awareness_module_progress` | M9 Awareness | Learner module completion, best/latest scores, attempts & missed topics | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `awareness_quiz_attempts` | M9 Awareness | Graded quiz attempts with `submission_idempotency_key` deduplication | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `awareness_preferences` | M9 Awareness | Consent-gated optional learner awareness topic interests | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
+| `alembic_version` | Migrations | Schema version tracking table (`9c2d4e8a1b07` live on Supabase) | RLS ON, `anon`/`authenticated`/`PUBLIC` revoked |
 
 ---
 
 ## 3. Database Security & Storage Status
 
-- **Row Level Security:** Enabled on all `31` CampusGuard tables in `public` (`unprotected_public_tables: []`).
+- **Row Level Security:** Enabled on all `34` CampusGuard tables in `public` (`unprotected_public_tables: []`).
 - **Default-Deny Policies:** `0` permissive RLS policies exist on CampusGuard tables, blocking Supabase Data API (`anon` and `authenticated`) row reads and writes.
-- **Explicit Grant Revocations:** `REVOKE ALL ON TABLE ... FROM anon, authenticated, PUBLIC` applied across all `31` CampusGuard tables (`exposed_anon_authenticated_grants: []`).
+- **Explicit Grant Revocations:** `REVOKE ALL ON TABLE ... FROM anon, authenticated, PUBLIC` applied across all `34` CampusGuard tables (`exposed_anon_authenticated_grants: []`).
 - **Default Privilege Lockdown:** `ALTER DEFAULT PRIVILEGES IN SCHEMA public` revokes table and sequence grants from `anon`, `authenticated`, and `PUBLIC` (applied before migrations and verified after on the `postgres` migration role).
-- **Direct PostgreSQL Role Verification:** `SET LOCAL ROLE anon` and `SET LOCAL ROLE authenticated` inside rolled-back transactions returned `DENIED (ProgrammingError)` across `monitoring_workspaces`, `monitoring_exposures`, `monitoring_events`, and `users` during Phase 10A (as well as M1–M5 tables verified in Phase 08A).
+- **Direct PostgreSQL Role Verification:** `SET LOCAL ROLE anon` and `SET LOCAL ROLE authenticated` inside rolled-back transactions returned `DENIED (ProgrammingError)` across `awareness_module_progress`, `awareness_quiz_attempts`, `awareness_preferences`, and `users` during Phase 12A (alongside M1–M7 tables verified in prior phases).
 - **Managed Services Preserved:** Broad schema-wide `REVOKE USAGE ON SCHEMA public` and `REVOKE ALL ON ALL FUNCTIONS` were avoided so Supabase managed helpers (`public.rls_auto_enable`) and system schemas (`auth`, `storage`, `realtime`, `vault`, `extensions`) remain intact.
 - **Private Storage (`incident-attachments` & `ml-models`):** Both buckets verified read-only via `sb_secret_` key (`connected: True`, `http_status: 200`, `bucket_exists: True`, `bucket_private: True`).
 
@@ -154,7 +158,7 @@ When applying new Alembic migrations against Supabase PostgreSQL (from `backend/
 ## 7. Recovery & Rollback Guidance
 
 - **Local SQLite Backups Preserved (Git-Excluded):** `backend/backups/cyber_platform.backup_phase4c_20261218_211233.db` (`1,241,088` bytes at `d4b2c8e19f03`) and `backend/backups/cyber_platform.pre_m7_20261223_221504.db` (`1,376,256` bytes prior to local M7 migration).
-- **Pre-M7 Supabase Logical Backup (Git-Excluded & Restore-Tested):** `backend/backups/supabase_logical_pre_7b4e9d2c1a05_20261223_182037.json` (`361,962` bytes, `28` tables, `469` rows at `f8c3d2a19e45`; SHA-256 `c230e9571f29edeb9333397434704b0ca3625554fea4405e5d35f48b43df455a`; verified restorable `1:1` across all `469` rows onto an isolated disposable schema). Earlier Pre-M5 backup (`supabase_logical_pre_f8c3d2a19e45_20261222_164435.json`, `371,413` bytes, SHA-256 `5f96916e4b12a0022979a8e0e76ed9777cedbc720409404c6936098b166c5606`) is also preserved.
+- **Pre-M9 Supabase Logical Backup (Git-Excluded & Restore-Tested):** `backend/backups/supabase_logical_pre_9c2d4e8a1b07_20261225_180214.json` (`366,239` bytes, `31` tables, `473` rows at `7b4e9d2c1a05`; SHA-256 `8b01ef9b8a9ec902cdc6212ce44b52b6dfebc2f57ca90ce93ba5ca88e3c4860e`; verified restorable `1:1` across all `473` rows with `0` FK violations onto an isolated disposable schema). Prior Pre-M7 (`supabase_logical_pre_7b4e9d2c1a05_20261223_182037.json`, `361,962` bytes, `469` rows) and Pre-M5 backups remain preserved.
 - **Logical Restoration Procedure:**
   1. Target a clean or pre-reset database and run `python -m alembic upgrade f8c3d2a19e45` (matching the backup's `backup_metadata.alembic_revision`).
   2. In topological `Base.metadata.sorted_tables` order (or with session constraints deferred inside a transaction), parse `data[table]` ISO-8601 timestamps to timezone-aware `datetime` objects and insert rows into each table, skipping `alembic_version`.

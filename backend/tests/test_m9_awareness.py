@@ -301,9 +301,30 @@ def test_demo_workspace_m9_seeding_reset_and_expiry_cleanup(m9_aware_env: tuple,
 
     r_aw_adm = client.get("/api/awareness/admin/analytics", headers=adm_hdr)
     assert r_aw_adm.status_code == 200
-    assert r_aw_adm.json()["is_synthetic_demo_data"] is True
-    assert r_aw_adm.json()["eligible_learners"] == 20
-    assert r_aw_adm.json()["active_participants"] >= 9
+    aw_adm = r_aw_adm.json()
+    assert aw_adm["is_synthetic_demo_data"] is True
+    assert aw_adm["eligible_learners"] == 20
+    assert aw_adm["active_participants"] >= 11
+
+    # Verify improved department showcase preserving PRIVACY_SMALL_GROUP_THRESHOLD = 5:
+    # - CS & IT have >=5 eligible learners and >=5 respondents -> real aggregate scores visible
+    # - EC, ME, BA have <5 eligible learners -> strictly privacy-suppressed even when active!
+    depts_demo = {d["department_name"]: d for d in aw_adm["department_participation"]}
+    assert depts_demo["Computer Science"]["eligible_learners"] == 6
+    assert depts_demo["Computer Science"]["active_participants"] == 6
+    assert depts_demo["Computer Science"]["privacy_suppressed"] is False
+    assert depts_demo["Computer Science"]["average_score_pct"] is not None
+
+    assert depts_demo["Information Technology"]["eligible_learners"] == 6
+    assert depts_demo["Information Technology"]["active_participants"] == 5
+    assert depts_demo["Information Technology"]["privacy_suppressed"] is False
+    assert depts_demo["Information Technology"]["average_score_pct"] is not None
+
+    for small_name in ("Electronics and Communication", "Mechanical Engineering", "Business Administration"):
+        assert depts_demo[small_name]["privacy_suppressed"] is True
+        assert depts_demo[small_name]["eligible_learners"] is None
+        assert depts_demo[small_name]["active_participants"] is None
+        assert depts_demo[small_name]["average_score_pct"] is None
 
     # Reset Demo Workspace -> restores fresh initial M9 fixture (phishing student completion wiped cleanly)
     r_rst = client.post("/api/demo/reset", headers=adm_hdr, json={"confirm": True})
@@ -405,5 +426,115 @@ def test_m9_alembic_upgrade_and_downgrade_roundtrip(
         assert m9_tables.issubset(set(inspect(eng).get_table_names()))
     finally:
         eng.dispose()
+
+
+def test_all_eight_modules_quizzes_tampering_isolation_and_concurrency(m9_aware_env: tuple) -> None:
+    """Validate all 8 modules & 48 questions, block client tampering, isolate learners, and survive concurrent/race submits."""
+    client, db, _insts, _depts, users = m9_aware_env
+    from sqlalchemy.exc import IntegrityError
+    from app.services import awareness_service
+
+    stu_hdr = _auth(users["student_a"])
+    peer_hdr = _auth(users["peers"][0])
+    other_inst_hdr = _auth(users["student_b"])
+
+    # 1. Tampering rejection: extra client score / passed / achievements fields rejected with 422
+    ph_spec = MODULE_BY_SLUG["phishing"]
+    ph_answers = [{"question_id": q.id, "selected_option_id": q.correct_option_id} for q in ph_spec.questions]
+    tamper_res = client.post(
+        "/api/awareness/modules/phishing/submit-quiz",
+        headers=stu_hdr,
+        json={"answers": ph_answers, "score": 6, "passed": True, "achievements": ["Campus Safety Champion"]},
+    )
+    assert tamper_res.status_code == 422
+
+    # 2. Complete & pass ALL 8 modules across 48 questions cleanly, then earn Campus Safety Champion
+    total_checked_q = 0
+    for mod in AWARENESS_MODULES:
+        detail_res = client.get(f"/api/awareness/modules/{mod.slug}", headers=stu_hdr)
+        assert detail_res.status_code == 200
+        q_list = detail_res.json()["questions"]
+        assert len(q_list) == 6
+        total_checked_q += len(q_list)
+        assert client.post(f"/api/awareness/modules/{mod.slug}/complete-lesson", headers=stu_hdr).status_code == 200
+        sub_res = client.post(
+            f"/api/awareness/modules/{mod.slug}/submit-quiz",
+            headers=stu_hdr,
+            json={
+                "answers": [{"question_id": q.id, "selected_option_id": q.correct_option_id} for q in mod.questions],
+                "idempotency_key": f"full-pass-{mod.slug}-01",
+            },
+        )
+        assert sub_res.status_code == 200
+        s_body = sub_res.json()
+        assert s_body["score"] == 6
+        assert s_body["passed"] is True
+        assert all(item["explanation"] for item in s_body["feedback"])
+
+    assert total_checked_q == 48
+    ov_full = client.get("/api/awareness/overview", headers=stu_hdr).json()
+    assert ov_full["modules_completed"] == 8
+    assert ov_full["quizzes_passed"] == 8
+    assert ov_full["overall_progress_pct"] == 100.0
+    assert any(a["title"] == "Campus Safety Champion" and a["earned"] is True for a in ov_full["achievements"])
+
+    # 3.Retry retains best_score even when later practice attempt scores lower
+    fail_answers = [
+        {"question_id": q.id, "selected_option_id": next(o.id for o in q.options if o.id != q.correct_option_id)}
+        for q in ph_spec.questions
+    ]
+    retry_res = client.post(
+        "/api/awareness/modules/phishing/submit-quiz",
+        headers=stu_hdr,
+        json={"answers": fail_answers, "idempotency_key": "retry-low-score-02"},
+    )
+    assert retry_res.status_code == 200
+    assert retry_res.json()["score"] == 0
+    assert retry_res.json()["best_score"] == 6
+    assert retry_res.json()["attempt_count"] == 2
+
+    # 4. Cross-learner and cross-institution isolation: peer/Beta cannot view student_a progress or review
+    for hdr_other in (peer_hdr, other_inst_hdr):
+        other_mod = client.get("/api/awareness/modules/phishing", headers=hdr_other).json()
+        assert other_mod["lesson_completed"] is False
+        assert other_mod["attempt_count"] == 0
+        assert other_mod["last_attempt_review"] is None
+
+    # 5. Concurrent idempotency IntegrityError path cleanly recovers winning row without double-counting
+    real_flush = db.flush
+    triggered = {"done": False}
+    peer_user = users["peers"][0]
+    mfa_spec = MODULE_BY_SLUG["mfa"]
+    mfa_answers = [{"question_id": q.id, "selected_option_id": q.correct_option_id} for q in mfa_spec.questions]
+
+    # Pre-insert winning attempt directly, then force first select miss + IntegrityError race simulation cleanly
+    assert client.post(
+        "/api/awareness/modules/mfa/submit-quiz",
+        headers=peer_hdr,
+        json={"answers": mfa_answers, "idempotency_key": "race-idem-key-01"},
+    ).status_code == 200
+
+    orig_scalar = db.scalar
+
+    def _race_scalar(stmt, *args, **kwargs):
+        sql_s = str(stmt)
+        if not triggered["done"] and "submission_idempotency_key" in sql_s:
+            triggered["done"] = True
+            return None
+        return orig_scalar(stmt, *args, **kwargs)
+
+    db.scalar = _race_scalar  # type: ignore[method-assign]
+    try:
+        r_race = client.post(
+            "/api/awareness/modules/mfa/submit-quiz",
+            headers=peer_hdr,
+            json={"answers": mfa_answers, "idempotency_key": "race-idem-key-01"},
+        )
+    finally:
+        db.scalar = orig_scalar  # type: ignore[method-assign]
+
+    assert r_race.status_code == 200
+    assert r_race.json()["duplicate_prevented"] is True
+    assert r_race.json()["attempt_count"] == 1
 
 
