@@ -263,6 +263,7 @@ def run_retention_policy_enforcement(
             "aged_login_history": summary.aged_login_history,
             "aged_scan_results": summary.aged_scan_results,
             "aged_read_notifications": summary.aged_read_notifications,
+            "aged_awareness_attempts": summary.aged_awareness_attempts,
             "expired_demo_workspaces": summary.expired_demo_workspaces,
         },
     )

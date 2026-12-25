@@ -2,6 +2,11 @@
 
 from app.models.admin_invitation import AdminInvitation
 from app.models.audit_log import AuditLog
+from app.models.awareness import (
+    AwarenessModuleProgress,
+    AwarenessPreference,
+    AwarenessQuizAttempt,
+)
 from app.models.demo_workspace import DemoWorkspace
 from app.models.department import Department
 from app.models.email_verification_token import EmailVerificationToken
@@ -68,6 +73,9 @@ __all__ = [
     "ApprovalDecision",
     "ApprovalDecisionAction",
     "AuditLog",
+    "AwarenessModuleProgress",
+    "AwarenessPreference",
+    "AwarenessQuizAttempt",
     "ConsentRecord",
     "DemoWorkspace",
     "Department",

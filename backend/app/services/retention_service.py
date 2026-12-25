@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models import (
+    AwarenessQuizAttempt,
     DemoWorkspace,
     EmailVerificationToken,
     Institution,
@@ -36,6 +37,7 @@ class RetentionSummary:
     aged_scan_results: int
     aged_read_notifications: int
     expired_demo_workspaces: int
+    aged_awareness_attempts: int = 0
 
 
 def get_documented_retention_schedule() -> list[dict[str, object]]:
@@ -65,6 +67,11 @@ def get_documented_retention_schedule() -> list[dict[str, object]]:
             "record_type": "Read in-app notifications",
             "retention_days": settings.RETENTION_NOTIFICATIONS_DAYS,
             "purpose": "Security status updates and institutional announcements.",
+        },
+        {
+            "record_type": "Awareness detailed quiz attempt logs",
+            "retention_days": settings.RETENTION_SCAN_RESULTS_DAYS,
+            "purpose": "Personal mistake review; module completion summaries persist while active.",
         },
         {
             "record_type": "Closed security incident records",
@@ -131,6 +138,7 @@ def apply_retention_policies(
     notif_filter = (Notification.read_at.is_not(None)) & (
         Notification.created_at < notif_cutoff
     )
+    awareness_att_filter = AwarenessQuizAttempt.submitted_at < scan_cutoff
 
     if dry_run:
         verif_cnt = int(
@@ -151,6 +159,12 @@ def apply_retention_policies(
         )
         notif_cnt = int(
             db.scalar(select(func.count(Notification.id)).where(notif_filter)) or 0
+        )
+        awareness_att_cnt = int(
+            db.scalar(
+                select(func.count(AwarenessQuizAttempt.id)).where(awareness_att_filter)
+            )
+            or 0
         )
         demo_cnt = int(
             db.scalar(
@@ -183,6 +197,12 @@ def apply_retention_policies(
         notif_cnt = int(
             db.execute(delete(Notification).where(notif_filter)).rowcount or 0
         )
+        awareness_att_cnt = int(
+            db.execute(
+                delete(AwarenessQuizAttempt).where(awareness_att_filter)
+            ).rowcount
+            or 0
+        )
         demo_cnt = cleanup_expired_demo_workspaces(
             db,
             limit=50,
@@ -204,6 +224,7 @@ def apply_retention_policies(
                 "aged_login_history": login_cnt,
                 "aged_scan_results": scan_cnt,
                 "aged_read_notifications": notif_cnt,
+                "aged_awareness_attempts": awareness_att_cnt,
                 "expired_demo_workspaces": demo_cnt,
             },
             ip_address=ip_address,
@@ -220,4 +241,5 @@ def apply_retention_policies(
         aged_scan_results=scan_cnt,
         aged_read_notifications=notif_cnt,
         expired_demo_workspaces=demo_cnt,
+        aged_awareness_attempts=awareness_att_cnt,
     )

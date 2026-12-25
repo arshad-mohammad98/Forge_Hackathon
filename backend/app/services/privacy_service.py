@@ -20,6 +20,9 @@ from app.models import (
     ApprovalDecision,
     AuditLog,
     ConsentRecord,
+    AwarenessModuleProgress,
+    AwarenessPreference,
+    AwarenessQuizAttempt,
     EmailVerificationToken,
     GrievanceStatus,
     Incident,
@@ -370,6 +373,9 @@ def withdraw_user_consent(
     )
 
     if payload.scope == "optional":
+        db.execute(
+            delete(AwarenessPreference).where(AwarenessPreference.user_id == user.id)
+        )
         write_audit_log(
             db,
             institution_id=user.institution_id,
@@ -544,6 +550,21 @@ def export_user_personal_data(
             .order_by(PrivacyGrievance.created_at.desc())
         ).all()
     )
+    awareness_prog_rows = list(
+        db.scalars(
+            select(AwarenessModuleProgress)
+            .where(AwarenessModuleProgress.user_id == user.id)
+            .order_by(AwarenessModuleProgress.updated_at.desc())
+        ).all()
+    )
+    awareness_attempt_rows = list(
+        db.scalars(
+            select(AwarenessQuizAttempt)
+            .where(AwarenessQuizAttempt.user_id == user.id)
+            .order_by(AwarenessQuizAttempt.submitted_at.desc())
+            .limit(200)
+        ).all()
+    )
 
     write_audit_log(
         db,
@@ -639,6 +660,30 @@ def export_user_personal_data(
                 "created_at": g.created_at.isoformat(),
             }
             for g in grievance_rows
+        ],
+        awareness_progress=[
+            {
+                "module_slug": ap.module_slug,
+                "lesson_completed": ap.lesson_completed,
+                "best_score": ap.best_score,
+                "latest_score": ap.latest_score,
+                "total_questions": ap.total_questions,
+                "attempt_count": ap.attempt_count,
+                "passed": ap.passed,
+            }
+            for ap in awareness_prog_rows
+        ],
+        awareness_quiz_attempts=[
+            {
+                "id": att.id,
+                "module_slug": att.module_slug,
+                "score": att.score,
+                "total_questions": att.total_questions,
+                "score_pct": att.score_pct,
+                "passed": att.passed,
+                "submitted_at": att.submitted_at.isoformat(),
+            }
+            for att in awareness_attempt_rows
         ],
     )
 
@@ -746,6 +791,24 @@ def erase_user_account_and_data(
         ),
         "consent_records": int(
             db.execute(delete(ConsentRecord).where(ConsentRecord.user_id == user_id)).rowcount
+            or 0
+        ),
+        "awareness_quiz_attempts": int(
+            db.execute(
+                delete(AwarenessQuizAttempt).where(AwarenessQuizAttempt.user_id == user_id)
+            ).rowcount
+            or 0
+        ),
+        "awareness_progress": int(
+            db.execute(
+                delete(AwarenessModuleProgress).where(AwarenessModuleProgress.user_id == user_id)
+            ).rowcount
+            or 0
+        ),
+        "awareness_preferences": int(
+            db.execute(
+                delete(AwarenessPreference).where(AwarenessPreference.user_id == user_id)
+            ).rowcount
             or 0
         ),
     }

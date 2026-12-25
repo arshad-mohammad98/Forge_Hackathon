@@ -238,3 +238,5 @@ class PersonalDataExportPayload(BaseModel):
     reported_incidents: list[dict[str, Any]]
     notifications: list[dict[str, Any]]
     grievances: list[dict[str, Any]]
+    awareness_progress: list[dict[str, Any]] = []
+    awareness_quiz_attempts: list[dict[str, Any]] = []
