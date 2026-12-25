@@ -93,6 +93,28 @@
   --shadow-lg: 0 16px 36px rgb(20 35 59 / 0.12), 0 6px 14px rgb(43 108 212 / 0.10);
   --shadow-popover: var(--shadow-lg);
 
+  /* Digital Twin Architectural Illustration Palette */
+  --twin-ground-deck: #DFEAF6;
+  --twin-ground-rim: #BBD0EA;
+  --twin-lawn: #E7F0E9;
+  --twin-lawn-alt: #DCE9DF;
+  --twin-sage: #7DA88B;
+  --twin-sage-deep: #557E63;
+  --twin-road: #E4E9F1;
+  --twin-road-shade: #CFD7E4;
+  --twin-road-line: #FFFFFF;
+  --twin-walkway: #EEF2F7;
+  --twin-wall-lit: #FFFFFF;
+  --twin-wall-mid: #F0F4FA;
+  --twin-wall-shade: #DDE6F2;
+  --twin-roof: #E8EEF6;
+  --twin-roof-shade: #CFDBEC;
+  --twin-roof-trim: #8EA4C4;
+  --twin-glass: #7FA7DB;
+  --twin-glass-deep: #3D6BAE;
+  --twin-shadow: rgb(20 35 59 / 0.10);
+  --twin-vehicle: #4F7EC9;
+
   /* Pale Sky Low-Contrast Linear Washes (Hero & Auth Pages Only) */
   --wash-hero: linear-gradient(180deg, var(--sky-100) 0%, var(--background) 100%);
   --wash-auth: linear-gradient(180deg, var(--sky-100) 0%, var(--background) 100%);
@@ -223,6 +245,31 @@
   }
 }
 
+@keyframes cg-twin-pulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.28;
+    transform: scale(1.06);
+  }
+}
+
+.twin-status-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: cg-twin-pulse 2.4s ease-in-out infinite;
+}
+
+.twin-building-node {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.twin-building-node:hover {
+  transform: translateY(-4px);
+}
+
 .bg-wash-hero {
   background: var(--wash-hero);
 }
@@ -285,8 +332,15 @@
   }
 
   .hero-drift,
+  .twin-status-pulse,
   .skeleton-shimmer::after {
     animation: none !important;
+    transform: none !important;
+  }
+
+  .twin-building-node,
+  .twin-building-node:hover {
+    transition: none !important;
     transform: none !important;
   }
 
