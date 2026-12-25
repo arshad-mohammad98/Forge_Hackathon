@@ -128,15 +128,21 @@ export interface SimulationMetrics {
   campusHealthPct: number;
   serviceAvailabilityPct: number;
   affectedFictionalUsers: number;
+  elapsedSimulationMinutes: number;
+  disruptionDurationMinutes: number;
+  projectedTotalDurationMinutes: number;
   estimatedRecoveryMinutes: number;
   responseDelayMinutes: number;
-  disruptionDurationMinutes: number;
   recoveryProgressPct: number;
   continuityScore: number;
+  decisionBonusPoints: number;
+  decisionBonusMax: number;
+  isNeutralBaseline: boolean;
 }
 
 export interface TimelineComparisonPoint {
   timeLabel: string;
+  elapsedMinutes: number;
   stepIndex: number;
   baselineHealthPct: number;
   guidedHealthPct: number;
@@ -162,11 +168,14 @@ export interface EvaluatedSimulationFrame {
 export interface OutcomeComparisonSummary {
   baselineFinal: SimulationMetrics;
   selectedFinal: SimulationMetrics;
-  healthGainPct: number;
+  healthGainPercentagePoints: number;
+  healthRelativeLiftPct: number | null;
+  availabilityGainPercentagePoints: number;
   recoveryMinutesSaved: number;
   affectedUsersReduced: number;
   continuityGainPoints: number;
   series: TimelineComparisonPoint[];
   selectedStrategySummary: string;
+  hasUserChoices: boolean;
   formulaNotes: string[];
 }

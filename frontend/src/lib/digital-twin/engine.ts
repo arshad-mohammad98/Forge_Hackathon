@@ -272,29 +272,50 @@ export function evaluateSimulationFrame(
     TOTAL_FICTIONAL_USERS,
   );
 
+  const isBaseline = scenario.key === "normal_baseline";
+  const lastStepElapsed =
+    scenario.steps[maxStep]?.elapsedMinutes ?? currentStep.elapsedMinutes;
+
   const durationMultiplier =
     currentBranch?.durationMultiplier ?? decisionsAtStep.durationFactor;
-  const disruptionDurationMinutes = Math.max(
-    0,
-    Math.round(currentStep.disruptionMinutesAtStep * durationMultiplier),
-  );
 
-  const isBaseline = scenario.key === "normal_baseline";
+  // Keep active disruption clock strictly bounded within scenario simulation clock T+N
+  const disruptionDurationMinutes =
+    isBaseline || boundedStepIndex === 0
+      ? 0
+      : clamp(
+          Math.round(currentStep.elapsedMinutes * durationMultiplier),
+          0,
+          currentStep.elapsedMinutes,
+        );
+
+  const projectedTotalDurationMinutes = isBaseline
+    ? 0
+    : Math.max(
+        disruptionDurationMinutes,
+        Math.round(lastStepElapsed * durationMultiplier),
+      );
+
   const progressFraction = maxStep > 0 ? boundedStepIndex / maxStep : 1;
   const recoveryProgressPct = isBaseline
     ? 100
-    : clamp(
-        Math.round(
-          progressFraction * 72 +
-            (boundedStepIndex >= 2 ? decisionsAtStep.recoveryBoostPct : 0),
-        ),
-        0,
-        100,
-      );
+    : boundedStepIndex === 0
+      ? 0
+      : clamp(
+          Math.round(
+            progressFraction * 72 +
+              (boundedStepIndex >= 2 ? decisionsAtStep.recoveryBoostPct : 0),
+          ),
+          0,
+          100,
+        );
 
-  const estimatedRecoveryMinutes = isBaseline
-    ? 0
-    : Math.max(0, Math.round((100 - recoveryProgressPct) * 0.45));
+  const estimatedRecoveryMinutes =
+    isBaseline || boundedStepIndex >= maxStep
+      ? 0
+      : boundedStepIndex === 0
+        ? projectedTotalDurationMinutes
+        : Math.max(0, projectedTotalDurationMinutes - disruptionDurationMinutes);
 
   const resolvedCheckpointCount = scenario.checkpoints.filter(
     (c) =>
@@ -304,16 +325,34 @@ export function evaluateSimulationFrame(
   const responseDelayMinutes = isBaseline
     ? 0
     : decisionsAtStep.coordinationTimeMinutes > 0
-      ? Math.round(decisionsAtStep.coordinationTimeMinutes / Math.max(1, resolvedCheckpointCount))
-      : currentStep.disruptionMinutesAtStep > 0
+      ? Math.round(
+          decisionsAtStep.coordinationTimeMinutes /
+            Math.max(1, resolvedCheckpointCount),
+        )
+      : boundedStepIndex > 0
         ? 18
         : 0;
 
+  // Continuity score (0-100):
+  // Neutral pre-incident steady state (T+00 / normal_baseline) holds full 18 readiness pts (100/100).
+  // Once disruption begins, 18 pts depend dynamically on human response coordination & fallback choices (0-18).
+  const isNeutralBaseline =
+    isBaseline ||
+    (boundedStepIndex === 0 &&
+      currentStep.affectedUsersCount === 0 &&
+      currentStep.availabilityPenaltyPct === 0);
+  const decisionBonusMax = 18;
+  const decisionBonusPoints = isNeutralBaseline
+    ? decisionBonusMax
+    : resolvedCheckpointCount === 0
+      ? 0
+      : clamp(Math.round((decisionsAtStep.continuityBonus / 24) * decisionBonusMax), 0, decisionBonusMax);
+
   const continuityScore = clamp(
     Math.round(
-      campusHealthPct * 0.52 +
-        serviceAvailabilityPct * 0.30 +
-        decisionsAtStep.continuityBonus * 0.65,
+      campusHealthPct * 0.50 +
+        serviceAvailabilityPct * 0.32 +
+        decisionBonusPoints,
     ),
     0,
     100,
@@ -340,11 +379,16 @@ export function evaluateSimulationFrame(
     campusHealthPct,
     serviceAvailabilityPct,
     affectedFictionalUsers,
+    elapsedSimulationMinutes: currentStep.elapsedMinutes,
+    disruptionDurationMinutes,
+    projectedTotalDurationMinutes,
     estimatedRecoveryMinutes,
     responseDelayMinutes,
-    disruptionDurationMinutes,
     recoveryProgressPct,
     continuityScore,
+    decisionBonusPoints,
+    decisionBonusMax,
+    isNeutralBaseline,
   };
 
   return {
@@ -422,6 +466,7 @@ export function computeOutcomeComparison(
 
     series.push({
       timeLabel: baseFrame.currentStep.timeLabel,
+      elapsedMinutes: baseFrame.currentStep.elapsedMinutes,
       stepIndex: i,
       baselineHealthPct: baseFrame.metrics.campusHealthPct,
       guidedHealthPct: guidedFrame.metrics.campusHealthPct,
@@ -441,9 +486,20 @@ export function computeOutcomeComparison(
     guidedMap,
   );
 
-  const healthGainPct =
+  const healthGainPercentagePoints =
     guidedFinalFrame.metrics.campusHealthPct -
     baselineFinalFrame.metrics.campusHealthPct;
+  const healthRelativeLiftPct =
+    baselineFinalFrame.metrics.campusHealthPct > 0
+      ? Math.round(
+          (healthGainPercentagePoints /
+            baselineFinalFrame.metrics.campusHealthPct) *
+            100,
+        )
+      : null;
+  const availabilityGainPercentagePoints =
+    guidedFinalFrame.metrics.serviceAvailabilityPct -
+    baselineFinalFrame.metrics.serviceAvailabilityPct;
   const recoveryMinutesSaved =
     baselineFinalFrame.metrics.disruptionDurationMinutes -
     guidedFinalFrame.metrics.disruptionDurationMinutes;
@@ -468,21 +524,25 @@ export function computeOutcomeComparison(
 
   const formulaNotes = [
     "Campus Health (%) = weighted average across 9 synthetic facilities (Healthy=100, Restored=96, Recovering=76, Attention Required=62, Disrupted=28).",
-    "Continuity Score (0–100) = clamp(round(0.52 × Campus Health + 0.30 × Service Availability + 0.65 × Mean Decision Continuity Bonus), 0, 100).",
-    "Disruption Duration (min) = round(Scenario Step Elapsed Disruption × Mean Selected Decision Duration Factor [0.45–1.00]).",
-    "Peak Affected Fictional Users = max across steps of round(Snapshot Affected Users × Strategy Impact Factor); snapshots never double-count cumulative steps.",
-    "Notice: all impact coefficients and timing constants are illustrative educational assumptions for emergency tabletop comparison, not empirical network measurements.",
+    "Continuity Score (0–100) = clamp(round(0.50 × Campus Health + 0.32 × Service Availability + Decision Bonus [0–18 pts]), 0, 100).",
+    "Decision Continuity Bonus (0–18 pts): neutral steady-state holds 18/18 pts prior to onset; drops to 0 under unmitigated disruption; recovers proportionally (0–18 pts) from option continuityBonus weights [0–24].",
+    "Active Disruption Duration (min) = clamp(round(Simulation Clock T+min × Mean Selected Duration Factor [0.45–1.00]), 0, T+min), so active disruption never exceeds scenario elapsed clock.",
+    "Comparison Deltas use percentage points (pp = selected% − baseline%); relative uplift (%) is reported separately only where baseline > 0.",
+    "Notice: all impact coefficients, fictional populations, and coordination timing constants are illustrative educational assumptions for emergency tabletop comparison, not live empirical measurements.",
   ];
 
   return {
     baselineFinal: baselineFinalFrame.metrics,
     selectedFinal: guidedFinalFrame.metrics,
-    healthGainPct,
+    healthGainPercentagePoints,
+    healthRelativeLiftPct,
+    availabilityGainPercentagePoints,
     recoveryMinutesSaved,
     affectedUsersReduced,
     continuityGainPoints,
     series,
     selectedStrategySummary,
+    hasUserChoices: hasAnyUserChoice,
     formulaNotes,
   };
 }

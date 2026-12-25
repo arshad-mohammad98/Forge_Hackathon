@@ -23,8 +23,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Campus communications and registrar workflows operating on standard schedule.",
     roleSummary:
       "Coordinates campus-wide announcements, continuity decisions, and parent/student advisories.",
-    isoX: 480,
-    isoY: 148,
+    isoX: 500,
+    isoY: 110,
     footprintType: "tower",
   },
   {
@@ -44,8 +44,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Simulated campus wireless onboarding and captive help desk operating within baseline capacity.",
     roleSummary:
       "Supports onboarding announcements and student hostel/library wireless sign-in continuity.",
-    isoX: 245,
-    isoY: 214,
+    isoX: 265,
+    isoY: 178,
     footprintType: "relay",
   },
   {
@@ -65,8 +65,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Helpdesk dispatch and identity verification support operating normally.",
     roleSummary:
       "Central team coordinating verification guidance, status notices, and service fallback plans.",
-    isoX: 705,
-    isoY: 212,
+    isoX: 735,
+    isoY: 178,
     footprintType: "hub",
   },
   {
@@ -92,8 +92,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Scheduled lectures, faculty sign-in, and course notice feeds operating smoothly.",
     roleSummary:
       "Largest student and faculty concentration during daytime academic hours.",
-    isoX: 480,
-    isoY: 274,
+    isoX: 500,
+    isoY: 248,
     footprintType: "hall",
   },
   {
@@ -113,8 +113,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Study terminals, repository lookups, and library desk check-ins operating normally.",
     roleSummary:
       "High volume of shared kiosks where suspicious links and account-safety flyers reach students rapidly.",
-    isoX: 230,
-    isoY: 334,
+    isoX: 215,
+    isoY: 290,
     footprintType: "library",
   },
   {
@@ -134,8 +134,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Departmental collaboration portals and project approvals running cleanly.",
     roleSummary:
       "Hosts targeted grant and conference phishing lures directed at research staff.",
-    isoX: 745,
-    isoY: 334,
+    isoX: 785,
+    isoY: 290,
     footprintType: "research",
   },
   {
@@ -155,8 +155,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Evening lab reservations and practical workstation sessions active.",
     roleSummary:
       "Lab sign-in patterns often reveal shared kiosk sign-in fatigue or after-hours lockouts first.",
-    isoX: 400,
-    isoY: 412,
+    isoX: 385,
+    isoY: 378,
     footprintType: "lab",
   },
   {
@@ -176,8 +176,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Examination roster verification and standby proctor packs healthy.",
     roleSummary:
       "Time-critical academic service where minutes saved directly reduce candidate anxiety.",
-    isoX: 625,
-    isoY: 424,
+    isoX: 645,
+    isoY: 378,
     footprintType: "exam",
   },
   {
@@ -197,8 +197,8 @@ export const CAMPUS_FACILITIES: readonly CampusFacilityDefinition[] = [
       "Residential notice screens and hostel support channels running smoothly.",
     roleSummary:
       "Evening residential hub where urgent campus SMS/email advisories prevent student panic.",
-    isoX: 245,
-    isoY: 468,
+    isoX: 244,
+    isoY: 404,
     footprintType: "hostel",
   },
 ];
@@ -1403,6 +1403,7 @@ export const DIGITAL_TWIN_SCENARIOS: Record<
             availabilityRecoveryBoostPct: 0,
             facilityPatches: {
               computer_lab: { state: "recovering", statusSummary: "Resolving morning lockouts manually", operationalImpact: "Practical class shortened", recommendedAction: "Use pre-class targeted check", loadPct: 76 },
+              academic_block: { state: "restored", statusSummary: "Morning lecture check-in flow settled", operationalImpact: "Early delay over", recommendedAction: "Prefer targeted prompt", loadPct: 46 },
               central_library: { state: "restored", statusSummary: "Shared kiosks clear after morning refresh", operationalImpact: "Resolved", recommendedAction: "None", loadPct: 44 },
               it_services_centre: { state: "attention_required", statusSummary: "Ad-hoc unlock tickets open", operationalImpact: "Delayed ticket SLA", recommendedAction: "Adopt supervisor alert", loadPct: 72 },
             },

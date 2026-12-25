@@ -80,9 +80,21 @@ test("evaluateSimulationFrame is deterministic and stays cleanly bounded on out-
 });
 
 test("Auto-pause checkpoints fire reliably and proactive choices beat delayed baseline", () => {
+  const step0 = engineMod.evaluateSimulationFrame("phishing_awareness", 0, {});
+  assert.equal(step0.metrics.isNeutralBaseline, true);
+  assert.equal(step0.metrics.campusHealthPct, 100);
+  assert.equal(step0.metrics.serviceAvailabilityPct, 100);
+  assert.equal(step0.metrics.continuityScore, 100);
+  assert.equal(step0.metrics.decisionBonusPoints, step0.metrics.decisionBonusMax);
+  assert.equal(step0.metrics.disruptionDurationMinutes, 0);
+
   const frameAtCkpt = engineMod.evaluateSimulationFrame("exam_disruption", 2, {});
   assert.ok(frameAtCkpt.pendingCheckpoint !== null);
   assert.equal(frameAtCkpt.pendingCheckpoint.id, "exam_ckpt_1");
+  assert.ok(
+    frameAtCkpt.metrics.disruptionDurationMinutes <=
+      frameAtCkpt.metrics.elapsedSimulationMinutes,
+  );
 
   const resolvedFrame = engineMod.evaluateSimulationFrame("exam_disruption", 2, {
     exam_ckpt_1: "exam_1_offline_packs",
@@ -101,8 +113,11 @@ test("Auto-pause checkpoints fire reliably and proactive choices beat delayed ba
   assert.ok(proactiveComp.recoveryMinutesSaved > 0);
   assert.ok(proactiveComp.affectedUsersReduced > 0);
   assert.ok(proactiveComp.continuityGainPoints > 0);
+  assert.ok(proactiveComp.healthGainPercentagePoints > 0);
+  assert.ok(proactiveComp.series.every((pt, idx, arr) => idx === 0 || pt.elapsedMinutes > arr[idx - 1].elapsedMinutes));
   assert.equal(delayedComp.recoveryMinutesSaved, 0);
   assert.equal(delayedComp.continuityGainPoints, 0);
+  assert.equal(delayedComp.healthGainPercentagePoints, 0);
 });
 
 test("pruneFutureDecisions removes abandoned future decisions on rewind without mutating past ones", () => {
@@ -164,6 +179,11 @@ test("Exhaustive decision combinations stay bounded and best path dominates base
         assert.ok(frame.metrics.continuityScore >= 0 && frame.metrics.continuityScore <= 100);
         assert.ok(frame.metrics.affectedFictionalUsers >= 0 && frame.metrics.affectedFictionalUsers <= totalUsers);
         assert.ok(frame.metrics.disruptionDurationMinutes >= 0);
+        assert.ok(
+          frame.metrics.disruptionDurationMinutes <=
+            frame.metrics.elapsedSimulationMinutes,
+          `${key} step ${stepIdx}: disruption (${frame.metrics.disruptionDurationMinutes}) > elapsed (${frame.metrics.elapsedSimulationMinutes})`,
+        );
       }
       const finalFrame = engineMod.evaluateSimulationFrame(key, scenario.steps.length - 1, combo);
       assert.ok(
