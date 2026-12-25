@@ -62,7 +62,12 @@ DEMO_DEPARTMENTS: tuple[str, ...] = (
     "Business Administration",
 )
 
-# 15 fictional student identities (index 0 is the interactive Student persona)
+# 15 fictional student identities distributed to maintain PRIVACY_SMALL_GROUP_THRESHOLD=5 realism:
+# - Computer Science (dept 0): 5 students + 1 faculty = 6 eligible (>=5 threshold -> aggregate analytics visible)
+# - Information Technology (dept 1): 5 students + 1 faculty = 6 eligible (>=5 threshold -> aggregate analytics visible)
+# - Electronics (dept 2): 2 students + 1 faculty = 3 eligible (<5 privacy threshold -> suppressed)
+# - Mechanical (dept 3): 2 students + 1 faculty = 3 eligible (<5 privacy threshold -> suppressed)
+# - Business Administration (dept 4): 1 student + 1 faculty = 2 eligible (<5 privacy threshold -> suppressed)
 _STUDENT_FIXTURES: tuple[tuple[str, int, str, str, str], ...] = (
     ("Aarav Mehta", 0, "CGDEMO-CS-101", "B.Tech Computer Science", "3rd Year"),
     ("Nisha Kulkarni", 1, "CGDEMO-IT-102", "B.Tech Information Technology", "2nd Year"),
@@ -71,14 +76,14 @@ _STUDENT_FIXTURES: tuple[tuple[str, int, str, str, str], ...] = (
     ("Kabir Nair", 4, "CGDEMO-BA-105", "BBA Analytics", "1st Year"),
     ("Divya Menon", 0, "CGDEMO-CS-106", "M.Sc. Computer Science", "1st Year"),
     ("Siddharth Joshi", 1, "CGDEMO-IT-107", "B.Tech Information Technology", "3rd Year"),
-    ("Meera Verma", 2, "CGDEMO-EC-108", "B.E. Electronics", "3rd Year"),
-    ("Ishaan Banerjee", 3, "CGDEMO-ME-109", "B.Tech Mechanical Engineering", "4th Year"),
-    ("Tanvi Rao", 4, "CGDEMO-BA-110", "MBA Operations", "2nd Year"),
+    ("Meera Verma", 0, "CGDEMO-CS-108", "B.Tech Computer Science", "3rd Year"),
+    ("Ishaan Banerjee", 1, "CGDEMO-IT-109", "B.Tech Information Technology", "4th Year"),
+    ("Tanvi Rao", 3, "CGDEMO-ME-110", "B.Tech Mechanical Engineering", "2nd Year"),
     ("Pranav Chatterjee", 0, "CGDEMO-CS-111", "B.Tech Computer Science", "2nd Year"),
     ("Shreya Sinha", 1, "CGDEMO-IT-112", "B.Tech Information Technology", "4th Year"),
     ("Devansh Malhotra", 2, "CGDEMO-EC-113", "M.Tech Embedded Systems", "1st Year"),
-    ("Kavya Hegde", 3, "CGDEMO-ME-114", "B.Tech Mechanical Engineering", "1st Year"),
-    ("Nikhil Bose", 4, "CGDEMO-BA-115", "BBA Finance", "3rd Year"),
+    ("Kavya Hegde", 0, "CGDEMO-CS-114", "B.Sc. Computer Science", "1st Year"),
+    ("Nikhil Bose", 1, "CGDEMO-IT-115", "B.Tech Information Technology", "3rd Year"),
 )
 
 # 5 fictional faculty identities (index 0 is the interactive Faculty persona)
@@ -1341,10 +1346,11 @@ def seed_workspace_activity_data(
     seed_demo_security_monitoring(db, institution_id=inst.id, now=current_now)
 
     # Synthetic sample awareness progress & quiz history for isolated demo demonstrations (M9)
-    # Primary student (`students[0]`, Aarav Mehta) starts with `qr_safety` attempted cleanly (4/6, missing 2 topics)
-    # so personalized recommendations explain why QR safety is highlighted, while keeping `phishing` ready for live lesson/quiz demo.
-    demo_quiz_learners = list(students[:7]) + list(faculty_users[:2])
-    if len(students) >= 7:
+    # - Primary student (`students[0]`, Aarav Mehta, CS) starts with `qr_safety` passed (4/6, missing 2 topics)
+    #   so personalized explanations highlight why QR safety is surfaced, keeping `phishing` ready for live Judge test.
+    # - Computer Science (6/6 participating) and Information Technology (5/6 participating) meet the >=5 group
+    #   privacy threshold cleanly while Electronics (1/3 participating) remains suppressed (<5 threshold).
+    if len(students) >= 15 and len(faculty_users) >= 2:
         db.add(
             AwarenessModuleProgress(
                 institution_id=inst.id,
@@ -1382,45 +1388,83 @@ def seed_workspace_activity_data(
             )
         )
 
-    for idx_u, learner in enumerate(demo_quiz_learners[1:], start=1):
-        for slug, score_val, missed_list in (
-            ("phishing", 5 if idx_u % 2 == 0 else 4, ["Lookalike domains"]),
-            ("passwords", 6 if idx_u % 3 == 0 else 5, [] if idx_u % 3 == 0 else ["Password managers"]),
-            ("upi_payments", 4 if idx_u < 5 else 5, ["UPI collect request trap"] if idx_u < 5 else []),
-        ):
-            pct_val = round((score_val / 6.0) * 100.0, 1)
-            db.add(
-                AwarenessModuleProgress(
-                    institution_id=inst.id,
-                    user_id=learner.id,
-                    module_slug=slug,
-                    lesson_completed=True,
-                    lesson_completed_at=current_now - timedelta(days=idx_u + 1),
-                    best_score=score_val,
-                    latest_score=score_val,
-                    total_questions=6,
-                    attempt_count=1,
-                    passed=score_val >= 4,
-                    missed_topics_json=missed_list,
-                )
-            )
-            sample_answers = [
-                {"question_id": f"{slug}_s{q_i}", "is_correct": q_i < score_val, "topic_tag": missed_list[0] if (missed_list and q_i >= score_val) else "Verified safety"}
-                for q_i in range(6)
+        # CS remaining 5 learners (students[5, 7, 10, 13], faculty_users[0]) +
+        # IT 5 learners (students[1, 6, 8, 11], faculty_users[1]; students[14] unstarted for realism) +
+        # EC 1 learner (students[2] -> proves <5 department stays privacy-suppressed even with activity)
+        peer_learners = [
+            students[5],
+            students[7],
+            students[10],
+            students[13],
+            faculty_users[0],
+            students[1],
+            students[6],
+            students[8],
+            students[11],
+            faculty_users[1],
+            students[2],
+        ]
+        for idx_u, learner in enumerate(peer_learners, start=1):
+            tracks: list[tuple[str, int, list[str]]] = [
+                ("phishing", 6 if idx_u % 3 == 0 else (5 if idx_u % 2 == 0 else 4), [] if idx_u % 3 == 0 else ["Lookalike domains"]),
+                ("passwords", 6 if idx_u % 2 == 1 else 5, [] if idx_u % 2 == 1 else ["Password managers"]),
+                ("upi_payments", 5 if idx_u % 4 == 0 else (4 if idx_u % 3 != 0 else 3), [] if idx_u % 4 == 0 else ["UPI collect request trap"]),
             ]
-            db.add(
-                AwarenessQuizAttempt(
-                    institution_id=inst.id,
-                    user_id=learner.id,
-                    module_slug=slug,
-                    submission_idempotency_key=f"demo-seed-{idx_u}-{slug}",
-                    score=score_val,
-                    total_questions=6,
-                    score_pct=pct_val,
-                    passed=score_val >= 4,
-                    answers_json=sample_answers,
-                    submitted_at=current_now - timedelta(days=idx_u + 1),
+            for slug, score_val, missed_list in tracks:
+                pct_val = round((score_val / 6.0) * 100.0, 1)
+                db.add(
+                    AwarenessModuleProgress(
+                        institution_id=inst.id,
+                        user_id=learner.id,
+                        module_slug=slug,
+                        lesson_completed=True,
+                        lesson_completed_at=current_now - timedelta(days=idx_u + 1),
+                        best_score=score_val,
+                        latest_score=score_val,
+                        total_questions=6,
+                        attempt_count=1,
+                        passed=score_val >= 4,
+                        missed_topics_json=missed_list,
+                    )
                 )
-            )
+                sample_answers = [
+                    {
+                        "question_id": f"{slug}_s{q_i}",
+                        "is_correct": q_i < score_val,
+                        "topic_tag": missed_list[0] if (missed_list and q_i >= score_val) else "Verified safety",
+                    }
+                    for q_i in range(6)
+                ]
+                db.add(
+                    AwarenessQuizAttempt(
+                        institution_id=inst.id,
+                        user_id=learner.id,
+                        module_slug=slug,
+                        submission_idempotency_key=f"demo-seed-{idx_u}-{slug}",
+                        score=score_val,
+                        total_questions=6,
+                        score_pct=pct_val,
+                        passed=score_val >= 4,
+                        answers_json=sample_answers,
+                        submitted_at=current_now - timedelta(days=idx_u + 1),
+                    )
+                )
+            # Varied incomplete modules (lesson read without quiz attempt yet) for half the cohort
+            if idx_u % 2 == 0:
+                db.add(
+                    AwarenessModuleProgress(
+                        institution_id=inst.id,
+                        user_id=learner.id,
+                        module_slug="mfa" if idx_u % 4 == 0 else "social_engineering",
+                        lesson_completed=True,
+                        lesson_completed_at=current_now - timedelta(days=idx_u),
+                        best_score=None,
+                        latest_score=None,
+                        total_questions=6,
+                        attempt_count=0,
+                        passed=False,
+                        missed_topics_json=[],
+                    )
+                )
 
     db.flush()

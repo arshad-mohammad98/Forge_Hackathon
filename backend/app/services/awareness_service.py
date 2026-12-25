@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -510,19 +511,78 @@ def _get_or_create_progress(
         )
     )
     if prog is None:
-        prog = AwarenessModuleProgress(
-            institution_id=user.institution_id,
-            user_id=user.id,
-            module_slug=spec.slug,
-            lesson_completed=False,
-            total_questions=len(spec.questions),
-            attempt_count=0,
-            passed=False,
-            missed_topics_json=[],
-        )
-        db.add(prog)
-        db.flush()
+        try:
+            with db.begin_nested():
+                prog = AwarenessModuleProgress(
+                    institution_id=user.institution_id,
+                    user_id=user.id,
+                    module_slug=spec.slug,
+                    lesson_completed=False,
+                    total_questions=len(spec.questions),
+                    attempt_count=0,
+                    passed=False,
+                    missed_topics_json=[],
+                )
+                db.add(prog)
+                db.flush()
+        except IntegrityError:
+            prog = db.scalar(
+                select(AwarenessModuleProgress).where(
+                    AwarenessModuleProgress.user_id == user.id,
+                    AwarenessModuleProgress.module_slug == spec.slug,
+                )
+            )
+            if prog is None:
+                raise
     return prog
+
+
+def _build_duplicate_quiz_response(
+    db: Session,
+    *,
+    user: User,
+    spec: AwarenessModuleSpec,
+    prior: AwarenessQuizAttempt,
+    q_map: dict[str, Any],
+) -> QuizSubmitResponse:
+    prog = _get_or_create_progress(db, user=user, spec=spec)
+    feedback_prior: list[QuestionFeedbackItem] = []
+    missed_prior: list[str] = []
+    for entry in prior.answers_json or []:
+        qid = str(entry.get("question_id", ""))
+        q_spec = q_map.get(qid)
+        if not q_spec:
+            continue
+        sel = str(entry.get("selected_option_id", ""))
+        ok = sel == q_spec.correct_option_id
+        if not ok:
+            missed_prior.append(q_spec.topic_tag)
+        feedback_prior.append(
+            QuestionFeedbackItem(
+                question_id=qid,
+                prompt=q_spec.prompt,
+                topic_tag=q_spec.topic_tag,
+                selected_option_id=sel,
+                correct_option_id=q_spec.correct_option_id,
+                is_correct=ok,
+                explanation=q_spec.explanation,
+            )
+        )
+    return QuizSubmitResponse(
+        attempt_id=prior.id,
+        module_slug=spec.slug,
+        score=prior.score,
+        total_questions=prior.total_questions,
+        score_pct=round(prior.score_pct, 1),
+        passed=prior.passed,
+        pass_threshold_label=f"At least {int(-(-len(spec.questions) * PASS_SCORE_RATIO // 1))} of {len(spec.questions)} correct (>= 65%)",
+        duplicate_prevented=True,
+        best_score=prog.best_score or prior.score,
+        attempt_count=prog.attempt_count,
+        missed_topics=list(dict.fromkeys(missed_prior)),
+        newly_unlocked_achievements=[],
+        feedback=feedback_prior,
+    )
 
 
 def complete_module_lesson(
@@ -618,43 +678,8 @@ def submit_module_quiz(
             )
         )
         if prior is not None:
-            prog = _get_or_create_progress(db, user=user, spec=spec)
-            feedback_prior: list[QuestionFeedbackItem] = []
-            missed_prior: list[str] = []
-            for entry in prior.answers_json or []:
-                qid = str(entry.get("question_id", ""))
-                q_spec = q_map.get(qid)
-                if not q_spec:
-                    continue
-                sel = str(entry.get("selected_option_id", ""))
-                ok = sel == q_spec.correct_option_id
-                if not ok:
-                    missed_prior.append(q_spec.topic_tag)
-                feedback_prior.append(
-                    QuestionFeedbackItem(
-                        question_id=qid,
-                        prompt=q_spec.prompt,
-                        topic_tag=q_spec.topic_tag,
-                        selected_option_id=sel,
-                        correct_option_id=q_spec.correct_option_id,
-                        is_correct=ok,
-                        explanation=q_spec.explanation,
-                    )
-                )
-            return QuizSubmitResponse(
-                attempt_id=prior.id,
-                module_slug=spec.slug,
-                score=prior.score,
-                total_questions=prior.total_questions,
-                score_pct=round(prior.score_pct, 1),
-                passed=prior.passed,
-                pass_threshold_label=f"At least {int(-(-len(spec.questions) * PASS_SCORE_RATIO // 1))} of {len(spec.questions)} correct (>= 65%)",
-                duplicate_prevented=True,
-                best_score=prog.best_score or prior.score,
-                attempt_count=prog.attempt_count,
-                missed_topics=list(dict.fromkeys(missed_prior)),
-                newly_unlocked_achievements=[],
-                feedback=feedback_prior,
+            return _build_duplicate_quiz_response(
+                db, user=user, spec=spec, prior=prior, q_map=q_map
             )
 
     submitted_by_q: dict[str, str] = {}
@@ -741,7 +766,24 @@ def submit_module_quiz(
         answers_json=answers_record,
         submitted_at=now,
     )
-    db.add(attempt)
+    try:
+        with db.begin_nested():
+            db.add(attempt)
+            db.flush()
+    except IntegrityError:
+        if payload.idempotency_key:
+            prior = db.scalar(
+                select(AwarenessQuizAttempt).where(
+                    AwarenessQuizAttempt.user_id == user.id,
+                    AwarenessQuizAttempt.module_slug == spec.slug,
+                    AwarenessQuizAttempt.submission_idempotency_key == payload.idempotency_key,
+                )
+            )
+            if prior is not None:
+                return _build_duplicate_quiz_response(
+                    db, user=user, spec=spec, prior=prior, q_map=q_map
+                )
+        raise
 
     prog = _get_or_create_progress(db, user=user, spec=spec)
     # Submitting and completing the quiz assumes module engagement; keep lesson_completed independent
