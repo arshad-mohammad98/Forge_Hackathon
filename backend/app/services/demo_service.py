@@ -23,6 +23,9 @@ from app.models import (
     AdminInvitation,
     ApprovalDecision,
     AuditLog,
+    AwarenessModuleProgress,
+    AwarenessPreference,
+    AwarenessQuizAttempt,
     DemoWorkspace,
     Department,
     EmailVerificationToken,
@@ -235,6 +238,9 @@ def cleanup_expired_demo_workspaces(
         )
 
         # Delete strictly in child-to-parent order because FKs use RESTRICT.
+        db.execute(delete(AwarenessQuizAttempt).where(AwarenessQuizAttempt.institution_id == inst_id))
+        db.execute(delete(AwarenessModuleProgress).where(AwarenessModuleProgress.institution_id == inst_id))
+        db.execute(delete(AwarenessPreference).where(AwarenessPreference.institution_id == inst_id))
         db.execute(delete(ApprovalDecision).where(ApprovalDecision.institution_id == inst_id))
         db.execute(delete(ResponseRecommendation).where(ResponseRecommendation.institution_id == inst_id))
         db.execute(delete(InvestigationEvidence).where(InvestigationEvidence.institution_id == inst_id))
@@ -686,6 +692,9 @@ def reset_demo_workspace(
     )
 
     # Clear transactional tables for this isolated workspace only.
+    db.execute(delete(AwarenessQuizAttempt).where(AwarenessQuizAttempt.institution_id == inst_id))
+    db.execute(delete(AwarenessModuleProgress).where(AwarenessModuleProgress.institution_id == inst_id))
+    db.execute(delete(AwarenessPreference).where(AwarenessPreference.institution_id == inst_id))
     db.execute(delete(ApprovalDecision).where(ApprovalDecision.institution_id == inst_id))
     db.execute(delete(ResponseRecommendation).where(ResponseRecommendation.institution_id == inst_id))
     db.execute(delete(InvestigationEvidence).where(InvestigationEvidence.institution_id == inst_id))

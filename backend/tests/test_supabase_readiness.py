@@ -152,6 +152,9 @@ def test_offline_alembic_postgresql_sql_generation_covers_all_tables() -> None:
         "monitoring_workspaces",
         "monitoring_exposures",
         "monitoring_events",
+        "awareness_module_progress",
+        "awareness_quiz_attempts",
+        "awareness_preferences",
     ]
     for tbl in expected_tables:
         assert f"CREATE TABLE {tbl}" in sql_text

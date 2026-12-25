@@ -21,6 +21,8 @@ from app.core.security import hash_password
 from app.models import (
     AccountStatus,
     AnomalyStatus,
+    AwarenessModuleProgress,
+    AwarenessQuizAttempt,
     Department,
     Incident,
     IncidentCounter,
@@ -1337,4 +1339,88 @@ def seed_workspace_activity_data(
                 ip_address="192.0.2.5",
             )
     seed_demo_security_monitoring(db, institution_id=inst.id, now=current_now)
+
+    # Synthetic sample awareness progress & quiz history for isolated demo demonstrations (M9)
+    # Primary student (`students[0]`, Aarav Mehta) starts with `qr_safety` attempted cleanly (4/6, missing 2 topics)
+    # so personalized recommendations explain why QR safety is highlighted, while keeping `phishing` ready for live lesson/quiz demo.
+    demo_quiz_learners = list(students[:7]) + list(faculty_users[:2])
+    if len(students) >= 7:
+        db.add(
+            AwarenessModuleProgress(
+                institution_id=inst.id,
+                user_id=students[0].id,
+                module_slug="qr_safety",
+                lesson_completed=True,
+                lesson_completed_at=current_now - timedelta(days=3),
+                best_score=4,
+                latest_score=4,
+                total_questions=6,
+                attempt_count=1,
+                passed=True,
+                missed_topics_json=["QR link preview", "Fake Wi-Fi QR poster"],
+            )
+        )
+        db.add(
+            AwarenessQuizAttempt(
+                institution_id=inst.id,
+                user_id=students[0].id,
+                module_slug="qr_safety",
+                submission_idempotency_key="demo-seed-s0-qr",
+                score=4,
+                total_questions=6,
+                score_pct=66.7,
+                passed=True,
+                answers_json=[
+                    {"question_id": "qr_q1", "selected_option_id": "false", "is_correct": True, "topic_tag": "Receive vs pay QR"},
+                    {"question_id": "qr_q2", "selected_option_id": "b", "is_correct": True, "topic_tag": "Poster sticker tampering"},
+                    {"question_id": "qr_q3", "selected_option_id": "a", "is_correct": False, "topic_tag": "QR link preview"},
+                    {"question_id": "qr_q4", "selected_option_id": "a", "is_correct": True, "topic_tag": "Merchant name check"},
+                    {"question_id": "qr_q5", "selected_option_id": "false", "is_correct": True, "topic_tag": "QR login scams"},
+                    {"question_id": "qr_q6", "selected_option_id": "a", "is_correct": False, "topic_tag": "Fake Wi-Fi QR poster"},
+                ],
+                submitted_at=current_now - timedelta(days=3),
+            )
+        )
+
+    for idx_u, learner in enumerate(demo_quiz_learners[1:], start=1):
+        for slug, score_val, missed_list in (
+            ("phishing", 5 if idx_u % 2 == 0 else 4, ["Lookalike domains"]),
+            ("passwords", 6 if idx_u % 3 == 0 else 5, [] if idx_u % 3 == 0 else ["Password managers"]),
+            ("upi_payments", 4 if idx_u < 5 else 5, ["UPI collect request trap"] if idx_u < 5 else []),
+        ):
+            pct_val = round((score_val / 6.0) * 100.0, 1)
+            db.add(
+                AwarenessModuleProgress(
+                    institution_id=inst.id,
+                    user_id=learner.id,
+                    module_slug=slug,
+                    lesson_completed=True,
+                    lesson_completed_at=current_now - timedelta(days=idx_u + 1),
+                    best_score=score_val,
+                    latest_score=score_val,
+                    total_questions=6,
+                    attempt_count=1,
+                    passed=score_val >= 4,
+                    missed_topics_json=missed_list,
+                )
+            )
+            sample_answers = [
+                {"question_id": f"{slug}_s{q_i}", "is_correct": q_i < score_val, "topic_tag": missed_list[0] if (missed_list and q_i >= score_val) else "Verified safety"}
+                for q_i in range(6)
+            ]
+            db.add(
+                AwarenessQuizAttempt(
+                    institution_id=inst.id,
+                    user_id=learner.id,
+                    module_slug=slug,
+                    submission_idempotency_key=f"demo-seed-{idx_u}-{slug}",
+                    score=score_val,
+                    total_questions=6,
+                    score_pct=pct_val,
+                    passed=score_val >= 4,
+                    answers_json=sample_answers,
+                    submitted_at=current_now - timedelta(days=idx_u + 1),
+                )
+            )
+
     db.flush()
