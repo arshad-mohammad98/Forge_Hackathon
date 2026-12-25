@@ -12,23 +12,24 @@ import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import {
   Activity,
-  AlertTriangle,
   ArrowRight,
   Bot,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Clock3,
-  Compass,
-  Gauge,
+  History,
   LayoutGrid,
   List,
+  MonitorPlay,
   Network,
   Pause,
   Play,
   RotateCcw,
   ShieldCheck,
   Sparkles,
-  Users,
+  X,
 } from "lucide-react";
 import { cn } from "cn";
 
@@ -36,7 +37,6 @@ import {
   BackendStartupBanner,
   useBackendReadiness,
 } from "@/components/app/backend-startup-banner";
-import { PageHeader } from "@/components/app/page-header";
 import { CardGridSkeleton, PortalErrorState } from "@/components/app/portal-states";
 import { RoleGuard } from "@/components/app/role-guard";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
@@ -55,6 +55,7 @@ import {
   type DigitalTwinContextResponse,
   type DigitalTwinScenarioKey,
 } from "@/lib/api/digital-twin";
+import { useAuth } from "@/lib/auth";
 import {
   fetchWithColdStartRecovery,
   retryBackendConnection,
@@ -66,16 +67,18 @@ import {
   getScenarioDefinition,
   pruneFutureDecisions,
 } from "@/lib/digital-twin/engine";
-import { useAuth } from "@/lib/auth";
 import {
   CAMPUS_FACILITIES,
   DIGITAL_TWIN_SCENARIOS,
   SCENARIO_SELECTION_ORDER,
 } from "@/lib/digital-twin/scenarios";
-import type { CampusNodeId } from "@/lib/digital-twin/types";
-import { TONE_CLASSES } from "@/lib/motion";
+import type {
+  CampusNodeId,
+  SimulationDecisionOption,
+} from "@/lib/digital-twin/types";
 
 import { CampusMapSvg } from "./campus-map-svg";
+import { DecisionContextPanel } from "./decision-context-panel";
 import { FacilityInspectorDrawer } from "./facility-inspector-drawer";
 import { HEALTH_VISUALS, severityBadgeVariant } from "./status-helpers";
 
@@ -134,9 +137,8 @@ function DigitalTwinWorkbenchSession() {
       ? (rawM7Param as MonitoringScenarioKey)
       : null;
 
-  const [contextData, setContextData] = useState<DigitalTwinContextResponse | null>(
-    null,
-  );
+  const [contextData, setContextData] =
+    useState<DigitalTwinContextResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
@@ -156,9 +158,45 @@ function DigitalTwinWorkbenchSession() {
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [viewMode, setViewMode] = useState<"map" | "list">("map");
   const [guidedActive, setGuidedActive] = useState(false);
+  const [scenarioMenuOpen, setScenarioMenuOpen] = useState(false);
+  const [presentationMode, setPresentationMode] = useState(false);
+  const [showEventHistory, setShowEventHistory] = useState(false);
+  const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
+  const [sideTab, setSideTab] = useState<"inspector" | "decision">("inspector");
+  const [lastDecisionFeedback, setLastDecisionFeedback] = useState<{
+    optionLabel: string;
+    consequenceSummary: string;
+  } | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   const auditedRunKeysRef = useRef<Set<string>>(new Set());
   const auditedCompleteKeysRef = useRef<Set<string>>(new Set());
+
+  // Track responsive small-screen threshold for SVG framing & bottom sheet triggers
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const mql = window.matchMedia("(max-width: 639px)");
+    const update = () => setIsMobileViewport(mql.matches);
+    const frameId = window.requestAnimationFrame(update);
+    mql.addEventListener("change", update);
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      mql.removeEventListener("change", update);
+    };
+  }, []);
+
+  // Escape exits Presentation Mode & closes Scenario popover cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPresentationMode(false);
+        setScenarioMenuOpen(false);
+        setMobileSheetOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const applyLoadedContext = useCallback(
     (res: DigitalTwinContextResponse) => {
@@ -254,17 +292,25 @@ function DigitalTwinWorkbenchSession() {
         decision_label: opts?.decisionLabel ?? null,
         recovery_score: opts?.recoveryScore ?? null,
       }).catch(() => {
-        // Audit logging is advisory telemetry; keep instant simulator UX smooth.
+        // Advisory marker only; keep simulator smooth offline/under rate limit
       });
     },
     [scenarioKey],
   );
 
-  // Clean playback loop: pauses automatically on decision checkpoints, completion, or unmount.
+  // Playback loop: pauses cleanly at checkpoints, completion, or unmount
   useEffect(() => {
     if (!isPlaying) return undefined;
     if (frame.pendingCheckpoint !== null || frame.isCompleted) {
-      const id = window.setTimeout(() => setIsPlaying(false), 0);
+      const id = window.setTimeout(() => {
+        setIsPlaying(false);
+        if (frame.pendingCheckpoint !== null) {
+          setSideTab("decision");
+          if (window.matchMedia("(max-width: 1023px)").matches) {
+            setMobileSheetOpen(true);
+          }
+        }
+      }, 0);
       return () => window.clearTimeout(id);
     }
 
@@ -277,8 +323,11 @@ function DigitalTwinWorkbenchSession() {
       if (nextStep?.flowTargets && nextStep.flowTargets.length > 0) {
         setSelectedNodeId(nextStep.flowTargets[0]);
       }
-      if (nextIndex >= max || nextStep?.checkpointId) {
-        // Defer pause check to next frame check cleanly if pending checkpoint appears
+      if (nextStep?.checkpointId && !selectedChoices[nextStep.checkpointId]) {
+        setSideTab("decision");
+        if (window.matchMedia("(max-width: 1023px)").matches) {
+          setMobileSheetOpen(true);
+        }
       }
     }, delayMs);
 
@@ -290,9 +339,9 @@ function DigitalTwinWorkbenchSession() {
     frame.isCompleted,
     frame.currentStepIndex,
     frame.scenario.steps,
+    selectedChoices,
   ]);
 
-  // Emit completion audit event at most once per scenario run session
   useEffect(() => {
     if (!frame.isCompleted || frame.currentStepIndex === 0) return;
     const runSignature = `${scenarioKey}:${Object.values(selectedChoices).join(",")}`;
@@ -314,9 +363,12 @@ function DigitalTwinWorkbenchSession() {
   const handleSelectScenario = useCallback((nextKey: DigitalTwinScenarioKey) => {
     setIsPlaying(false);
     setGuidedActive(false);
+    setScenarioMenuOpen(false);
     setScenarioKey(nextKey);
     setStepIndex(0);
     setSelectedChoices({});
+    setLastDecisionFeedback(null);
+    setSideTab("inspector");
     setSelectedNodeId(getScenarioDefinition(nextKey).primaryTriggerNode);
   }, []);
 
@@ -324,6 +376,8 @@ function DigitalTwinWorkbenchSession() {
     setIsPlaying(false);
     setStepIndex(0);
     setSelectedChoices({});
+    setLastDecisionFeedback(null);
+    setSideTab("inspector");
     setSelectedNodeId(getScenarioDefinition(scenarioKey).primaryTriggerNode);
   }, [scenarioKey]);
 
@@ -331,6 +385,8 @@ function DigitalTwinWorkbenchSession() {
     logAuditOnce("scenario_replayed");
     setStepIndex(0);
     setSelectedChoices({});
+    setLastDecisionFeedback(null);
+    setSideTab("inspector");
     setSelectedNodeId(getScenarioDefinition(scenarioKey).primaryTriggerNode);
     setIsPlaying(true);
   }, [logAuditOnce, scenarioKey]);
@@ -339,7 +395,10 @@ function DigitalTwinWorkbenchSession() {
     const targetKey: DigitalTwinScenarioKey =
       scenarioKey === "normal_baseline" ? "phishing_awareness" : scenarioKey;
     setScenarioKey(targetKey);
+    setScenarioMenuOpen(false);
     setSelectedChoices({});
+    setLastDecisionFeedback(null);
+    setSideTab("inspector");
     setSelectedNodeId(getScenarioDefinition(targetKey).primaryTriggerNode);
     setGuidedActive(true);
     setStepIndex(1);
@@ -358,6 +417,7 @@ function DigitalTwinWorkbenchSession() {
     if (frame.isCompleted) {
       setStepIndex(0);
       setSelectedChoices({});
+      setLastDecisionFeedback(null);
     } else if (stepIndex === 0) {
       setStepIndex(1);
     }
@@ -369,13 +429,17 @@ function DigitalTwinWorkbenchSession() {
   }, [frame.isCompleted, isPlaying, logAuditOnce, scenarioKey, stepIndex]);
 
   const handleChooseDecision = useCallback(
-    (checkpointId: string, optionId: string, optionLabel: string) => {
-      setSelectedChoices((prev) => ({ ...prev, [checkpointId]: optionId }));
-      logAuditOnce("decision_recorded", {
-        decisionId: optionId,
-        decisionLabel: optionLabel,
+    (checkpointId: string, option: SimulationDecisionOption) => {
+      setSelectedChoices((prev) => ({ ...prev, [checkpointId]: option.id }));
+      setLastDecisionFeedback({
+        optionLabel: option.label,
+        consequenceSummary: `${option.rationale} (Est. duration multiplier ${Math.round(option.durationFactor * 100)}%, cost: ${option.resourceCost}).`,
       });
-      // Advance immediately into the consequence step cleanly and keep running smoothly
+      setMobileSheetOpen(false);
+      logAuditOnce("decision_recorded", {
+        decisionId: option.id,
+        decisionLabel: option.label,
+      });
       setStepIndex((prev) =>
         Math.min(frame.scenario.steps.length - 1, prev + 1),
       );
@@ -384,604 +448,716 @@ function DigitalTwinWorkbenchSession() {
     [frame.scenario.steps.length, logAuditOnce],
   );
 
+  const handleSelectBuilding = useCallback((nodeId: CampusNodeId) => {
+    setSelectedNodeId(nodeId);
+    setSideTab("inspector");
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+      setMobileSheetOpen(true);
+    }
+  }, []);
+
+  const handleStepBackward = useCallback(() => {
+    setIsPlaying(false);
+    const nextIdx = Math.max(0, stepIndex - 1);
+    setSelectedChoices((prev) =>
+      pruneFutureDecisions(scenarioKey, prev, nextIdx),
+    );
+    setStepIndex(nextIdx);
+  }, [scenarioKey, stepIndex]);
+
+  const handleStepForward = useCallback(() => {
+    setIsPlaying(false);
+    const max = frame.scenario.steps.length - 1;
+    const nextIdx = Math.min(max, stepIndex + 1);
+    setStepIndex(nextIdx);
+    const step = frame.scenario.steps[nextIdx];
+    if (step?.checkpointId && !selectedChoices[step.checkpointId]) {
+      setSideTab("decision");
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches) {
+        setMobileSheetOpen(true);
+      }
+    }
+  }, [frame.scenario.steps, selectedChoices, stepIndex]);
+
   const selectedFacility =
     frame.facilities[selectedNodeId] ?? frame.facilities.academic_block;
   const maxStep = Math.max(0, frame.scenario.steps.length - 1);
   const guidedStageLabel = frame.isCompleted
-    ? "Step 4 of 4: Compare outcomes & replay"
+    ? "Step 4 of 4 · Compare & replay"
     : frame.pendingCheckpoint
-      ? "Step 3 of 4: Weigh trade-offs & pick a response"
+      ? "Step 3 of 4 · Make a decision"
       : stepIndex <= 1
-        ? "Step 1 of 4: Watch initial disruption spread"
-        : "Step 2 of 4: Click any building to inspect impact";
+        ? "Step 1 of 4 · Initial alert"
+        : "Step 2 of 4 · Inspect facility";
 
-  return (
-    <RoleGuard allowedRoles={["admin"]}>
-      <div className="space-y-6">
-        <PageHeader
-          title="Campus Digital Twin & Security Resilience Simulator"
-          badge="Campus Digital Twin — Simulated Environment"
-          description="Interactive educational tabletop model for exploring cyber & operational campus disruptions and human response outcomes."
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
+  const activeTabIsDecision =
+    frame.pendingCheckpoint !== null && sideTab === "decision";
+
+  // Chronological event history up to current simulation step
+  const timelineHistory = useMemo(() => {
+    return frame.scenario.steps.slice(0, stepIndex + 1).map((step) => {
+      const ckpt = step.checkpointId
+        ? frame.scenario.checkpoints.find((c) => c.id === step.checkpointId)
+        : null;
+      const chosenId = ckpt ? selectedChoices[ckpt.id] : null;
+      const chosenLabel = chosenId
+        ? ckpt?.options.find((o) => o.id === chosenId)?.label ?? null
+        : null;
+      return {
+        index: step.index,
+        timeLabel: step.timeLabel,
+        title:
+          step.index === stepIndex
+            ? frame.effectiveTitle
+            : step.title,
+        chosenLabel,
+      };
+    });
+  }, [frame.effectiveTitle, frame.scenario, selectedChoices, stepIndex]);
+
+  const metricsBar = (
+    <section
+      aria-label="Simulated campus metrics"
+      className="grid grid-cols-2 gap-2 lg:grid-cols-4"
+      data-testid="compact-metrics-strip"
+    >
+      <div className="rounded-lg border border-border border-t-[3px] border-t-primary bg-surface px-2.5 py-1.5 shadow-sm">
+        <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span className="truncate">Campus health</span>
+          <span className="shrink-0 tabular-nums">Avail {frame.metrics.serviceAvailabilityPct}%</span>
+        </div>
+        <p className="mt-0.5 font-serif text-xl font-normal tabular-nums text-primary-dark sm:text-2xl">
+          {frame.metrics.campusHealthPct}%
+        </p>
+      </div>
+
+      <div className="rounded-lg border border-border border-t-[3px] border-t-amber bg-surface px-2.5 py-1.5 shadow-sm">
+        <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span className="truncate">Affected users</span>
+          <span className="shrink-0 tabular-nums">{frame.currentStep.timeLabel}</span>
+        </div>
+        <p className="mt-0.5 font-serif text-xl font-normal tabular-nums text-amber-dark sm:text-2xl">
+          {frame.metrics.affectedFictionalUsers}
+        </p>
+      </div>
+
+      <div className="rounded-lg border border-border border-t-[3px] border-t-teal bg-surface px-2.5 py-1.5 shadow-sm">
+        <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span className="truncate">Recovery</span>
+          <span className="shrink-0 tabular-nums">
+            {frame.metrics.disruptionDurationMinutes}m
+            {frame.metrics.projectedTotalDurationMinutes > 0
+              ? ` / ~${frame.metrics.projectedTotalDurationMinutes}m`
+              : ""}
+          </span>
+        </div>
+        <p className="mt-0.5 font-serif text-xl font-normal tabular-nums text-teal-dark sm:text-2xl">
+          {frame.metrics.recoveryProgressPct}%
+        </p>
+      </div>
+
+      <div className="rounded-lg border border-border border-t-[3px] border-t-primary bg-surface px-2.5 py-1.5 shadow-sm">
+        <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+          <span className="truncate">Continuity</span>
+          <span className="shrink-0 tabular-nums">
+            {frame.metrics.isNeutralBaseline
+              ? "Baseline"
+              : `Bonus ${frame.metrics.decisionBonusPoints}/${frame.metrics.decisionBonusMax}`}
+          </span>
+        </div>
+        <p className="mt-0.5 font-serif text-xl font-normal tabular-nums text-primary-dark sm:text-2xl">
+          {frame.metrics.continuityScore}/100
+        </p>
+      </div>
+    </section>
+  );
+
+  const sideContextContent = (
+    <div className="flex h-full flex-col gap-2.5">
+      {/* Switch between Facility Inspector and Decision Prompt cleanly */}
+      <div className="inline-flex w-full rounded-md border border-border bg-surface p-0.5">
+        <button
+          type="button"
+          onClick={() => setSideTab("inspector")}
+          className={cn(
+            "flex-1 rounded px-2.5 py-1.5 text-xs font-medium transition-colors",
+            !activeTabIsDecision
+              ? "bg-primary-tint text-primary-dark"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          Building Inspector
+        </button>
+        <button
+          type="button"
+          onClick={() => setSideTab("decision")}
+          className={cn(
+            "flex-1 inline-flex items-center justify-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors",
+            activeTabIsDecision
+              ? "bg-amber-tint text-amber-dark"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span>Decision</span>
+          {frame.pendingCheckpoint && (
+            <span className="size-2 rounded-full bg-amber-dark" aria-hidden="true" />
+          )}
+        </button>
+      </div>
+
+      {activeTabIsDecision || (frame.pendingCheckpoint && sideTab === "decision") ? (
+        <DecisionContextPanel
+          checkpoint={frame.pendingCheckpoint}
+          timeLabel={frame.currentStep.timeLabel}
+          situationSummary={frame.effectiveDescription}
+          facilities={frame.facilities}
+          lastDecisionFeedback={lastDecisionFeedback}
+          onChooseOption={handleChooseDecision}
+          onInspectFacility={handleSelectBuilding}
+        />
+      ) : (
+        <FacilityInspectorDrawer
+          facility={selectedFacility}
+          onSelectDependency={handleSelectBuilding}
+          linkedM7Scenario={frame.scenario.linkedM7Scenario}
+          onCloseMobileSheet={
+            mobileSheetOpen ? () => setMobileSheetOpen(false) : undefined
+          }
+        />
+      )}
+    </div>
+  );
+
+  const mainStageAndPlayback = (
+    <>
+      {/* 70% Campus Illustration + 30% Contextual Panel */}
+      <section
+        data-testid="campus-map-stage"
+        className="grid gap-3.5 lg:grid-cols-[minmax(0,7fr)_minmax(310px,3fr)]"
+      >
+        <div className="min-w-0 space-y-2.5">
+          {viewMode === "map" ? (
+            <CampusMapSvg
+              facilities={frame.facilities}
+              selectedNodeId={selectedNodeId}
+              onSelectNode={handleSelectBuilding}
+              activeFlowEdges={frame.activeFlowEdges}
+              isPlaying={isPlaying}
+              prefersReduced={prefersReduced}
+              isPresentationMode={presentationMode}
+              isMobileViewport={isMobileViewport}
+            />
+          ) : (
+            <Card data-testid="accessible-facility-list">
+              <CardHeader className="border-b border-border pb-2.5">
+                <CardTitle className="text-base">
+                  Accessible facility status directory (9 simulated nodes)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Keyboard-navigable status overview of all campus buildings.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+                {CAMPUS_FACILITIES.map((def) => {
+                  const runtime = frame.facilities[def.id];
+                  const visual = HEALTH_VISUALS[runtime.healthState];
+                  const Icon = visual.icon;
+                  const active = def.id === selectedNodeId;
+                  return (
+                    <button
+                      key={def.id}
+                      type="button"
+                      onClick={() => handleSelectBuilding(def.id)}
+                      className={cn(
+                        "flex flex-col justify-between rounded-lg border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        active
+                          ? "border-primary bg-primary-tint/55"
+                          : "border-border bg-surface hover:bg-background",
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-foreground">
+                          {def.name}
+                        </span>
+                        <Badge variant={visual.badgeVariant} className="gap-1">
+                          <Icon className="size-3" strokeWidth={2} aria-hidden="true" />
+                          <span>{visual.label}</span>
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        {runtime.statusSummary} · {runtime.loadPct}% load
+                      </p>
+                    </button>
+                  );
+                })}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Mobile Quick Selected-Facility Bar (Opens Bottom Sheet Cleanly) */}
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 lg:hidden">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                {selectedFacility.definition.name} ({HEALTH_VISUALS[selectedFacility.healthState].label})
+              </p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {selectedFacility.statusSummary}
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="xs"
+              variant={frame.pendingCheckpoint ? "default" : "outline"}
+              onClick={() => {
+                if (frame.pendingCheckpoint) setSideTab("decision");
+                setMobileSheetOpen(true);
+              }}
+              data-testid="mobile-open-sheet-btn"
+            >
+              {frame.pendingCheckpoint ? "Respond now" : "Inspect"}
+            </Button>
+          </div>
+        </div>
+
+        {/* Desktop Contextual Panel (30% Right Side — bounded so stage stays crisp above fold) */}
+        <div
+          className={cn(
+            "hidden lg:block min-w-0 lg:overflow-y-auto",
+            presentationMode ? "lg:max-h-[505px]" : "lg:max-h-[525px]",
+          )}
+        >
+          {sideContextContent}
+        </div>
+      </section>
+
+      {/* Bottom Compact Playback, Timeline Scrubber & Event History Strip */}
+      <Card accent="blue" data-testid="timeline-playback-card">
+        <CardContent className="space-y-2.5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Button
                 type="button"
                 size="sm"
-                onClick={handleStartGuided}
-                data-testid="start-guided-sim-btn"
+                variant={isPlaying ? "outline" : "default"}
+                onClick={handleTogglePlay}
+                disabled={Boolean(frame.pendingCheckpoint)}
+                data-testid="sim-play-pause-btn"
               >
-                <Sparkles className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
-                Start Guided Simulation (~2 min)
+                {isPlaying ? (
+                  <>
+                    <Pause className="size-3.5" strokeWidth={1.7} />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="size-3.5" strokeWidth={1.7} />
+                    <span>
+                      {frame.isCompleted
+                        ? "Replay"
+                        : stepIndex > 0
+                          ? "Resume"
+                          : "Start"}
+                    </span>
+                  </>
+                )}
               </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={stepIndex <= 0}
+                aria-label="Previous simulation step"
+                onClick={handleStepBackward}
+              >
+                <ChevronLeft className="size-4" />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={stepIndex >= maxStep}
+                aria-label="Next simulation step"
+                onClick={handleStepForward}
+              >
+                <ChevronRight className="size-4" />
+              </Button>
+
+              <div
+                className="ml-0.5 inline-flex items-center rounded-md border border-border bg-background p-0.5"
+                role="group"
+                aria-label="Playback speed"
+              >
+                {([1, 2, 4] as const).map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setSpeed(val)}
+                    className={cn(
+                      "rounded px-2 py-1 text-xs font-medium transition-colors",
+                      speed === val
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                  >
+                    {val}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {guidedActive && (
+                <Badge variant="default">{guidedStageLabel}</Badge>
+              )}
+              <Badge variant={severityBadgeVariant(frame.effectiveSeverity)}>
+                {frame.effectiveSeverity} event
+              </Badge>
+              <div className="inline-flex items-center rounded-md border border-border bg-background p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("map")}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium",
+                    viewMode === "map"
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  <LayoutGrid className="size-3.5" />
+                  <span>Map</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  data-testid="toggle-list-view-btn"
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium",
+                    viewMode === "list"
+                      ? "bg-surface text-foreground shadow-sm"
+                      : "text-muted-foreground",
+                  )}
+                >
+                  <List className="size-3.5" />
+                  <span>List</span>
+                </button>
+              </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => setShowEventHistory((prev) => !prev)}
+                aria-expanded={showEventHistory}
+              >
+                <History className="size-3.5" aria-hidden="true" />
+                <span>Event log ({timelineHistory.length})</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4">
+            <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">
+              <Clock3 className="size-3.5 text-primary" aria-hidden="true" />
+              <span className="tabular-nums">
+                Step {stepIndex + 1}/{frame.scenario.steps.length} ·{" "}
+                {frame.currentStep.timeLabel}
+              </span>
+            </span>
+            <input
+              type="range"
+              min={0}
+              max={maxStep}
+              value={stepIndex}
+              aria-label="Scrub simulation timeline step"
+              onChange={(e) => {
+                setIsPlaying(false);
+                const nextIdx = Number(e.target.value);
+                if (nextIdx < stepIndex) {
+                  setSelectedChoices((prev) =>
+                    pruneFutureDecisions(scenarioKey, prev, nextIdx),
+                  );
+                }
+                setStepIndex(nextIdx);
+              }}
+              className="h-2 w-full cursor-pointer accent-primary"
+            />
+          </div>
+
+          <div className="rounded-md border border-border bg-background/70 px-3 py-2 text-xs">
+            <span className="font-semibold text-foreground">
+              {frame.effectiveTitle}:{" "}
+            </span>
+            <span className="text-muted-foreground">
+              {frame.effectiveDescription}
+            </span>
+          </div>
+
+          {showEventHistory && (
+            <div className="max-h-36 overflow-y-auto rounded-md border border-border bg-surface p-2.5 text-xs">
+              <p className="mb-1.5 font-semibold text-foreground">
+                Chronological simulation trace
+              </p>
+              <ul className="space-y-1">
+                {timelineHistory.map((item) => (
+                  <li
+                    key={item.index}
+                    className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/50 pb-1 last:border-b-0"
+                  >
+                    <span>
+                      <strong className="tabular-nums text-primary-dark">
+                        {item.timeLabel}
+                      </strong>{" "}
+                      — {item.title}
+                    </span>
+                    {item.chosenLabel && (
+                      <Badge variant="teal" className="text-[10px]">
+                        Decision: {item.chosenLabel}
+                      </Badge>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </>
+  );
+
+  return (
+    <RoleGuard allowedRoles={["admin"]}>
+      {/* Presentation Mode Overlay (Collapses sidebar & nonessential nav, Escape exits cleanly) */}
+      {presentationMode && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Presentation mode view"
+          data-testid="presentation-mode-overlay"
+          className="fixed inset-0 z-50 flex flex-col gap-2 overflow-y-auto bg-background p-2.5 sm:px-5 sm:py-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 shadow-sm">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-serif text-base font-semibold text-foreground sm:text-lg">
+                Campus Digital Twin — {frame.scenario.title}
+              </h2>
+              <Badge variant="default">Campus Digital Twin — Simulated Environment</Badge>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="xs"
+                onClick={handleStartGuided}
+              >
+                <Sparkles className="size-3.5" />
+                <span>Guided run</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => setPresentationMode(false)}
+                data-testid="exit-presentation-btn"
+              >
+                <X className="size-3.5" />
+                <span>Exit Presentation (Esc)</span>
+              </Button>
+            </div>
+          </div>
+
+          {metricsBar}
+          {mainStageAndPlayback}
+        </div>
+      )}
+
+      {/* Mobile Bottom Sheet for Building Inspection / Decision Prompt */}
+      {mobileSheetOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end bg-foreground/30 lg:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileSheetOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Facility inspector and decision controls"
+            data-testid="mobile-bottom-sheet"
+            className="max-h-[82vh] w-full overflow-y-auto rounded-t-xl border-t border-border bg-background p-3 shadow-lg"
+          >
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-border" />
+            {sideContextContent}
+          </div>
+        </div>
+      )}
+
+      {/* Standard Embedded Portal Workspace (Map First Above the Fold at 1440 & 1366) */}
+      <div className="space-y-2.5">
+        {/* Compact Single Header */}
+        <header className="flex flex-col gap-2 border-b border-border pb-2 lg:flex-row lg:items-center lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="font-serif text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                Campus Digital Twin
+              </h1>
+              <Badge variant="default" className="gap-1">
+                <ShieldCheck className="size-3" strokeWidth={1.8} aria-hidden="true" />
+                <span>Simulated Environment</span>
+              </Badge>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-muted-foreground" title={frame.scenario.fictionalActorsLabel}>
+              Synthetic tabletop ·{" "}
+              <span className="font-medium text-foreground">{frame.scenario.title}</span>{" "}
+              · Synthetic personas only
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* Expandable Scenario Selector */}
+            <div className="relative">
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={handleRestart}
+                aria-expanded={scenarioMenuOpen}
+                data-testid="scenario-selector-toggle"
+                onClick={() => setScenarioMenuOpen((prev) => !prev)}
+                className="justify-between gap-1.5"
               >
-                <RotateCcw className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
-                Reset run
+                <span className="max-w-48 truncate">{frame.scenario.title}</span>
+                {scenarioMenuOpen ? (
+                  <ChevronUp className="size-3.5 text-muted-foreground" />
+                ) : (
+                  <ChevronDown className="size-3.5 text-muted-foreground" />
+                )}
               </Button>
+
+              {scenarioMenuOpen && (
+                <div
+                  role="menu"
+                  data-testid="scenario-selector-dropdown"
+                  className="absolute right-0 z-40 mt-1.5 w-80 max-w-[92vw] rounded-lg border border-border bg-surface p-2 shadow-lg sm:w-96"
+                >
+                  <div className="mb-1.5 flex items-center justify-between px-1.5 pt-0.5 text-[11px] font-semibold text-muted-foreground">
+                    <span>Select predefined scenario</span>
+                    <button
+                      type="button"
+                      onClick={() => setScenarioMenuOpen(false)}
+                      className="text-foreground hover:text-primary"
+                    >
+                      Close
+                    </button>
+                  </div>
+                  <div className="space-y-1">
+                    {SCENARIO_SELECTION_ORDER.map((key) => {
+                      const def = DIGITAL_TWIN_SCENARIOS[key];
+                      const active = key === scenarioKey;
+                      const backendMeta = contextData?.available_scenarios.find(
+                        (s) => s.key === key,
+                      );
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          data-testid={`scenario-card-${key}`}
+                          onClick={() => handleSelectScenario(key)}
+                          className={cn(
+                            "flex w-full items-start justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-colors",
+                            active
+                              ? "border-primary bg-primary-tint/70"
+                              : "border-transparent hover:border-border hover:bg-background",
+                          )}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-foreground">
+                              {def.title}
+                            </p>
+                            <p className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                              {def.learningObjective}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            <Badge variant={severityBadgeVariant(def.severity)}>
+                              {def.severity === "low" ? "Baseline" : def.severity}
+                            </Badge>
+                            {backendMeta && (
+                              <span className="text-[10px] tabular-nums text-muted-foreground">
+                                ~{backendMeta.duration_seconds_estimate}s
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
-          }
-        />
+
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleStartGuided}
+              data-testid="start-guided-sim-btn"
+            >
+              <Sparkles className="size-3.5" strokeWidth={1.7} aria-hidden="true" />
+              <span>Start Guided Simulation</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setPresentationMode(true)}
+              data-testid="presentation-mode-btn"
+            >
+              <MonitorPlay className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <span className="hidden sm:inline">Presentation Mode</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRestart}
+              aria-label="Reset simulation"
+            >
+              <RotateCcw className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+              <span className="hidden xl:inline">Reset</span>
+            </Button>
+          </div>
+        </header>
 
         <BackendStartupBanner
           wakeState={readiness}
           onRetry={() => void retryBackendConnection()}
         />
 
-        {/* Mandatory Synthetic Environment Banner */}
-        <div
-          role="note"
-          className="flex flex-col gap-2 rounded-lg border border-primary/25 bg-primary-tint/55 px-4 py-3 text-sm text-foreground sm:flex-row sm:items-center sm:justify-between"
-          data-testid="simulated-environment-banner"
-        >
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck
-              className="mt-0.5 size-4 shrink-0 text-primary"
-              strokeWidth={1.8}
-              aria-hidden="true"
-            />
-            <div className="min-w-0">
-              <p className="font-semibold text-primary-dark">
-                Campus Digital Twin — Simulated Environment
-              </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {contextData?.synthetic_scope_note ??
-                  "All nine fictional buildings, service statuses, and continuity projections are synthetic educational models. Zero live networks, devices, or external targets are contacted."}
-              </p>
-            </div>
-          </div>
-          {guidedActive && (
-            <div className="flex flex-col items-start gap-1.5 sm:items-end shrink-0">
-              <Badge variant="default">Guided simulation mode active</Badge>
-              <span className="text-[11px] font-medium text-primary-dark">
-                {guidedStageLabel}
-              </span>
-            </div>
-          )}
-        </div>
-
         {loading ? (
           <CardGridSkeleton count={3} />
         ) : error ? (
-          <PortalErrorState
-            error={error}
-            onRetry={() => void loadContext()}
-          />
+          <PortalErrorState error={error} onRetry={() => void loadContext()} />
         ) : (
           <>
-            {/* Scenario Selector Strip (compact 6-scenario bar keeps interactive map above fold) */}
-            <section aria-label="Disruption scenario library" className="space-y-2">
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                {SCENARIO_SELECTION_ORDER.map((key) => {
-                  const def = DIGITAL_TWIN_SCENARIOS[key];
-                  const active = key === scenarioKey;
-                  const backendMeta = contextData?.available_scenarios.find(
-                    (s) => s.key === key,
-                  );
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      data-testid={`scenario-card-${key}`}
-                      onClick={() => handleSelectScenario(key)}
-                      className={cn(
-                        "flex min-w-0 flex-col justify-between rounded-lg border px-2.5 py-2 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        active
-                          ? "border-primary bg-primary-tint/75 shadow-sm"
-                          : "border-border bg-surface hover:bg-background hover:shadow-sm",
-                      )}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-1">
-                          <Badge variant={severityBadgeVariant(def.severity)}>
-                            {def.severity === "low" ? "Baseline" : `${def.severity}`}
-                          </Badge>
-                          <span className="text-[10px] font-medium tabular-nums text-muted-foreground">
-                            {backendMeta
-                              ? `~${backendMeta.duration_seconds_estimate}s`
-                              : ""}
-                          </span>
-                        </div>
-                        <p className="mt-1.5 text-xs font-semibold leading-snug text-foreground">
-                          {def.title}
-                        </p>
-                      </div>
-                      <p className="mt-1.5 text-[10px] font-medium text-primary-dark">
-                        {active ? "Selected in simulator" : "Load scenario"}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
+            {metricsBar}
+            {mainStageAndPlayback}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs">
-                <p className="min-w-0 text-muted-foreground">
-                  <span className="font-semibold text-foreground">
-                    {frame.scenario.title}:{" "}
-                  </span>
-                  {frame.scenario.learningObjective}
-                </p>
-                <span className="shrink-0 text-[11px] text-primary-dark">
-                  {frame.scenario.fictionalActorsLabel}
-                </span>
-              </div>
-            </section>
-
-            {/* Primary Live Simulation KPIs */}
-            <section
-              aria-label="Simulated campus metrics"
-              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
-            >
-              <Card accent="blue">
-                <CardHeader className="pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs">
-                      Simulated campus health
-                    </CardDescription>
-                    <span
-                      aria-hidden="true"
-                      className={`flex size-8 items-center justify-center rounded-md ${TONE_CLASSES.blue.iconBox}`}
-                    >
-                      <Activity className="size-4" strokeWidth={1.75} />
-                    </span>
-                  </div>
-                  <p className="font-serif text-3xl font-normal tabular-nums text-primary-dark">
-                    {frame.metrics.campusHealthPct}%
-                  </p>
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">
-                  Availability {frame.metrics.serviceAvailabilityPct}% · Weighted across 9 units
-                </CardContent>
-              </Card>
-
-              <Card accent="amber">
-                <CardHeader className="pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs">
-                      Affected fictional users
-                    </CardDescription>
-                    <span
-                      aria-hidden="true"
-                      className={`flex size-8 items-center justify-center rounded-md ${TONE_CLASSES.amber.iconBox}`}
-                    >
-                      <Users className="size-4" strokeWidth={1.75} />
-                    </span>
-                  </div>
-                  <p className="font-serif text-3xl font-normal tabular-nums text-amber-dark">
-                    {frame.metrics.affectedFictionalUsers}
-                  </p>
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">
-                  Synthetic exercise cohort only ({frame.currentStep.timeLabel})
-                </CardContent>
-              </Card>
-
-              <Card accent="teal">
-                <CardHeader className="pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs">
-                      Recovery progress
-                    </CardDescription>
-                    <span
-                      aria-hidden="true"
-                      className={`flex size-8 items-center justify-center rounded-md ${TONE_CLASSES.teal.iconBox}`}
-                    >
-                      <Gauge className="size-4" strokeWidth={1.75} />
-                    </span>
-                  </div>
-                  <p className="font-serif text-3xl font-normal tabular-nums text-teal-dark">
-                    {frame.metrics.recoveryProgressPct}%
-                  </p>
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">
-                  Est. remaining: {frame.metrics.estimatedRecoveryMinutes} min · Delay:{" "}
-                  {frame.metrics.responseDelayMinutes} min
-                </CardContent>
-              </Card>
-
-              <Card accent="blue">
-                <CardHeader className="pb-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <CardDescription className="text-xs">
-                      Continuity score
-                    </CardDescription>
-                    <span
-                      aria-hidden="true"
-                      className={`flex size-8 items-center justify-center rounded-md ${TONE_CLASSES.blue.iconBox}`}
-                    >
-                      <Compass className="size-4" strokeWidth={1.75} />
-                    </span>
-                  </div>
-                  <p className="font-serif text-3xl font-normal tabular-nums text-primary-dark">
-                    {frame.metrics.continuityScore}/100
-                  </p>
-                </CardHeader>
-                <CardContent className="text-xs text-muted-foreground">
-                  Elapsed simulated disruption: {frame.metrics.disruptionDurationMinutes} min
-                </CardContent>
-              </Card>
-            </section>
-
-            {/* Interactive Decision Checkpoint Callout (Auto-pauses simulation clearly) */}
-            {frame.pendingCheckpoint && (
-              <Card
-                accent="amber"
-                className="border-amber/60 bg-amber-tint/35"
-                data-testid="decision-checkpoint-card"
-              >
-                <CardHeader className="border-b border-border/80 pb-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="amber" className="gap-1">
-                        <AlertTriangle className="size-3" strokeWidth={2} aria-hidden="true" />
-                        Simulation paused at decision point
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {frame.currentStep.timeLabel}
-                      </span>
-                    </div>
-                  </div>
-                  <CardTitle className="mt-1.5 text-base">
-                    {frame.pendingCheckpoint.title}
-                  </CardTitle>
-                  <CardDescription className="text-xs text-foreground">
-                    {frame.pendingCheckpoint.question} —{" "}
-                    <span className="text-muted-foreground">
-                      {frame.pendingCheckpoint.contextNote}
-                    </span>
-                  </CardDescription>
-                </CardHeader>
-
-                <CardContent className="grid gap-3 pt-4 md:grid-cols-3">
-                  {frame.pendingCheckpoint.options.map((opt) => (
-                    <div
-                      key={opt.id}
-                      className="flex flex-col justify-between rounded-lg border border-border bg-surface p-3.5 shadow-sm"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <Badge
-                            variant={
-                              opt.branchTag === "proactive"
-                                ? "teal"
-                                : opt.branchTag === "balanced"
-                                  ? "default"
-                                  : "outline"
-                            }
-                          >
-                            {opt.branchTag === "proactive"
-                              ? "Proactive option"
-                              : opt.branchTag === "balanced"
-                                ? "Moderate option"
-                                : "Delayed baseline"}
-                          </Badge>
-                          <span className="text-[11px] tabular-nums text-muted-foreground">
-                            ~{opt.coordinationTimeMinutes}m prep
-                          </span>
-                        </div>
-                        <p className="text-sm font-semibold text-foreground">
-                          {opt.label}
-                        </p>
-                        <p className="text-xs leading-relaxed text-muted-foreground">
-                          {opt.rationale}
-                        </p>
-                        <div className="space-y-1 border-t border-border/70 pt-2 text-[11px] text-muted-foreground">
-                          <p>
-                            <span className="font-medium text-foreground">Cost: </span>
-                            {opt.resourceCost}
-                          </p>
-                          <p>
-                            <span className="font-medium text-foreground">Trade-off: </span>
-                            {opt.serviceTradeoff}
-                          </p>
-                        </div>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={opt.branchTag === "proactive" ? "default" : "outline"}
-                        className="mt-3 w-full"
-                        data-testid={`decision-option-${opt.id}`}
-                        onClick={() =>
-                          handleChooseDecision(
-                            frame.pendingCheckpoint!.id,
-                            opt.id,
-                            opt.label,
-                          )
-                        }
-                      >
-                        Choose &amp; continue
-                      </Button>
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Interactive Map + Timeline + Contextual Drawer */}
-            <section
-              data-testid="campus-map-stage"
-              className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px]"
-            >
-              <div className="min-w-0 space-y-4">
-                {/* Timeline Playback & Narration Control Bar */}
-                <Card accent="blue" data-testid="timeline-playback-card">
-                  <CardContent className="space-y-3 py-4">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={isPlaying ? "outline" : "default"}
-                          onClick={handleTogglePlay}
-                          disabled={Boolean(frame.pendingCheckpoint)}
-                          data-testid="sim-play-pause-btn"
-                        >
-                          {isPlaying ? (
-                            <>
-                              <Pause className="size-3.5" strokeWidth={1.7} />
-                              Pause
-                            </>
-                          ) : (
-                            <>
-                              <Play className="size-3.5" strokeWidth={1.7} />
-                              {frame.isCompleted
-                                ? "Replay"
-                                : stepIndex > 0
-                                  ? "Resume"
-                                  : "Start"}
-                            </>
-                          )}
-                        </Button>
-
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={stepIndex <= 0}
-                          aria-label="Previous simulation step"
-                          onClick={() => {
-                            setIsPlaying(false);
-                            const nextIdx = Math.max(0, stepIndex - 1);
-                            setSelectedChoices((prev) =>
-                              pruneFutureDecisions(scenarioKey, prev, nextIdx),
-                            );
-                            setStepIndex(nextIdx);
-                          }}
-                        >
-                          <ChevronLeft className="size-4" />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={stepIndex >= maxStep}
-                          aria-label="Next simulation step"
-                          onClick={() => {
-                            setIsPlaying(false);
-                            setStepIndex((prev) => Math.min(maxStep, prev + 1));
-                          }}
-                        >
-                          <ChevronRight className="size-4" />
-                        </Button>
-
-                        <div
-                          className="ml-1 inline-flex items-center rounded-md border border-border bg-background p-0.5"
-                          role="group"
-                          aria-label="Playback speed"
-                        >
-                          {([1, 2, 4] as const).map((val) => (
-                            <button
-                              key={val}
-                              type="button"
-                              onClick={() => setSpeed(val)}
-                              className={cn(
-                                "rounded px-2 py-1 text-xs font-medium transition-colors",
-                                speed === val
-                                  ? "bg-primary text-primary-foreground"
-                                  : "text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              {val}x
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <div className="inline-flex items-center rounded-md border border-border bg-background p-0.5">
-                          <button
-                            type="button"
-                            onClick={() => setViewMode("map")}
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium",
-                              viewMode === "map"
-                                ? "bg-surface text-foreground shadow-sm"
-                                : "text-muted-foreground",
-                            )}
-                          >
-                            <LayoutGrid className="size-3.5" />
-                            Map view
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setViewMode("list")}
-                            data-testid="toggle-list-view-btn"
-                            className={cn(
-                              "inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium",
-                              viewMode === "list"
-                                ? "bg-surface text-foreground shadow-sm"
-                                : "text-muted-foreground",
-                            )}
-                          >
-                            <List className="size-3.5" />
-                            Accessible list
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Interactive Scrubber */}
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                          <Clock3 className="size-3.5 text-primary" aria-hidden="true" />
-                          <span>
-                            Step {stepIndex + 1} of {frame.scenario.steps.length} ·{" "}
-                            {frame.currentStep.timeLabel}
-                          </span>
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {guidedActive && (
-                            <Badge variant="default">{guidedStageLabel}</Badge>
-                          )}
-                          <Badge variant={severityBadgeVariant(frame.effectiveSeverity)}>
-                            {frame.effectiveSeverity} event severity
-                          </Badge>
-                        </div>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={maxStep}
-                        value={stepIndex}
-                        aria-label="Scrub simulation timeline step"
-                        onChange={(e) => {
-                          setIsPlaying(false);
-                          const nextIdx = Number(e.target.value);
-                          if (nextIdx < stepIndex) {
-                            setSelectedChoices((prev) =>
-                              pruneFutureDecisions(scenarioKey, prev, nextIdx),
-                            );
-                          }
-                          setStepIndex(nextIdx);
-                        }}
-                        className="h-2 w-full cursor-pointer accent-primary"
-                      />
-                    </div>
-
-                    {/* Active Step Narration */}
-                    <div className="rounded-md border border-border bg-background/70 p-3">
-                      <p className="text-sm font-semibold text-foreground">
-                        {frame.effectiveTitle}
-                      </p>
-                      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                        {frame.effectiveDescription}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {/* Isometric SVG Campus Map OR Keyboard-Accessible Facility Grid */}
-                {viewMode === "map" ? (
-                  <CampusMapSvg
-                    facilities={frame.facilities}
-                    selectedNodeId={selectedNodeId}
-                    onSelectNode={(nodeId) => setSelectedNodeId(nodeId)}
-                    activeFlowEdges={frame.activeFlowEdges}
-                    isPlaying={isPlaying}
-                    prefersReduced={prefersReduced}
-                  />
-                ) : (
-                  <Card data-testid="accessible-facility-list">
-                    <CardHeader className="border-b border-border pb-3">
-                      <CardTitle className="text-base">
-                        Accessible facility status directory (9 simulated campus nodes)
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        Select any row to inspect dependencies, load, and recommended action.
-                      </CardDescription>
-                    </CardHeader>
-                    <CardContent className="grid gap-2.5 pt-4 sm:grid-cols-2">
-                      {CAMPUS_FACILITIES.map((def) => {
-                        const runtime = frame.facilities[def.id];
-                        const visual = HEALTH_VISUALS[runtime.healthState];
-                        const Icon = visual.icon;
-                        const active = def.id === selectedNodeId;
-                        return (
-                          <button
-                            key={def.id}
-                            type="button"
-                            onClick={() => setSelectedNodeId(def.id)}
-                            className={cn(
-                              "flex flex-col justify-between rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              active
-                                ? "border-primary bg-primary-tint/55"
-                                : "border-border bg-surface hover:bg-background",
-                            )}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-sm font-semibold text-foreground">
-                                {def.name} ({def.shortCode})
-                              </span>
-                              <Badge variant={visual.badgeVariant} className="gap-1">
-                                <Icon className="size-3" strokeWidth={2} aria-hidden="true" />
-                                <span>{visual.label}</span>
-                              </Badge>
-                            </div>
-                            <p className="mt-1.5 text-xs text-muted-foreground">
-                              {runtime.statusSummary} · Load {runtime.loadPct}%
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </CardContent>
-                  </Card>
-                )}
-              </div>
-
-              {/* Contextual Building Inspector Drawer */}
-              <div className="min-w-0">
-                <FacilityInspectorDrawer
-                  facility={selectedFacility}
-                  onSelectDependency={(id) => setSelectedNodeId(id)}
-                  linkedM7Scenario={frame.scenario.linkedM7Scenario}
-                />
-              </div>
-            </section>
-
-            {/* Before vs. After Resilience Comparison (Lazy Loaded Recharts) */}
+            {/* Below-the-Fold Outcome Comparison & Methodology */}
             <OutcomeComparisonPanel
               comparison={comparison}
               onReplayDifferentStrategy={handleReplayAnotherStrategy}
               prefersReduced={prefersReduced}
             />
 
-            {/* Connected CampusGuard Workflows (Strict Tenant & Demo Scope) */}
+            {/* Below-the-Fold Connected Workflows & Simulation Disclosure */}
             <Card accent="blue" data-testid="twin-crosslinks-card">
               <CardHeader className="border-b border-border pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <CardTitle className="text-base">
-                      Explore connected CampusGuard defense workflows
+                      Simulation methodology &amp; connected CampusGuard workflows
                     </CardTitle>
                     <CardDescription className="text-xs">
-                      {contextData?.is_demo
-                        ? `Isolated Judge Demo workspace (${contextData.institution_name}) — sample records linked below remain separated per judge session.`
-                        : `${contextData?.institution_name ?? "Institution"} — ${contextData?.incident_count ?? 0} authorized incident(s), ${contextData?.investigation_count ?? 0} investigation brief(s), ${contextData?.m7_open_events_count ?? 0} open simulated monitoring event(s).`}
+                      {contextData?.synthetic_scope_note ??
+                        "Campus Digital Twin — Simulated Environment. Zero live campus monitoring or external infrastructure scanning occurs."}
                     </CardDescription>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">

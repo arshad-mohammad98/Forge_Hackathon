@@ -141,14 +141,16 @@ export function OutcomeComparisonPanel({
           </div>
 
           <div className={`rounded-lg border border-border bg-surface p-3.5 shadow-sm ${TONE_CLASSES.amber.topBorder}`}>
-            <p className="text-xs text-muted-foreground">Stabilized health uplift</p>
+            <p className="text-xs text-muted-foreground">Stabilized health difference</p>
             <p className="mt-1 flex items-baseline gap-1 font-serif text-2xl font-semibold tabular-nums text-amber-dark">
               <ArrowUpRight className="size-4 text-amber" aria-hidden="true" />
-              <span>+{comparison.healthGainPct}%</span>
+              <span>+{comparison.healthGainPercentagePoints} pp</span>
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Final health {comparison.selectedFinal.campusHealthPct}% vs{" "}
-              {comparison.baselineFinal.campusHealthPct}%
+              {comparison.selectedFinal.campusHealthPct}% vs {comparison.baselineFinal.campusHealthPct}% baseline (+{comparison.healthGainPercentagePoints} percentage points
+              {comparison.healthRelativeLiftPct !== null && comparison.healthGainPercentagePoints > 0
+                ? `, +${comparison.healthRelativeLiftPct}% rel.`
+                : ""})
             </p>
           </div>
         </div>
@@ -157,20 +159,24 @@ export function OutcomeComparisonPanel({
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-lg border border-border bg-surface p-4">
             <p className="text-sm font-semibold text-foreground">
-              Campus health trajectory over exercise timeline
+              Campus health trajectory over proportional exercise time
             </p>
             <p className="mb-3 text-xs text-muted-foreground">
-              Selected defensive response vs. delayed baseline (%)
+              Selected defensive response vs. delayed baseline (percentage health across simulated minutes)
             </p>
             <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart
                   data={comparison.series}
-                  margin={{ top: 8, right: 12, left: -16, bottom: 0 }}
+                  margin={{ top: 8, right: 16, left: -16, bottom: 0 }}
                 >
                   <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                   <XAxis
-                    dataKey="timeLabel"
+                    dataKey="elapsedMinutes"
+                    type="number"
+                    domain={[0, "dataMax"]}
+                    tickFormatter={(v) => `T+${v}m`}
+                    allowDecimals={false}
                     tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                     tickLine={false}
                   />
@@ -180,6 +186,7 @@ export function OutcomeComparisonPanel({
                     tickLine={false}
                   />
                   <Tooltip
+                    labelFormatter={(value) => `Simulation clock: T+${value} min`}
                     contentStyle={{
                       backgroundColor: "var(--surface)",
                       borderColor: "var(--border)",
@@ -237,6 +244,7 @@ export function OutcomeComparisonPanel({
                     tickLine={false}
                   />
                   <Tooltip
+                    labelFormatter={(value) => `Simulation clock: T+${value} min`}
                     contentStyle={{
                       backgroundColor: "var(--surface)",
                       borderColor: "var(--border)",
