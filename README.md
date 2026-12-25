@@ -1,6 +1,6 @@
 # AI-Powered Intelligent Cybersecurity Platform for Educational Institutions
 
-Status: P4 + M8 Complete (M1–M8 & M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), Security Monitoring Simulator (M7), Campus Digital Twin & Security Resilience Simulator (M8), and DPDP privacy readiness controls wired end-to-end.
+Status: P5 + M9 Complete (M1–M10) — Authentication, incident reporting, ML threat detection, interactive Threat Correlation Graph (M4), AI Security Analyst & Human-in-the-Loop Approval Workflow (M5), Advanced Security Analytics & PDF/CSV Reports (M6), Security Monitoring Simulator (M7), Campus Digital Twin & Security Resilience Simulator (M8), Predictive Security Intelligence & Cybersecurity Awareness Centre (M9), and DPDP privacy readiness controls (M10) wired end-to-end.
 
 A multi-institution cybersecurity web platform where students and faculty report threats, AI analyzes and links related incidents, and administrators investigate and approve response actions with full audit logging.
 
@@ -29,7 +29,7 @@ A multi-institution cybersecurity web platform where students and faculty report
 - `/privacy` & `/grievance` — Public DPDP readiness privacy notice, retention schedule, under-18 protection disclosures, optional analytics preference controls, and Data Principal Grievance Officer desk (`docs/PRIVACY_AND_DPDP.md`)
 - `/app/security-monitoring` — Administrator-only **Security Monitoring Simulator** (Module M7, labeled **Simulated Campus Telemetry**): predefined anomaly scenarios (`Normal`, `After-hours surge`, `Authentication failure burst`, `Aggregate traffic spike`), fictional `@demo-campus.example.test` **Account Exposure Simulator**, transparent statistical `z`-score network/velocity baselines (`ml_claim=False`), filterable chronological event timeline with review/dismiss state, demo-only escalation into M2/M4/M5/M6 incidents, and permanent redirects from `/app/leak-scanner` and `/app/network` (`docs/SECURITY_MONITORING.md`)
 - `/app/digital-twin` — Administrator-only **Campus Digital Twin & Security Resilience Simulator** (Module M8, labeled **Campus Digital Twin — Simulated Environment**, with `/app/simulator` redirecting permanently): interactive 9-facility isometric SVG campus illustration, accessible list view, 6 deterministic resilience scenarios (`Campus Phishing Wave Awareness`, `Student Portal Unavailability`, `Unusual Sign-in Activity`, `Examination System Disruption`, `Department Communication Interruption`, `Normal Campus Baseline`), playback scrubber & speed controls, auto-paused human response decision checkpoints with cost/trade-off cards, transparent before-vs-after Recharts recovery comparison, Guided Simulation mode (~2 min), M7 scenario deep-linking, and isolated demo cross-links (`docs/DIGITAL_TWIN.md`)
-- `/app/awareness`, `/app/predictions` — Planned module placeholders reserved for later milestones (M9)
+- `/app/predictions` & `/app/awareness` — Module M9 **Predictive Security Intelligence** & **Cybersecurity Awareness Centre** (`docs/PREDICTIONS_AND_AWARENESS.md`): administrator statistical incident-volume forecasting (`seasonal_naive_7d` baseline vs. moving average, SES & damped OLS backtesting, sufficiency thresholds, illustrative residual dispersion band, and faculty-scoped department insights) plus an interactive 8-module / 48-question cybersecurity learning hub with server-side quiz grading, instant explanations, 4 milestones, DPDP consent-aware recommendations, and `<5`-suppressed administrator awareness analytics
 
 ## Core Loop
 
@@ -189,6 +189,7 @@ Configure `backend/.env` with `EMAIL_BACKEND=smtp`:
 
 ## Documentation
 
+- [Predictive Security Intelligence & Cybersecurity Awareness Centre (Module M9)](docs/PREDICTIONS_AND_AWARENESS.md)
 - [Campus Digital Twin & Resilience Simulator (Module M8)](docs/DIGITAL_TWIN.md)
 - [Security Monitoring Simulator (Module M7)](docs/SECURITY_MONITORING.md)
 - [Security Analytics Architecture (Module M6)](docs/SECURITY_ANALYTICS.md)
