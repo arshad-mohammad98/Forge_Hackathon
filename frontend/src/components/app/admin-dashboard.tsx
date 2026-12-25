@@ -6,6 +6,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookOpen,
   Bot,
   Building2,
   CheckCircle2,
@@ -15,6 +16,7 @@ import {
   Network,
   RefreshCw,
   ShieldAlert,
+  TrendingUp,
 } from "lucide-react";
 import {
   Bar,
@@ -320,6 +322,20 @@ function AdminDashboardContent() {
             >
               <FileSpreadsheet className="size-4" strokeWidth={1.5} />
               Reports
+            </Link>
+            <Link
+              href="/app/predictions"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <TrendingUp className="size-4" strokeWidth={1.5} />
+              Predictions
+            </Link>
+            <Link
+              href="/app/awareness?tab=analytics"
+              className={buttonVariants({ variant: "outline" })}
+            >
+              <BookOpen className="size-4" strokeWidth={1.5} />
+              Awareness
             </Link>
             <Link
               href="/app/incidents"

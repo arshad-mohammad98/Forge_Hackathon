@@ -65,8 +65,19 @@ interface NavItem {
   icon: LucideIcon;
 }
 
-const REPORTER_NAV: readonly NavItem[] = [
+const STUDENT_NAV: readonly NavItem[] = [
   { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+  { label: "My reports", href: "/app/reports", icon: FileText },
+  { label: "Alerts", href: "/app/alerts", icon: BellRing },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+  { label: "Profile", href: "/app/profile", icon: UserCircle },
+];
+
+const FACULTY_NAV: readonly NavItem[] = [
+  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+  { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
   { label: "Report incident", href: "/app/report", icon: AlertTriangle },
   { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
   { label: "My reports", href: "/app/reports", icon: FileText },
@@ -88,8 +99,8 @@ const ADMIN_NAV: readonly NavItem[] = [
   { label: "Threat graph", href: "/app/threat-graph", icon: Network },
   { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
   { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
-  { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
   { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
   { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
@@ -107,15 +118,18 @@ const DEMO_STUDENT_NAV: readonly NavItem[] = [
   { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
   { label: "Report incident", href: "/app/report", icon: AlertTriangle },
   { label: "My reports", href: "/app/reports", icon: FileText },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
 
 const DEMO_FACULTY_NAV: readonly NavItem[] = [
   { label: "Department overview", href: "/app", icon: LayoutDashboard },
+  { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
   { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
   { label: "Report incident", href: "/app/report", icon: AlertTriangle },
   { label: "My reports", href: "/app/reports", icon: FileText },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
   { label: "Profile", href: "/app/profile", icon: UserCircle },
 ];
@@ -130,6 +144,8 @@ const DEMO_ADMIN_NAV: readonly NavItem[] = [
   { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
   { label: "Security monitoring", href: "/app/security-monitoring", icon: Activity },
   { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
+  { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
+  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
   { label: "Security signals", href: "/app/security", icon: ShieldCheck },
   { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
   { label: "Alerts", href: "/app/alerts", icon: BellRing },
@@ -161,7 +177,10 @@ function getNavForRole(role: UserRole, isDemo = false): readonly NavItem[] {
   if (role === "admin") {
     return ADMIN_NAV;
   }
-  return REPORTER_NAV;
+  if (role === "faculty") {
+    return FACULTY_NAV;
+  }
+  return STUDENT_NAV;
 }
 
 function isNavItemActive(pathname: string, href: string): boolean {

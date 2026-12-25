@@ -13,6 +13,7 @@ import { useSearchParams } from "next/navigation";
 import {
   Activity,
   ArrowRight,
+  BookOpen,
   Bot,
   ChevronDown,
   ChevronLeft,
@@ -29,6 +30,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
   X,
 } from "lucide-react";
 import { cn } from "cn";
@@ -1183,6 +1185,26 @@ function DigitalTwinWorkbenchSession() {
                     >
                       <Bot className="size-3.5" />
                       <span>M5 AI Analyst</span>
+                    </Link>
+                    <Link
+                      href="/app/predictions"
+                      className={buttonVariants({ variant: "outline", size: "xs" })}
+                    >
+                      <TrendingUp className="size-3.5" />
+                      <span>M9 Predictions</span>
+                    </Link>
+                    <Link
+                      href={`/app/awareness?module=${encodeURIComponent(
+                        scenarioKey === "unusual_auth_activity"
+                          ? "mfa"
+                          : scenarioKey === "phishing_awareness"
+                            ? "phishing"
+                            : "incident_reporting",
+                      )}`}
+                      className={buttonVariants({ variant: "outline", size: "xs" })}
+                    >
+                      <BookOpen className="size-3.5" />
+                      <span>M9 Related Lesson</span>
                     </Link>
                   </div>
                 </div>

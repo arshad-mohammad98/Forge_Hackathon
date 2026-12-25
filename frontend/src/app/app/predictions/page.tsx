@@ -1,18 +1,25 @@
-import { ComingSoonModule } from "@/components/app/coming-soon-module";
+"use client";
 
-export default function PredictionsPlaceholderPage() {
+import dynamic from "next/dynamic";
+
+import { CardGridSkeleton } from "@/components/app/portal-states";
+import { RoleGuard } from "@/components/app/role-guard";
+
+const PredictionsDashboard = dynamic(
+  () =>
+    import("@/components/app/predictions/predictions-dashboard").then((m) => ({
+      default: m.PredictionsDashboard,
+    })),
+  {
+    ssr: false,
+    loading: () => <CardGridSkeleton count={4} />,
+  },
+);
+
+export default function PredictionsPage() {
   return (
-    <ComingSoonModule
-      title="Threat Predictions & Forecasting"
-      moduleCode="M9"
-      phase="P5"
-      description="Forward-looking campus threat trend forecasts based on historical institution incident patterns (labeled as estimates)."
-      highlights={[
-        "Seasonal academic threat forecasting (registration, exams, financial aid).",
-        "All predictive risk outputs are clearly labeled as estimates.",
-        "Feeds proactive awareness campaigns for targeted departments.",
-      ]}
-      allowedRoles={["admin", "super_admin"]}
-    />
+    <RoleGuard allowedRoles={["admin", "faculty"]}>
+      <PredictionsDashboard />
+    </RoleGuard>
   );
 }

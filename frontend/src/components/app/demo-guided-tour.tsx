@@ -102,9 +102,27 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 10,
-    title: "Verify audit logs (M6–M8)",
+    title: "Inspect Predictive Intelligence (M9)",
     description:
-      "Inspect Audit Logs for server-recorded monitoring scenario switches, Digital Twin simulation milestones, event reviews, incident escalations, investigations, approvals, and report exports.",
+      "Open Predictions under Administrator to review the synthetic 7-day & 30-day statistical forecast, chronological holdout MAE vs naive baseline, and awareness priorities.",
+    targetHref: "/app/predictions",
+    targetLabel: "Open predictions",
+    recommendedRole: "admin",
+  },
+  {
+    number: 11,
+    title: "Complete Awareness Lesson & Quiz (M9 Student -> Admin)",
+    description:
+      "Switch to Student to complete a short Awareness module and server-graded quiz on /app/awareness, then return to Administrator -> Admin Analytics to see updated participation.",
+    targetHref: "/app/awareness",
+    targetLabel: "Open awareness centre",
+    recommendedRole: "student",
+  },
+  {
+    number: 12,
+    title: "Verify audit logs (M6–M9)",
+    description:
+      "Inspect Audit Logs for server-recorded monitoring scenario switches, Digital Twin milestones, awareness progress, investigations, approvals, and report exports.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",

@@ -65,6 +65,7 @@ const ROLE_CARDS: readonly RoleCardSpec[] = [
     features: [
       "AI content scanner",
       "Incident reporting",
+      "Awareness lessons & quizzes",
       "My reports",
       "Notifications",
     ],
@@ -79,10 +80,10 @@ const ROLE_CARDS: readonly RoleCardSpec[] = [
     description:
       "Understand departmental security activity and report potential threats.",
     features: [
-      "Department overview",
+      "Department overview & insights",
       "Incident reporting",
       "AI content scanner",
-      "Security notifications",
+      "Awareness learning hub",
     ],
     accent: "teal",
     iconBg: "bg-teal-tint",
@@ -95,11 +96,11 @@ const ROLE_CARDS: readonly RoleCardSpec[] = [
     description:
       "Investigate campus-wide incidents, review AI findings and manage security responses.",
     features: [
-      "Security dashboard",
-      "Incident management",
-      "Login anomaly signals",
-      "Campus Digital Twin",
-      "Audit logs",
+      "Security dashboard & analytics",
+      "Predictive intelligence (M9)",
+      "Awareness participation analytics",
+      "Campus Digital Twin (M8)",
+      "Threat Graph & AI Analyst",
     ],
     accent: "coral",
     iconBg: "bg-coral-tint",

@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { RefreshCw, ScanSearch, ShieldAlert } from "lucide-react";
+import { BookOpen, RefreshCw, ScanSearch, ShieldAlert } from "lucide-react";
 import { cn } from "cn";
 
 import {
@@ -520,6 +521,32 @@ export default function ScanLinkMessagePage() {
                 <ShieldAlert className="size-4" strokeWidth={1.5} />
                 Report this as an incident
               </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/70 px-3.5 py-2.5 text-xs">
+              <span className="text-muted-foreground">
+                Build preventive habits without sending your scanned text externally:
+              </span>
+              <Link
+                href={
+                  result.category === "threat_harassment"
+                    ? "/app/awareness?module=incident_reporting"
+                    : result.signals.some((s) =>
+                          `${s.code} ${s.label}`.toLowerCase().includes("upi") ||
+                          `${s.code} ${s.label}`.toLowerCase().includes("money"),
+                        )
+                      ? "/app/awareness?module=upi_payments"
+                      : "/app/awareness?module=phishing"
+                }
+                className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline"
+              >
+                <BookOpen className="size-3.5" aria-hidden="true" />
+                <span>
+                  {result.category === "threat_harassment"
+                    ? "Learn safe threat & extortion reporting (M9)"
+                    : "Practice spotting phishing & payment scams (M9)"}
+                </span>
+              </Link>
             </div>
           </CardContent>
         </Card>

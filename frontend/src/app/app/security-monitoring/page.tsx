@@ -12,12 +12,14 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  BookOpen,
   Clock3,
   Info,
   KeyRound,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  TrendingUp,
 } from "lucide-react";
 import {
   Bar,
@@ -809,7 +811,29 @@ function SecurityMonitoringContent() {
           <AlertTriangle className="size-3.5 text-primary" aria-hidden="true" />
           Monitoring simulations stay isolated from institutional analytics &amp; exports (M6).
         </span>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-3">
+          <Link
+            href={`/app/awareness?module=${encodeURIComponent(
+              data.network_anomalies.scenario_key === "auth_burst"
+                ? "mfa"
+                : data.network_anomalies.scenario_key === "after_hours"
+                  ? "wifi_device_safety"
+                  : data.network_anomalies.scenario_key === "traffic_spike"
+                    ? "incident_reporting"
+                    : "phishing",
+            )}`}
+            className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4"
+          >
+            <BookOpen className="size-3" aria-hidden="true" />
+            Matching M9 awareness module
+          </Link>
+          <Link
+            href="/app/predictions"
+            className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4"
+          >
+            <TrendingUp className="size-3" aria-hidden="true" />
+            Predictive intelligence (M9)
+          </Link>
           <Link
             href="/app/analytics"
             className="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4"

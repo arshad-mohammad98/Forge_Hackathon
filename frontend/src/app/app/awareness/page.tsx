@@ -1,17 +1,28 @@
-import { ComingSoonModule } from "@/components/app/coming-soon-module";
+"use client";
 
-export default function AwarenessPlaceholderPage() {
+import dynamic from "next/dynamic";
+import { Suspense } from "react";
+
+import { CardGridSkeleton } from "@/components/app/portal-states";
+import { RoleGuard } from "@/components/app/role-guard";
+
+const AwarenessHub = dynamic(
+  () =>
+    import("@/components/app/awareness/awareness-hub").then((m) => ({
+      default: m.AwarenessHub,
+    })),
+  {
+    ssr: false,
+    loading: () => <CardGridSkeleton count={4} />,
+  },
+);
+
+export default function AwarenessPage() {
   return (
-    <ComingSoonModule
-      title="Cybersecurity Awareness Center"
-      moduleCode="M9"
-      phase="P5"
-      description="Tailored phishing recognition guides, safe-reporting checklists, and campus hygiene insights."
-      highlights={[
-        "Role-specific training modules for students and faculty.",
-        "Interactive phishing spot-the-red-flag scenarios.",
-        "Institutional risk readiness summaries labeled clearly as estimates.",
-      ]}
-    />
+    <RoleGuard allowedRoles={["student", "faculty", "admin"]}>
+      <Suspense fallback={<CardGridSkeleton count={4} />}>
+        <AwarenessHub />
+      </Suspense>
+    </RoleGuard>
   );
 }
