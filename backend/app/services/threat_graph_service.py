@@ -880,8 +880,10 @@ def _group_potential_campaigns(
                 seen_ev_codes.add(ev_key)
                 evidence_items.append(ev)
 
+        dept_text = "1 department" if len(depts) == 1 else f"{len(depts)} departments"
+        inc_text = "1 incident" if len(members) == 1 else f"{len(members)} incidents"
         evidence_summary = (
-            f"{len(members)} incidents across {len(depts)} department(s) linked via "
+            f"{inc_text} across {dept_text} linked via "
             f"{shared_indicators[0] if shared_indicators else 'recurring message patterns'}."
         )
 

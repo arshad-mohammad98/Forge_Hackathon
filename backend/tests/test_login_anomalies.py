@@ -432,3 +432,36 @@ def test_seed_demo_logins_idempotency_production_guard_and_detection(
     assert scan_res.status_code == 200
     assert scan_res.json()["used_isolation_forest"] is True
     assert scan_res.json()["anomalies_created"] >= 3
+
+
+def test_write_audit_log_preserves_uuid_entity_ids(anomaly_env: tuple) -> None:
+    """UUID entity IDs containing phone-like or grouped-digit runs must not be corrupted by log redaction."""
+    from app.services.common import write_audit_log
+
+    _client, db, insts, users = anomaly_env
+    tricky_uuids = [
+        "a7b61234-5678-4123-8abc-fa8123456789",
+        "01234567-1234-4567-8901-abcdefabcdef",
+    ]
+    for uid in tricky_uuids:
+        write_audit_log(
+            db,
+            institution_id=insts["dit"].id,
+            actor_user_id=users["dit_admin"].id,
+            action="security.login_anomaly_reviewed",
+            entity_type="login_anomaly",
+            entity_id=uid,
+            metadata={"entity_id": uid},
+            ip_address="127.0.0.1",
+        )
+    db.commit()
+
+    stored_ids = set(
+        db.scalars(
+            select(AuditLog.entity_id).where(
+                AuditLog.action == "security.login_anomaly_reviewed",
+                AuditLog.entity_id.in_(tricky_uuids),
+            )
+        ).all()
+    )
+    assert stored_ids == set(tricky_uuids)

@@ -48,6 +48,17 @@ def test_awareness_catalog_meets_module_and_question_requirements() -> None:
         excerpt = str(m.campus_example["excerpt"]).lower()
         assert "gmail.com" not in excerpt and "sbi.co.in" not in excerpt
 
+    # Verify M9 educational accuracy rewrite on phish_q1 (URL hierarchy & ownership)
+    phishing_mod = MODULE_BY_SLUG["phishing"]
+    phish_q1 = next(q for q in phishing_mod.questions if q.id == "phish_q1")
+    assert "campus-login.security-check.example.test" in phish_q1.prompt
+    assert phish_q1.correct_option_id == "b"
+    assert phish_q1.topic_tag == "URL structure & domains"
+    exp_lower = phish_q1.explanation.lower()
+    assert "subdomain" in exp_lower
+    assert "controlling domain" in exp_lower
+    assert "official address" in exp_lower
+
 
 @pytest.fixture()
 def m9_aware_env() -> Generator[tuple[TestClient, Session, dict[str, Institution], dict[str, Department], dict[str, User]], None, None]:

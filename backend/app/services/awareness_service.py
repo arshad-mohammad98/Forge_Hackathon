@@ -53,7 +53,7 @@ from app.services.awareness_catalog import (
     TOPIC_LABELS,
     AwarenessModuleSpec,
 )
-from app.services.common import utc_now, write_audit_log
+from app.services.common import plural_count, utc_now, write_audit_log
 
 NON_CERTIFICATION_NOTICE = (
     "Completed modules and learning milestones track CampusGuard cybersecurity awareness "
@@ -204,7 +204,7 @@ def _build_personalized_recommendations(
                         priority="high",
                         source="quiz_review",
                         reason=(
-                            f"Recommended because you missed {len(missed)} topic(s) "
+                            f"Recommended because you missed {plural_count(len(missed), 'topic')} "
                             f"({topics_str}) in your previous '{mod.title}' attempt."
                         ),
                     )

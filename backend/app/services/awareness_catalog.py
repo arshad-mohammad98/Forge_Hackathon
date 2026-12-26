@@ -114,16 +114,16 @@ AWARENESS_MODULES: tuple[AwarenessModuleSpec, ...] = (
             QuizQuestionSpec(
                 id="phish_q1",
                 question_type="multiple_choice",
-                topic_tag="Lookalike domains",
-                prompt="Which part of https://campus-login.security-check.example.test/auth identifies the actual website operator?",
+                topic_tag="URL structure & domains",
+                prompt="In https://campus-login.security-check.example.test/portal/auth, what accurately describes each part of the address?",
                 options=(
-                    QuizOptionSpec("a", "campus-login at the very start"),
-                    QuizOptionSpec("b", "security-check.example.test immediately before /auth"),
-                    QuizOptionSpec("c", "/auth at the end of the URL"),
-                    QuizOptionSpec("d", "The https:// prefix alone guarantees it is official"),
+                    QuizOptionSpec("a", "'campus-login' proves the website belongs to your university, regardless of what follows"),
+                    QuizOptionSpec("b", "'campus-login' is a subdomain, 'security-check.example.test' is the controlling host domain before the first '/', '/portal/auth' is a server path, and real institutional ownership must match your university's official published domain"),
+                    QuizOptionSpec("c", "'/portal/auth' at the end determines which organization operates the website"),
+                    QuizOptionSpec("d", "The 'https://' prefix guarantees that the website is operated by campus administrators"),
                 ),
                 correct_option_id="b",
-                explanation="Registered domains are read right-to-left immediately before the first slash. 'campus-login' is only a subdomain controlled by 'security-check.example.test'.",
+                explanation="Everything between 'https://' and the first single '/' is the host (subdomains on the left, controlling domain on the right), '/portal/auth' is only a path set by that host, and neither a familiar subdomain label nor HTTPS proves university ownership unless the controlling domain matches your institution's official address.",
             ),
             QuizQuestionSpec(
                 id="phish_q2",
@@ -163,7 +163,7 @@ AWARENESS_MODULES: tuple[AwarenessModuleSpec, ...] = (
                     QuizOptionSpec("d", "Whether other students were CC'd"),
                 ),
                 correct_option_id="a",
-                explanation="Anyone can customize a display name or paste public campus logos; verify the full domain after '@'.",
+                explanation="Anyone can customize a display name or paste public campus logos; check the actual sender domain after '@' and verify unusual requests through your official campus directory.",
             ),
             QuizQuestionSpec(
                 id="phish_q5",
@@ -432,7 +432,7 @@ AWARENESS_MODULES: tuple[AwarenessModuleSpec, ...] = (
                     QuizOptionSpec("d", "No MFA when using hostel Wi-Fi"),
                 ),
                 correct_option_id="a",
-                explanation="Authenticator apps and FIDO security keys do not rely on mobile carrier SMS routing.",
+                explanation="Authenticator apps (TOTP) and FIDO2 hardware security keys do not rely on carrier SMS routing, protecting against SIM-swap theft; hardware security keys additionally defend against phishing proxy sites.",
             ),
             QuizQuestionSpec(
                 id="mfa_q5",
@@ -662,7 +662,7 @@ AWARENESS_MODULES: tuple[AwarenessModuleSpec, ...] = (
                     QuizOptionSpec("d", "The amount stays held in escrow cleanly"),
                 ),
                 correct_option_id="b",
-                explanation="Collect requests are bills asking you to pay. Authorizing with your PIN debits your own account.",
+                explanation="In UPI apps, approving a Collect / Pay Request and entering your UPI PIN authorizes an outgoing transfer from your bank account—never approve a request or enter your PIN to receive money.",
             ),
             QuizQuestionSpec(
                 id="upi_q2",

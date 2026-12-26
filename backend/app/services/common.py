@@ -1,7 +1,12 @@
 """Shared audit log, UTC timestamp, and refresh-token revocation helpers."""
 
 from datetime import datetime, timezone
+import re
 from typing import Any
+
+_UUID_RE = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
@@ -58,6 +63,12 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def plural_count(count: int, singular: str, plural: str | None = None) -> str:
+    """Format an integer count with a grammatically natural singular or plural noun."""
+    noun = singular if count == 1 else (plural if plural is not None else f"{singular}s")
+    return f"{count} {noun}"
+
+
 def ensure_utc(dt: datetime) -> datetime:
     """Normalize naive SQLite timestamps to UTC-aware datetimes for safe comparison."""
     if dt.tzinfo is None:
@@ -86,9 +97,12 @@ def write_audit_log(
             actor_user_id=actor_user_id,
             action=action,
             entity_type=entity_type,
-            entity_id=redact_log_message(entity_id)
-            if entity_type != "user" or not entity_id.startswith("unregistered:")
-            else entity_id,
+            entity_id=(
+                entity_id
+                if _UUID_RE.fullmatch(entity_id)
+                or (entity_type == "user" and entity_id.startswith("unregistered:"))
+                else redact_log_message(entity_id)
+            ),
             metadata_json=sanitized_metadata,
             ip_address=ip_address,
         )

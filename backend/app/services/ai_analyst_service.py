@@ -685,15 +685,16 @@ def _build_local_analysis_content(
     highest_score = ml_overview.get("highest_risk_score")
     dept_count = len(departments)
 
+    dept_word = "department" if max(1, dept_count) == 1 else "departments"
     if sources.campaign_detail is not None:
         lead = (
             f"Local evidence analysis reviewed {count} correlated incident reports grouped under "
-            f"'{sources.campaign_detail.title}' across {max(1, dept_count)} department(s)."
+            f"'{sources.campaign_detail.title}' across {max(1, dept_count)} {dept_word}."
         )
     elif count > 1:
         lead = (
             f"Local evidence analysis evaluated {count} related campus security reports across "
-            f"{max(1, dept_count)} department(s)."
+            f"{max(1, dept_count)} {dept_word}."
         )
     else:
         inc = incidents[0]

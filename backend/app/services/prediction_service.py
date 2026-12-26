@@ -38,7 +38,7 @@ from app.schemas.predictions import (
     PredictionOverviewResponse,
 )
 from app.services import analytics_service
-from app.services.common import ensure_utc, utc_now
+from app.services.common import ensure_utc, plural_count, utc_now
 
 MIN_DAYS_FOR_7D = 14
 MIN_INCIDENTS_FOR_7D = 7
@@ -721,7 +721,7 @@ def get_admin_predictions_overview(
         )
         if delta >= 2:
             emerging_trends.append(
-                f"{label} increased by +{delta} report(s) over the last 30 days ({rc} vs {pc} prior)."
+                f"{label} increased by +{plural_count(delta, 'report')} over the last 30 days ({rc} vs {pc} prior)."
             )
 
     if not emerging_trends:
@@ -797,7 +797,7 @@ def get_admin_predictions_overview(
         data_source_label=data_source_label,
         methodology_disclaimer=(
             "Statistical estimates evaluate complete trailing calendar days in institutional reporting timezone "
-            f"({tz_name}), excluding today's partial day ({today_partial_observed} report(s) on {today_local.isoformat()}) "
+            f"({tz_name}), excluding today's partial day ({plural_count(today_partial_observed, 'report')} on {today_local.isoformat()}) "
             "and pre-onboarding dates, via zero-leakage walk-forward holdout."
         ),
         non_attack_prediction_notice=(

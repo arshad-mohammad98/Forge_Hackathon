@@ -88,7 +88,7 @@ from app.schemas.analytics import (
     WorkflowFunnelStep,
 )
 from app.schemas.threat_graph import TimeRangeOption
-from app.services.common import ensure_utc, utc_now
+from app.services.common import ensure_utc, plural_count, utc_now
 from app.services.threat_graph_service import (
     MAX_CANDIDATE_INCIDENTS,
     build_threat_graph,
@@ -826,7 +826,7 @@ def _build_department_analytics(
                 label="Open high & critical backlog",
                 points=f_backlog,
                 max_points=32,
-                detail=f"{op_crit} critical and {op_high} high unresolved case(s).",
+                detail=f"{plural_count(op_crit, 'critical case')} and {plural_count(op_high, 'high unresolved case')}.",
             ),
             AttentionFactor(
                 code="UNRESOLVED_AGING",
@@ -844,7 +844,7 @@ def _build_department_analytics(
                 label="Campaign & shared indicator involvement",
                 points=f_campaign,
                 max_points=20,
-                detail=f"{uniq_camp} potential campaign(s), {uniq_ind} shared indicator(s).",
+                detail=f"{plural_count(uniq_camp, 'potential campaign')}, {plural_count(uniq_ind, 'shared indicator')}.",
             ),
             AttentionFactor(
                 code="ACTIVE_INVESTIGATIONS",
@@ -1717,7 +1717,7 @@ def _build_executive_summary(
         )
     if response_times.outstanding_high_priority_count > 0:
         attention_areas.append(
-            f"{response_times.outstanding_high_priority_count} unresolved high/critical report(s)"
+            f"{plural_count(response_times.outstanding_high_priority_count, 'unresolved high/critical report')}"
         )
 
     limitations = [
