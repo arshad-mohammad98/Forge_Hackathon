@@ -166,7 +166,7 @@ function makeHttpError(status, detail = "Bad Gateway") {
   return new apiMod.ApiError(status, detail, {}, undefined, status >= 500 || status === 408);
 }
 
-for (const startupDelayMs of [15_000, 60_000, 90_000]) {
+for (const startupDelayMs of [5_000, 15_000, 30_000, 45_000, 60_000, 90_000]) {
   test(`simulates ${startupDelayMs / 1000}s Render cold startup and auto-clears on ready`, async () => {
     const clock = new FakeClock();
     const startAt = clock.now();
@@ -459,4 +459,51 @@ test("fetchWithColdStartRecovery retries idempotent GET once and never swallows 
   await p;
   assert.deepEqual(outcome, { institutions: ["AU", "SU"] });
   assert.equal(attempts, 2);
+});
+
+test("single demo start waits on readiness without duplicate POST mutations when waking", async () => {
+  const clock = new FakeClock();
+  const startAt = clock.now();
+  let demoStartPosts = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.5,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: apiMod.isTransientError,
+    extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+    probe: async () => {
+      if (clock.now() - startAt < 45_000) {
+        throw makeHttpError(502);
+      }
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+  let clickLocked = false;
+  let workspaceResult = null;
+  async function simulateSingleClickDemoStart() {
+    if (clickLocked) return;
+    clickLocked = true;
+    const ok = await coordinator.ensureReady();
+    if (!ok) return;
+    demoStartPosts += 1;
+    workspaceResult = { workspace_id: "ws-isolated-1", posts: demoStartPosts };
+  }
+
+  const launchPromise = simulateSingleClickDemoStart();
+  // Repeated second click while preparing must remain ignored cleanly
+  await simulateSingleClickDemoStart();
+  await clock.runUntil(() => workspaceResult !== null, 60_000, 250);
+  await launchPromise;
+
+  assert.equal(demoStartPosts, 1, "only one workspace POST fires after readiness");
+  assert.equal(workspaceResult.workspace_id, "ws-isolated-1");
+  release();
 });

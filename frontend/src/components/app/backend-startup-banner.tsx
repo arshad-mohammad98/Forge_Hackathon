@@ -63,6 +63,10 @@ interface BackendStartupBannerProps {
   onRetry?: () => void;
   /** When false (e.g. landing page initial check), stay hidden until wake takes >=1s or hits a transient error. */
   showImmediately?: boolean;
+  /** Optional primary headline while connecting (e.g. "Preparing your campus workspace..."). */
+  connectingTitle?: string;
+  /** Optional secondary guidance while connecting. */
+  connectingDescription?: string;
   /** Optional contextual wording suffix; copy always maintains calm CampusGuard identity. */
   contextLabel?: string;
   className?: string;
@@ -77,6 +81,8 @@ export function BackendStartupBanner({
   wakeState: overrideState,
   onRetry,
   showImmediately = true,
+  connectingTitle = "Connecting to CampusGuard",
+  connectingDescription = "The security service is starting. Your first visit may take around a minute.",
   className,
 }: BackendStartupBannerProps) {
   const sharedState = useBackendReadiness();
@@ -97,16 +103,6 @@ export function BackendStartupBanner({
   ) {
     return null;
   }
-
-  const progressPct = isConnecting
-    ? Math.min(
-        96,
-        Math.max(
-          4,
-          Math.round((wakeState.elapsedMs / Math.max(1, wakeState.maxWindowMs)) * 100),
-        ),
-      )
-    : 100;
 
   const handleManualRetry = () => {
     if (onRetry) {
@@ -148,7 +144,7 @@ export function BackendStartupBanner({
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-semibold text-foreground">
                 {isConnecting
-                  ? "Connecting to CampusGuard"
+                  ? connectingTitle
                   : "Unable to connect to CampusGuard"}
               </p>
               <span
@@ -161,7 +157,7 @@ export function BackendStartupBanner({
 
             <p className="text-xs leading-relaxed text-muted-foreground">
               {isConnecting
-                ? "The security service is starting. This may take up to two minutes."
+                ? connectingDescription
                 : "The security service did not finish starting within two minutes. Your entered values remain intact — check your connection and try again."}
             </p>
           </div>
@@ -186,10 +182,7 @@ export function BackendStartupBanner({
           aria-hidden="true"
           className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-surface"
         >
-          <div
-            className="h-full bg-primary transition-[width] duration-300"
-            style={{ width: `${progressPct}%` }}
-          />
+          <div className="h-full w-1/3 animate-pulse rounded-full bg-primary/75 motion-reduce:w-full motion-reduce:animate-none" />
         </div>
       )}
     </div>

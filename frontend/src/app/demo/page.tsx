@@ -188,6 +188,19 @@ function DemoSelectionContent() {
     setStartError(null);
     setStartingRole(role);
     try {
+      if (wakeState.status !== "ready") {
+        const ready = await ensureBackendReady();
+        if (!ready) {
+          return;
+        }
+      }
+      if (!config) {
+        const cfg = await getDemoConfig();
+        setConfig(cfg);
+        if (!cfg.enabled) {
+          return;
+        }
+      }
       await startDemo(role, {
         startTour: startWithTour,
         idempotencyKey: createClientClickKey(),
@@ -239,7 +252,13 @@ function DemoSelectionContent() {
         <div className="mt-6 space-y-3">
           <BackendStartupBanner
             wakeState={wakeState}
-            showImmediately={false}
+            showImmediately={Boolean(startingRole)}
+            connectingTitle={
+              startingRole
+                ? "Preparing your campus workspace..."
+                : "Connecting to CampusGuard"
+            }
+            connectingDescription="The security service is starting. Your first visit may take around a minute."
             onRetry={() => {
               void retryBackendConnection().then((ok) => {
                 if (ok) void loadConfig();
@@ -370,7 +389,7 @@ function DemoSelectionContent() {
                   strokeWidth={1.6}
                   aria-hidden="true"
                 />
-                <span>Start with interactive 10-step guided tour</span>
+                <span>Start with interactive 12-step guided tour</span>
               </label>
               <span className="text-xs text-muted-foreground">
                 Workspace lifetime:{" "}
@@ -394,7 +413,6 @@ function DemoSelectionContent() {
                 const isStartingThis = startingRole === card.role;
                 const disabled =
                   startingRole !== null ||
-                  configLoading ||
                   Boolean(realSignedInUser) ||
                   config?.enabled === false;
 
@@ -456,7 +474,7 @@ function DemoSelectionContent() {
                           className="w-full"
                         >
                           {isStartingThis ? (
-                            "Preparing demo workspace..."
+                            "Preparing your campus workspace..."
                           ) : (
                             <>
                               {card.title}
