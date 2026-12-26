@@ -1,7 +1,7 @@
 # CampusGuard — Phase 13 Final Platform Audit Report
 
-**Audit Date:** 26 December 2026  
-**Repository:** `Forge_Hackathon` (Feature Freeze Verification — Base HEAD prior to uncommitted audit refinements: `6076972`)  
+**Audit Date:** 26 December 2026
+**Repository:** `Forge_Hackathon` (Feature Freeze Verification — Base HEAD prior to audit refinements: `cad137c`)
 **Target Milestone:** Submission deadline 29 December 2026 | Total additional budget: **INR 0**
 
 ---
@@ -36,7 +36,7 @@ The audit uncovered and resolved:
 ## 3. Critical Reliability Fix Identified & Resolved
 
 - **Root Cause (`backend/app/services/common.py`):** During full pytest execution, `test_all_six_detectors_isolation_forest_dedup_alerts_review_and_scoping` failed intermittently on `AuditLog.entity_id == target_id` (`assert None is not None`), while passing deterministically in isolation. Inspection showed `write_audit_log()` passed `entity_id` through `redact_log_message()`, whose regex `_INTL_OR_FORMATTED_PHONE_RE` (`(?<!\d)...|[6-9]\d{9}(?!\d)`) matched 10-digit decimal substrings inside random UUIDv4 segment 5 (e.g., `fa8123456789` -> `fa[PHONE_REDACTED]`), silently corrupting audit foreign-reference lookups.
-- **Fix & Regression Verification:** Added `_UUID_RE` fullmatch bypass alongside the existing `unregistered:` check in `write_audit_log()`, aligning `AuditLog.entity_id` with `_SAFE_PASSTHROUGH_KEYS`. Added deterministic regression test `test_write_audit_log_preserves_uuid_entity_ids` in `backend/tests/test_login_anomalies.py` covering both phone-digit and grouped-digit UUID edge cases. Re-verified `157 passed, 1 warning` (only upstream `StarletteDeprecationWarning`) in full `pytest -v -W default`.
+- **Fix & Regression Verification:** Added `_UUID_RE` fullmatch bypass alongside the existing `unregistered:` check in `write_audit_log()`, aligning `AuditLog.entity_id` with `_SAFE_PASSTHROUGH_KEYS`. Added deterministic regression test `test_write_audit_log_preserves_uuid_entity_ids` in `backend/tests/test_login_anomalies.py` covering both phone-digit and grouped-digit UUID edge cases plus non-UUID redaction assertions, verified in full `pytest -v -W default` (`158 passed, 1 warning`, only upstream `StarletteDeprecationWarning`).
 
 ---
 
@@ -69,8 +69,8 @@ Audited all 8 modules and 48 questions (`multiple_choice`, `scenario`, `true_fal
 ## 5. Responsive Verification & Quality Gates
 
 All checks below ran **after** the final source code edit:
-- **Backend Pytest Suite (`pytest -v -W default`):** **`157 passed, 0 failed`** in `67.28s` (`1` third-party `StarletteDeprecationWarning`; `0` project warnings).
-- **Frontend Validation (`eslint`, `tsc --noEmit`, `node --test`, `next build`):** `eslint` `0` errors/warnings; `tsc --noEmit` `0` errors; `node --test tests/*.mjs` **`14/14` passed**; `next build` compiled cleanly across **36 routes**.
+- **Backend Pytest Suite (`pytest -v -W default`):** **`158 passed, 0 failed`** (`1` third-party `StarletteDeprecationWarning`; `0` project warnings).
+- **Frontend Validation (`eslint`, `tsc --noEmit`, `node --test`, `next build`):** `eslint` `0` errors/warnings; `tsc --noEmit` `0` errors; `node --test tests/*.mjs` **`18/18` passed** (`6` Digital Twin engine + `12` cold-start readiness recovery); `next build` compiled cleanly across **36 routes**.
 - **Two-Context Headless Chromium CDP E2E & 7-Viewport Sweep (`verify_m9_e2e.mjs`):**
   - Verified landing copy, Administrator + Faculty (`"Switch to Faculty"` on Guided Tour Step 3 -> `/app/predictions`) + Student role flows, `"How to read this"` callout, rewritten `phish_q1` URL structure explanation, Digital Twin checkpoint choice counts & legible mobile nameplates, isolated Context B baseline & Student `/app/predictions` RBAC guard, `Restart Demo`, and `Exit Demo`.
   - **Zero horizontal overflow and `offenders: []` across all 38 viewport checks** covering **`320×568`**, **`360×800`**, **`390×844`**, **`430×932`**, **`768×1024`**, **`1366×768`**, and **`1440×900`** on `/`, `/app`, `/app/digital-twin`, `/app/awareness`, `/app/predictions`, plus `320px`/`390px` `/app/report`.

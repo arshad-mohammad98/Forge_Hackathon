@@ -90,7 +90,7 @@ All calculations run deterministically in `frontend/src/lib/digital-twin/engine.
 - **Portal Integrations:**
   - Sidebar navigation (`Digital twin`) for both real institution admins and Judge Demo admins (`app-shell.tsx`).
   - Admin Security Dashboard quick launch card (`Open digital twin (M8)`).
-  - Step 8 in the **10-step Guided Tour** (`demo-guided-tour.tsx`) and Admin card highlight on `/demo`.
+  - Step 9 in the **12-step Guided Tour** (`demo-guided-tour.tsx`) and Admin card highlight on `/demo`.
   - Contextual `Digital twin (M8)` handoff button from M7 `/app/security-monitoring?m7_scenario=...` plus direct links from M8 back to `/app/security-monitoring`, `/app/threat-graph`, and `/app/ai-analyst`.
   - Lazy-loaded via `next/dynamic` on `/app/digital-twin/page.tsx` and `OutcomeComparisonPanel` so non-M8 routes pay zero bundle penalty.
 

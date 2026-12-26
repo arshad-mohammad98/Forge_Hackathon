@@ -6,7 +6,7 @@ A multi-institution cybersecurity web platform where students and faculty report
 
 ### Implemented Routes & Modules
 - `/` — Security-operations landing page with primary **Explore Live Demo** (`/demo`) CTA alongside **Sign in** and **Create account**
-- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 10-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
+- `/demo` — Interactive Judge Demo role selection (**Explore as Student**, **Explore as Faculty**, **Explore as Administrator**; isolated per-session synthetic `CampusGuard Demo University` workspaces with optional 12-step guided tour; disabled cleanly when `DEMO_MODE_ENABLED=false`)
 - `/login` — Backend-verified login issuing in-memory JWT access token + `httpOnly` rotating refresh cookie, password visibility toggle, `/forgot-password` recovery link, and friendly handling for unverified email (plus resend button), pending approval, suspended, and rate-limited states
 - `/register` — Dual-mode registration: **Institutional Account** (`Student`, `Faculty`, invited `Administrator` loading active standard institutions from `/api/institutions`) and **Personal Email — Explore CampusGuard** (`EVALUATION_SIGNUP_ENABLED`-gated student onboarding into `CampusGuard Evaluation University` with Gmail/Outlook), plus link to `/demo`
 - `/verify-email` — Explicit button confirmation step (`Confirm email verification`) protecting single-use tokens from email preview scanners, transitioning verified students/evaluation accounts to `active` (`pending_approval` for faculty/admins), plus rate-limited resend with cooldown
