@@ -465,3 +465,24 @@ def test_write_audit_log_preserves_uuid_entity_ids(anomaly_env: tuple) -> None:
         ).all()
     )
     assert stored_ids == set(tricky_uuids)
+
+    # Confirm non-UUID entity_ids and free-text metadata still have emails and tokens redacted
+    write_audit_log(
+        db,
+        institution_id=insts["dit"].id,
+        actor_user_id=users["dit_admin"].id,
+        action="security.redaction_check",
+        entity_type="account",
+        entity_id="victim@demo-it.edu",
+        metadata={"note": "Contact victim@demo-it.edu key xkeysib-1234567890abcdef"},
+        ip_address="127.0.0.1",
+    )
+    db.commit()
+    redacted_row = db.scalar(
+        select(AuditLog).where(AuditLog.action == "security.redaction_check")
+    )
+    assert redacted_row is not None
+    assert "victim@demo-it.edu" not in redacted_row.entity_id
+    assert "[EMAIL_REDACTED]" in redacted_row.entity_id
+    assert "victim@demo-it.edu" not in redacted_row.metadata_json["note"]
+    assert "xkeysib-" not in redacted_row.metadata_json["note"]

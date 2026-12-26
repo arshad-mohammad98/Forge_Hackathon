@@ -326,3 +326,49 @@ def test_predictions_rbac_department_privacy_and_demo_isolation(m9_pred_env: tup
         assert demo_body["sufficiency"]["status"] == "sufficient"
     finally:
         settings.DEMO_MODE_ENABLED = r_demo_cfg_prev
+
+
+def test_faculty_strict_department_scope_and_admin_endpoint_denials(
+    m9_pred_env: tuple,
+) -> None:
+    """Independently verify Faculty gets own department aggregates only and 403 across all admin routes."""
+    client, _db, _insts, depts, users = m9_pred_env
+    fac_hdr = _auth(users["faculty_a"])
+
+    # Admin-only analytics, exports, approvals, investigations, awareness analytics, twin, monitoring, audit, dashboard
+    restricted_endpoints = [
+        "/api/predictions/overview",
+        "/api/admin/analytics/bundle",
+        "/api/admin/analytics/overview",
+        "/api/admin/analytics/departments",
+        "/api/admin/analytics/export?format=pdf",
+        "/api/admin/analytics/export?format=csv",
+        "/api/admin/approvals",
+        "/api/admin/investigations",
+        "/api/awareness/admin/analytics",
+        "/api/admin/digital-twin/context",
+        "/api/admin/security-monitoring/overview",
+        "/api/admin/audit-logs",
+        "/api/admin/audit-logs/export",
+        "/api/admin/dashboard/summary",
+    ]
+    for path in restricted_endpoints:
+        resp = client.get(path, headers=fac_hdr)
+        assert resp.status_code == 403, f"Expected 403 for Faculty on {path}, got {resp.status_code}"
+
+    # Faculty authorized endpoints strictly return caller's Quantum Lab department only
+    r_pred = client.get("/api/faculty/department-predictions", headers=fac_hdr)
+    assert r_pred.status_code == 200
+    pred_body = r_pred.json()
+    assert pred_body["department_indicator"]["department_id"] == depts["small"].id
+    assert pred_body["department_indicator"]["department_name"] == "Quantum Lab"
+    serialized_pred = str(pred_body)
+    assert depts["large"].id not in serialized_pred
+    assert "Computer Science" not in serialized_pred
+    assert "Beta University" not in serialized_pred
+
+    r_sum = client.get("/api/faculty/department-summary", headers=fac_hdr)
+    assert r_sum.status_code == 200
+    sum_body = r_sum.json()
+    assert sum_body["department_id"] == depts["small"].id
+    assert sum_body["department_name"] == "Quantum Lab"
