@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Compass, LogOut, RotateCcw, Shield } from "lucide-react";
+import { ChevronDown, Compass, LogOut, MoreHorizontal, RotateCcw, Shield } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,10 +12,11 @@ import { cn } from "@/lib/utils";
 const DEMO_ROLE_OPTIONS: ReadonlyArray<{
   value: "student" | "faculty" | "admin";
   label: string;
+  shortLabel: string;
 }> = [
-  { value: "student", label: "Student" },
-  { value: "faculty", label: "Faculty" },
-  { value: "admin", label: "Administrator" },
+  { value: "student", label: "Student", shortLabel: "Student" },
+  { value: "faculty", label: "Faculty", shortLabel: "Faculty" },
+  { value: "admin", label: "Administrator", shortLabel: "Admin" },
 ];
 
 const ROLE_DISPLAY_NAMES: Record<string, string> = {
@@ -40,6 +41,7 @@ export function DemoToolbar() {
     null | "switch" | "reset" | "exit"
   >(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -113,9 +115,127 @@ export function DemoToolbar() {
       <div
         role="region"
         aria-label="Demo environment controls"
-        className="border-b border-border bg-sky-100/75 px-4 py-2.5 sm:px-8"
+        className="border-b border-border bg-sky-100/75 px-3 py-2 sm:px-6 lg:px-8 lg:py-2.5"
       >
-        <div className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-3">
+        {/* Compact Mobile Controls (< md): single bar + expandable Tools drawer */}
+        <div className="mx-auto flex max-w-[1200px] flex-col gap-2 md:hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Badge variant="default" className="gap-1 px-2 py-0.5 text-[11px]">
+                <Shield className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                <span>Demo · {currentRoleLabel}</span>
+              </Badge>
+              {remainingMinutes !== null && (
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {remainingMinutes}m
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyAction !== null}
+                aria-expanded={mobileToolsOpen}
+                onClick={() => setMobileToolsOpen((prev) => !prev)}
+                className="h-8 gap-1 px-2 text-xs"
+              >
+                <MoreHorizontal className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>Tools</span>
+                <ChevronDown
+                  className={cn(
+                    "size-3 transition-transform",
+                    mobileToolsOpen && "rotate-180",
+                  )}
+                  aria-hidden="true"
+                />
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="ghost"
+                disabled={busyAction !== null}
+                onClick={() => void handleExit()}
+                className="h-8 gap-1 px-2 text-xs font-medium text-danger hover:bg-danger-subtle hover:text-danger"
+              >
+                <LogOut className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>{busyAction === "exit" ? "Exiting..." : "Exit"}</span>
+              </Button>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="group"
+              aria-label="Switch demo role mobile"
+              className="grid w-full grid-cols-3 rounded-md border border-border bg-surface p-0.5 shadow-sm"
+            >
+              {DEMO_ROLE_OPTIONS.map((option) => {
+                const active = user.role === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={busyAction !== null || active}
+                    aria-pressed={active}
+                    onClick={() => void handleRoleSwitch(option.value)}
+                    className={cn(
+                      "min-h-8 rounded-sm px-2 py-1 text-center text-xs font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "text-foreground hover:bg-sky-100 disabled:opacity-60",
+                    )}
+                  >
+                    {option.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {mobileToolsOpen && (
+            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface p-2 shadow-sm">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  if (demoTourOpen) {
+                    setDemoTourOpen(false);
+                  } else {
+                    setDemoTourStep(0);
+                    setDemoTourOpen(true);
+                  }
+                }}
+                className="h-8 flex-1 text-xs"
+              >
+                <Compass className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>{demoTourOpen ? "Hide guide" : "Start guided tour"}</span>
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setMobileToolsOpen(false);
+                  setConfirmResetOpen(true);
+                }}
+                className="h-8 flex-1 text-xs"
+              >
+                <RotateCcw className="size-3.5" strokeWidth={1.6} aria-hidden="true" />
+                <span>Restart Demo</span>
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {/* Full Desktop Controls (md+) */}
+        <div className="mx-auto hidden max-w-[1200px] flex-wrap items-center justify-between gap-3 md:flex">
           <div className="flex flex-wrap items-center gap-2.5">
             <Badge variant="default" className="gap-1.5">
               <Shield className="size-3" strokeWidth={1.75} aria-hidden="true" />
@@ -125,7 +245,7 @@ export function DemoToolbar() {
               Current role: {currentRoleLabel}
             </span>
             {demoWorkspace && (
-              <span className="hidden text-xs text-muted-foreground md:inline">
+              <span className="hidden text-xs text-muted-foreground lg:inline">
                 · {demoWorkspace.institution_name}
                 {remainingMinutes !== null
                   ? ` · ${remainingMinutes}m left`
@@ -140,7 +260,7 @@ export function DemoToolbar() {
               aria-label="Switch demo role"
               className="inline-flex items-center rounded-md border border-border bg-surface p-0.5 shadow-sm"
             >
-              <span className="hidden px-2 text-xs text-muted-foreground sm:inline">
+              <span className="hidden px-2 text-xs text-muted-foreground lg:inline">
                 Switch Role:
               </span>
               {DEMO_ROLE_OPTIONS.map((option) => {

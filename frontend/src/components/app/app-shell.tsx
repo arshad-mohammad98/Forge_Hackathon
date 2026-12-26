@@ -65,91 +65,166 @@ interface NavItem {
   icon: LucideIcon;
 }
 
-const STUDENT_NAV: readonly NavItem[] = [
-  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
-  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
-  { label: "My reports", href: "/app/reports", icon: FileText },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+interface NavGroup {
+  title?: string;
+  items: readonly NavItem[];
+}
+
+const STUDENT_NAV: readonly NavGroup[] = [
+  {
+    items: [
+      { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+      { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+      { label: "My reports", href: "/app/reports", icon: FileText },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const FACULTY_NAV: readonly NavItem[] = [
-  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
-  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
-  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
-  { label: "My reports", href: "/app/reports", icon: FileText },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const FACULTY_NAV: readonly NavGroup[] = [
+  {
+    items: [
+      { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
+      { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+      { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+      { label: "My reports", href: "/app/reports", icon: FileText },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const ADMIN_NAV: readonly NavItem[] = [
-  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
-  { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
-  { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
-  { label: "Security monitoring", href: "/app/security-monitoring", icon: Activity },
-  { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
-  { label: "Security signals", href: "/app/security", icon: ShieldCheck },
-  { label: "Users", href: "/app/users", icon: Users },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Threat graph", href: "/app/threat-graph", icon: Network },
-  { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
-  { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
-  { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const ADMIN_NAV: readonly NavGroup[] = [
+  {
+    title: "Overview",
+    items: [
+      { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
+      { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    title: "Detection and response",
+    items: [
+      { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
+      { label: "Threat graph", href: "/app/threat-graph", icon: Network },
+      { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
+      { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
+    ],
+  },
+  {
+    title: "Intelligence and simulation",
+    items: [
+      { label: "Security monitoring", href: "/app/security-monitoring", icon: Activity },
+      { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
+      { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
+      { label: "Security signals", href: "/app/security", icon: ShieldCheck },
+    ],
+  },
+  {
+    title: "Education",
+    items: [
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { label: "Users", href: "/app/users", icon: Users },
+      { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const SUPER_ADMIN_NAV: readonly NavItem[] = [
-  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Users & institutions", href: "/app/users", icon: Users },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const SUPER_ADMIN_NAV: readonly NavGroup[] = [
+  {
+    items: [
+      { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Users & institutions", href: "/app/users", icon: Users },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const DEMO_STUDENT_NAV: readonly NavItem[] = [
-  { label: "Dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
-  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
-  { label: "My reports", href: "/app/reports", icon: FileText },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const DEMO_STUDENT_NAV: readonly NavGroup[] = [
+  {
+    items: [
+      { label: "Dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+      { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+      { label: "My reports", href: "/app/reports", icon: FileText },
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const DEMO_FACULTY_NAV: readonly NavItem[] = [
-  { label: "Department overview", href: "/app", icon: LayoutDashboard },
-  { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
-  { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
-  { label: "Report incident", href: "/app/report", icon: AlertTriangle },
-  { label: "My reports", href: "/app/reports", icon: FileText },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const DEMO_FACULTY_NAV: readonly NavGroup[] = [
+  {
+    items: [
+      { label: "Department overview", href: "/app", icon: LayoutDashboard },
+      { label: "Department insights", href: "/app/predictions", icon: TrendingUp },
+      { label: "Scan link or message", href: "/app/scan", icon: ScanSearch },
+      { label: "Report incident", href: "/app/report", icon: AlertTriangle },
+      { label: "My reports", href: "/app/reports", icon: FileText },
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
-const DEMO_ADMIN_NAV: readonly NavItem[] = [
-  { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
-  { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
-  { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
-  { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
-  { label: "Threat graph", href: "/app/threat-graph", icon: Network },
-  { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
-  { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
-  { label: "Security monitoring", href: "/app/security-monitoring", icon: Activity },
-  { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
-  { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
-  { label: "Awareness", href: "/app/awareness", icon: BookOpen },
-  { label: "Security signals", href: "/app/security", icon: ShieldCheck },
-  { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
-  { label: "Alerts", href: "/app/alerts", icon: BellRing },
-  { label: "Profile", href: "/app/profile", icon: UserCircle },
+const DEMO_ADMIN_NAV: readonly NavGroup[] = [
+  {
+    title: "Overview",
+    items: [
+      { label: "Security dashboard", href: "/app", icon: LayoutDashboard },
+      { label: "Analytics", href: "/app/analytics", icon: BarChart3 },
+      { label: "Reports", href: "/app/analytics/reports", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    title: "Detection and response",
+    items: [
+      { label: "Incidents", href: "/app/incidents", icon: ShieldAlert },
+      { label: "Threat graph", href: "/app/threat-graph", icon: Network },
+      { label: "AI analyst", href: "/app/ai-analyst", icon: Bot },
+      { label: "Approvals", href: "/app/approvals", icon: CheckSquare },
+    ],
+  },
+  {
+    title: "Intelligence and simulation",
+    items: [
+      { label: "Security monitoring", href: "/app/security-monitoring", icon: Activity },
+      { label: "Digital twin", href: "/app/digital-twin", icon: Crosshair },
+      { label: "Predictions", href: "/app/predictions", icon: TrendingUp },
+      { label: "Security signals", href: "/app/security", icon: ShieldCheck },
+    ],
+  },
+  {
+    title: "Education",
+    items: [
+      { label: "Awareness", href: "/app/awareness", icon: BookOpen },
+    ],
+  },
+  {
+    title: "Administration",
+    items: [
+      { label: "Audit logs", href: "/app/audit-logs", icon: ScrollText },
+      { label: "Alerts", href: "/app/alerts", icon: BellRing },
+      { label: "Profile", href: "/app/profile", icon: UserCircle },
+    ],
+  },
 ];
 
 const ROLE_LABELS: Record<UserRole, string> = {
@@ -161,7 +236,7 @@ const ROLE_LABELS: Record<UserRole, string> = {
 
 // Sidebar links reflect the authenticated user.role for navigation UX only;
 // the backend remains the source of truth for authorization on every endpoint.
-function getNavForRole(role: UserRole, isDemo = false): readonly NavItem[] {
+function getNavGroupsForRole(role: UserRole, isDemo = false): readonly NavGroup[] {
   if (isDemo) {
     if (role === "admin") {
       return DEMO_ADMIN_NAV;
@@ -289,7 +364,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return null;
   }
 
-  const navItems = getNavForRole(user.role, Boolean(user.is_demo));
+  const navGroups = getNavGroupsForRole(user.role, Boolean(user.is_demo));
   const roleLabel = ROLE_LABELS[user.role];
 
   const closeMenus = () => {
@@ -347,7 +422,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     enableLayoutId = true,
   ) => (
     <div className="flex h-full flex-col bg-surface">
-      <div className="flex h-16 items-center border-b border-border px-5">
+      <div className="flex h-14 items-center border-b border-border px-5 lg:h-16">
         <Link
           href="/"
           onClick={onNavigate}
@@ -359,58 +434,70 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <nav
         aria-label="Portal navigation"
-        className="flex-1 overflow-y-auto px-3 py-4"
+        className="flex-1 overflow-y-auto px-3 py-3"
       >
-        <p className="mb-2 px-2.5 text-xs font-medium text-muted-foreground">
+        <p className="mb-1.5 px-2.5 text-xs font-medium text-muted-foreground">
           {roleLabel}
         </p>
-        <ul className="flex flex-col gap-0.5">
-          {navItems.map((item) => {
-            const Icon = item.icon;
-            const active = isNavItemActive(pathname, item.href);
-            return (
-              <li key={item.href} className="relative">
-                <Link
-                  href={item.href}
-                  onClick={() => {
-                    closeMenus();
-                    onNavigate?.();
-                  }}
-                  className={cn(
-                    "relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    active
-                      ? "font-medium text-primary-dark"
-                      : "text-muted-foreground hover:bg-primary-tint/55 hover:text-foreground",
-                  )}
-                >
-                  {active &&
-                    (enableLayoutId && !prefersReduced ? (
-                      <motion.span
-                        layoutId="portal-sidebar-active"
-                        transition={{ duration: 0.2, ease: MOTION_EASE }}
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-md bg-primary-tint"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className="absolute inset-0 rounded-md bg-primary-tint"
-                      />
-                    ))}
-                  <Icon
-                    className={cn(
-                      "relative z-10 size-4 shrink-0 transition-colors duration-150",
-                      active ? "text-primary" : "text-muted-foreground",
-                    )}
-                    strokeWidth={1.75}
-                    aria-hidden="true"
-                  />
-                  <span className="relative z-10 truncate">{item.label}</span>
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="space-y-2.5">
+          {navGroups.map((group, groupIdx) => (
+            <div key={group.title ?? `group-${groupIdx}`}>
+              {group.title && (
+                <p className="px-2.5 pb-1 text-[11px] font-semibold text-muted-foreground">
+                  {group.title}
+                </p>
+              )}
+              <ul className="flex flex-col gap-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const active = isNavItemActive(pathname, item.href);
+                  return (
+                    <li key={item.href} className="relative">
+                      <Link
+                        href={item.href}
+                        onClick={() => {
+                          closeMenus();
+                          onNavigate?.();
+                        }}
+                        aria-current={active ? "page" : undefined}
+                        className={cn(
+                          "relative flex h-8 items-center gap-2.5 rounded-md px-2.5 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:h-8.5",
+                          active
+                            ? "font-medium text-primary-dark"
+                            : "text-muted-foreground hover:bg-primary-tint/55 hover:text-foreground",
+                        )}
+                      >
+                        {active &&
+                          (enableLayoutId && !prefersReduced ? (
+                            <motion.span
+                              layoutId="portal-sidebar-active"
+                              transition={{ duration: 0.2, ease: MOTION_EASE }}
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-md bg-primary-tint"
+                            />
+                          ) : (
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-0 rounded-md bg-primary-tint"
+                            />
+                          ))}
+                        <Icon
+                          className={cn(
+                            "relative z-10 size-4 shrink-0 transition-colors duration-150",
+                            active ? "text-primary" : "text-muted-foreground",
+                          )}
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <span className="relative z-10 truncate">{item.label}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
 
       <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
@@ -503,7 +590,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-border bg-surface px-4 shadow-sm sm:px-8">
+        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-border bg-surface px-3 shadow-sm sm:px-6 lg:h-16 lg:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <Button
               type="button"
@@ -718,7 +805,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {user.is_demo && !user.is_evaluation && <DemoToolbar />}
 
-        <main className="flex-1 p-6 sm:p-8">
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8">
           <div className="mx-auto w-full max-w-[1200px]">
             <MotionPageContent
               routeKey={`${pathname}:${user.id}:${user.role}:${demoSessionEpoch}`}

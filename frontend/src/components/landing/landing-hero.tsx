@@ -163,8 +163,8 @@ export function LandingHero() {
               </Link>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Explore CampusGuard with sample campus security data. No account
-              required.
+              No signup required. Explore an isolated campus with fictional
+              demonstration data.
             </p>
           </motion.div>
 

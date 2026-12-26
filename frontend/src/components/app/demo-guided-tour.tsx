@@ -39,15 +39,24 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 3,
-    title: "Switch to Administrator",
+    title: "Inspect Faculty department insights",
     description:
-      "Use the Switch Role control in the Demo Environment toolbar above to move into the security administrator view.",
+      "Switch to Faculty to review department-scoped predictive demand trends and privacy suppression (<5 threshold) before campus-wide triage.",
+    targetHref: "/app/predictions",
+    targetLabel: "Open department insights",
+    recommendedRole: "faculty",
+  },
+  {
+    number: 4,
+    title: "Switch to Administrator & triage incidents",
+    description:
+      "Switch to Administrator in the Demo Environment toolbar to review the reported incident queue and coordinate investigation.",
     targetHref: "/app/incidents",
     targetLabel: "View incident queue",
     recommendedRole: "admin",
   },
   {
-    number: 4,
+    number: 5,
     title: "Inspect Threat Graph (M4)",
     description:
       "Open Threat graph under Administrator, select the potential scholarship phishing campaign containing your new report, and click Analyze campaign.",
@@ -56,7 +65,7 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 5,
+    number: 6,
     title: "Generate brief & submit proposals (M5)",
     description:
       "In AI analyst, generate the campaign investigation brief, inspect separated facts and ML scores, and submit defensive recommendations for approval.",
@@ -65,7 +74,7 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 6,
+    number: 7,
     title: "Review Human Approval Queue (M5)",
     description:
       "Open Approvals to approve one advisory recommendation and reject another with a reason before anything is recorded as authorized.",
@@ -74,7 +83,7 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 7,
+    number: 8,
     title: "Explore Security Monitoring (M7)",
     description:
       "Open Security monitoring under Administrator, switch to Authentication failure burst, inspect statistical evidence and fictional exposures, mark an event reviewed, and escalate it into a demonstration incident.",
@@ -83,7 +92,7 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 8,
+    number: 9,
     title: "Explore Digital Twin (M8)",
     description:
       "Open Digital twin under Administrator, launch a guided campus resilience drill, pause at a human response checkpoint, and compare simulated recovery outcomes.",
@@ -92,26 +101,17 @@ const TOUR_STEPS: readonly TourStepItem[] = [
     recommendedRole: "admin",
   },
   {
-    number: 9,
-    title: "Inspect Security Analytics & Reports (M6)",
-    description:
-      "Open Analytics to view period deltas, department attention scores, the submission heatmap, and export synthetic PDF or CSV reports.",
-    targetHref: "/app/analytics",
-    targetLabel: "Open analytics",
-    recommendedRole: "admin",
-  },
-  {
     number: 10,
-    title: "Inspect Predictive Intelligence (M9)",
+    title: "Inspect Analytics, Predictions & Reports (M6 & M9)",
     description:
-      "Open Predictions under Administrator to review the synthetic 7-day & 30-day statistical forecast, chronological holdout MAE vs naive baseline, and awareness priorities.",
-    targetHref: "/app/predictions",
-    targetLabel: "Open predictions",
+      "Review period trends, statistical forecasts (/app/predictions), department attention scores, and synthetic PDF or CSV reporting exports.",
+    targetHref: "/app/analytics/reports",
+    targetLabel: "Open analytics reports",
     recommendedRole: "admin",
   },
   {
     number: 11,
-    title: "Complete Awareness Lesson & Quiz (M9 Student -> Admin)",
+    title: "Complete Awareness Lesson & Quiz (M9)",
     description:
       "Switch to Student to complete a short Awareness module and server-graded quiz on /app/awareness, then return to Administrator -> Admin Analytics to see updated participation.",
     targetHref: "/app/awareness",
@@ -120,9 +120,9 @@ const TOUR_STEPS: readonly TourStepItem[] = [
   },
   {
     number: 12,
-    title: "Verify audit logs (M6–M9)",
+    title: "Verify audit logs & student status (M2–M9)",
     description:
-      "Inspect Audit Logs for server-recorded monitoring scenario switches, Digital Twin milestones, awareness progress, investigations, approvals, and report exports.",
+      "Inspect Audit Logs for server-recorded monitoring scenario switches, Digital Twin milestones, awareness progress, investigations, approvals, and report exports, or switch to Student -> My reports.",
     targetHref: "/app/audit-logs",
     targetLabel: "Open audit logs",
     recommendedRole: "admin",
@@ -158,8 +158,14 @@ export function DemoGuidedTour() {
   const step = TOUR_STEPS[safeIndex];
   const isFirst = safeIndex === 0;
   const isLast = safeIndex === TOUR_STEPS.length - 1;
-  const needsAdminSwitch =
-    step.recommendedRole === "admin" && user.role !== "admin";
+  const targetRole = step.recommendedRole;
+  const needsRoleSwitch = user.role !== targetRole;
+  const switchRoleLabel =
+    targetRole === "admin"
+      ? "Switch to Administrator"
+      : targetRole === "faculty"
+        ? "Switch to Faculty"
+        : "Switch to Student";
 
   return (
     <aside
@@ -195,14 +201,14 @@ export function DemoGuidedTour() {
         </p>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {needsAdminSwitch ? (
+          {needsRoleSwitch ? (
             <Button
               type="button"
               size="sm"
               variant="secondary"
-              onClick={() => void switchDemoRoleAction("admin")}
+              onClick={() => void switchDemoRoleAction(targetRole)}
             >
-              Switch to Administrator
+              {switchRoleLabel}
             </Button>
           ) : (
             <Link
@@ -221,7 +227,7 @@ export function DemoGuidedTour() {
             variant="ghost"
             onClick={() => setDemoTourOpen(false)}
           >
-            Skip Tour
+            Skip tour
           </Button>
 
           <div className="flex items-center gap-1.5">
