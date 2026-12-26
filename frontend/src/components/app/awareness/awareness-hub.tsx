@@ -57,6 +57,7 @@ import {
   retryBackendConnection,
 } from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
+import { pluralCount, pluralWord } from "@/lib/format";
 import { cn } from "cn";
 
 import { AdminAwarenessAnalyticsPanel } from "./admin-awareness-analytics";
@@ -225,9 +226,9 @@ export function AwarenessHub() {
       );
       const badgeNote =
         res.newly_unlocked_achievements.length > 0
-          ? ` Unlocked badge(s): ${res.newly_unlocked_achievements.join(", ")}.`
+          ? ` Unlocked ${pluralWord(res.newly_unlocked_achievements.length, "milestone")}: ${res.newly_unlocked_achievements.join(", ")}.`
           : "";
-      setLessonFeedback(`Lesson marked completed!${badgeNote}`);
+      setLessonFeedback(`Lesson marked completed.${badgeNote}`);
       void loadOverview();
     } catch (err) {
       setQuizError(formatApiError(err, "Unable to save lesson completion."));
@@ -792,7 +793,7 @@ export function AwarenessHub() {
           /* Main Learner Awareness Dashboard */
           <div className="space-y-5" data-testid="awareness-dashboard-view">
             {/* Progress & Continue Learning Hero Summary */}
-            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <section className="grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
               <Card accent="blue" className="border-t-[3px] border-t-primary">
                 <CardHeader className="pb-1.5">
                   <CardDescription className="text-xs">Modules completed</CardDescription>
@@ -801,7 +802,7 @@ export function AwarenessHub() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="text-xs tabular-nums text-muted-foreground">
-                  {overview.quizzes_passed} knowledge checks passed
+                  {pluralCount(overview.quizzes_passed, "knowledge check")} passed
                 </CardContent>
               </Card>
 
@@ -886,7 +887,7 @@ export function AwarenessHub() {
                       <Sparkles className="size-4 text-primary" aria-hidden="true" />
                       <CardTitle className="text-base">Recommended next lessons</CardTitle>
                     </div>
-                    <Badge variant="outline">Rule-Based · Local Only</Badge>
+                    <Badge variant="outline">Tailored locally</Badge>
                   </div>
                   <CardDescription className="text-xs">
                     {overview.privacy_notice}

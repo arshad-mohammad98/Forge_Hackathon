@@ -27,6 +27,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError } from "@/lib/api";
+import { pluralCount } from "@/lib/format";
 import {
   type AuditLogItem,
   exportAuditLogsCsv,
@@ -355,9 +356,9 @@ function AuditLogsContent() {
             <div>
               <CardTitle>Audit entries ({total})</CardTitle>
               <CardDescription>
-                Showing {startIndex}–{endIndex} of {total} entry
-                {total === 1 ? "" : " entries"} (newest first; CSV capped at
-                5,000 rows)
+                Showing {startIndex}–{endIndex} of{" "}
+                {pluralCount(total, "entry", "entries")} (newest first; CSV capped
+                at 5,000 rows)
               </CardDescription>
             </div>
             <Badge variant="secondary">Read-only</Badge>

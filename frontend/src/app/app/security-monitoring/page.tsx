@@ -76,6 +76,7 @@ import {
 } from "@/lib/api/security-monitoring";
 import type { IncidentSeverity } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
+import { pluralCount } from "@/lib/format";
 import { TONE_CLASSES } from "@/lib/motion";
 
 const SEVERITY_FILLS: Record<IncidentSeverity, string> = {
@@ -612,7 +613,13 @@ function SecurityMonitoringContent() {
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            {data.metrics.linked_incidents_count} escalated to demonstration incident(s)
+            {pluralCount(
+              data.metrics.linked_incidents_count,
+              "event",
+            )} escalated to demonstration{" "}
+            {data.metrics.linked_incidents_count === 1
+              ? "incident"
+              : "incidents"}
           </CardContent>
         </Card>
       </section>

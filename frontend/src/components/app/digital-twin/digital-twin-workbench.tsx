@@ -485,12 +485,12 @@ function DigitalTwinWorkbenchSession() {
     frame.facilities[selectedNodeId] ?? frame.facilities.academic_block;
   const maxStep = Math.max(0, frame.scenario.steps.length - 1);
   const guidedStageLabel = frame.isCompleted
-    ? "Step 4 of 4 · Compare & replay"
+    ? "Guided tour step 4 of 4 · Compare & replay"
     : frame.pendingCheckpoint
-      ? "Step 3 of 4 · Make a decision"
+      ? `Guided tour step 3 of 4 · Decision paused (${frame.pendingCheckpoint.options.length} ${frame.pendingCheckpoint.options.length === 1 ? "choice" : "choices"})`
       : stepIndex <= 1
-        ? "Step 1 of 4 · Initial alert"
-        : "Step 2 of 4 · Inspect facility";
+        ? "Guided tour step 1 of 4 · Initial alert"
+        : "Guided tour step 2 of 4 · Inspect facility";
 
   const activeTabIsDecision =
     frame.pendingCheckpoint !== null && sideTab === "decision";
@@ -543,19 +543,27 @@ function DigitalTwinWorkbenchSession() {
         </p>
       </div>
 
-      <div className="rounded-lg border border-border border-t-[3px] border-t-teal bg-surface px-2.5 py-1.5 shadow-sm">
-        <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-          <span className="truncate">Recovery</span>
+      <div
+        className="rounded-lg border border-border border-t-[3px] border-t-teal bg-surface px-2.5 py-1.5 shadow-sm"
+        title="Modeled completion share: timeline step progression (up to 72%) plus response readiness boost"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+          <span className="font-medium">Recovery progress</span>
           <span className="shrink-0 tabular-nums">
-            {frame.metrics.disruptionDurationMinutes}m
+            Elapsed {frame.metrics.disruptionDurationMinutes}m
             {frame.metrics.projectedTotalDurationMinutes > 0
-              ? ` / ~${frame.metrics.projectedTotalDurationMinutes}m`
+              ? ` · est. ~${frame.metrics.projectedTotalDurationMinutes}m total`
               : ""}
           </span>
         </div>
-        <p className="mt-0.5 font-serif text-xl font-normal tabular-nums text-teal-dark sm:text-2xl">
-          {frame.metrics.recoveryProgressPct}%
-        </p>
+        <div className="mt-0.5 flex items-baseline justify-between gap-2">
+          <p className="font-serif text-xl font-normal tabular-nums text-teal-dark sm:text-2xl">
+            {frame.metrics.recoveryProgressPct}%
+          </p>
+          <span className="text-[10px] text-muted-foreground">
+            Step share + readiness
+          </span>
+        </div>
       </div>
 
       <div className="rounded-lg border border-border border-t-[3px] border-t-primary bg-surface px-2.5 py-1.5 shadow-sm">
@@ -600,7 +608,12 @@ function DigitalTwinWorkbenchSession() {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <span>Decision</span>
+          <span>
+            Decision
+            {frame.pendingCheckpoint
+              ? ` (${frame.pendingCheckpoint.options.length} ${frame.pendingCheckpoint.options.length === 1 ? "choice" : "choices"})`
+              : ""}
+          </span>
           {frame.pendingCheckpoint && (
             <span className="size-2 rounded-full bg-amber-dark" aria-hidden="true" />
           )}
@@ -860,7 +873,7 @@ function DigitalTwinWorkbenchSession() {
             <span className="inline-flex shrink-0 items-center gap-1.5 text-xs font-medium text-foreground">
               <Clock3 className="size-3.5 text-primary" aria-hidden="true" />
               <span className="tabular-nums">
-                Step {stepIndex + 1}/{frame.scenario.steps.length} ·{" "}
+                Simulation event {stepIndex + 1} of {frame.scenario.steps.length} ·{" "}
                 {frame.currentStep.timeLabel}
               </span>
             </span>
@@ -1005,7 +1018,7 @@ function DigitalTwinWorkbenchSession() {
                 <span>Simulated Environment</span>
               </Badge>
             </div>
-            <p className="mt-0.5 truncate text-xs text-muted-foreground" title={frame.scenario.fictionalActorsLabel}>
+            <p className="mt-0.5 text-xs text-muted-foreground" title={frame.scenario.fictionalActorsLabel}>
               Synthetic tabletop ·{" "}
               <span className="font-medium text-foreground">{frame.scenario.title}</span>{" "}
               · Synthetic personas only
@@ -1024,7 +1037,7 @@ function DigitalTwinWorkbenchSession() {
                 onClick={() => setScenarioMenuOpen((prev) => !prev)}
                 className="justify-between gap-1.5"
               >
-                <span className="max-w-48 truncate">{frame.scenario.title}</span>
+                <span className="max-w-[min(100%,22rem)] sm:max-w-none">{frame.scenario.title}</span>
                 {scenarioMenuOpen ? (
                   <ChevronUp className="size-3.5 text-muted-foreground" />
                 ) : (

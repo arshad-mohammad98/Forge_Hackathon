@@ -31,6 +31,7 @@ import {
   type DepartmentRiskResponse,
   buildIncidentDrilldownHref,
 } from "@/lib/api/analytics";
+import { pluralCount } from "@/lib/format";
 
 type SortKey = "score" | "reports" | "high_crit" | "resolution" | "trend" | "name";
 
@@ -343,7 +344,11 @@ export function DepartmentAttentionPanel({
           </p>
           {data.unassigned_incidents_count > 0 && (
             <p>
-              Note: {data.unassigned_incidents_count} period report(s) are not tied to an academic department and are excluded from per-department scores.
+              Note: {pluralCount(data.unassigned_incidents_count, "period report")}{" "}
+              {data.unassigned_incidents_count === 1 ? "is" : "are"} not tied to an
+              academic department and{" "}
+              {data.unassigned_incidents_count === 1 ? "is" : "are"} excluded from
+              per-department scores.
             </p>
           )}
         </div>

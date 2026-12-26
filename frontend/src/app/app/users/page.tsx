@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, apiFetch } from "@/lib/api";
+import { pluralCount } from "@/lib/format";
 import {
   type AccountStatus,
   type AuthUser,
@@ -608,7 +609,7 @@ function UsersManagementContent() {
       setSelectedInstDepartments((prev) => [...prev, ...added]);
       setFeedback({
         tone: "success",
-        text: `Added ${added.length} department(s) successfully.`,
+        text: `Added ${pluralCount(added.length, "department")} successfully.`,
       });
     } catch (err) {
       setFeedback({

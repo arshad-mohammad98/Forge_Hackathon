@@ -38,6 +38,7 @@ import type {
   ThreatGraphEdge,
   ThreatGraphNode,
 } from "@/lib/api/threat-graph";
+import { pluralCount } from "@/lib/format";
 import {
   CONFIDENCE_BADGE_META,
   EDGE_TYPE_LABELS,
@@ -234,7 +235,8 @@ function PanelBody({
                     {camp.title}
                   </p>
                   <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {camp.incident_count} incidents across {camp.department_count} department(s)
+                    {pluralCount(camp.incident_count, "incident")} across{" "}
+                    {pluralCount(camp.department_count, "department")}
                   </p>
                 </button>
               ))}
@@ -262,7 +264,7 @@ function PanelBody({
                         {inc.reference}
                       </p>
                       <p className="truncate text-[11px] text-muted-foreground">
-                        {inc.related_incidents.length} link(s) · {inc.department_name || "General"}
+                        {pluralCount(inc.related_incidents.length, "link")} · {inc.department_name || "General"}
                       </p>
                     </div>
                     <ChevronRight

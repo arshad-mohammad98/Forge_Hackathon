@@ -146,10 +146,10 @@ export function CampusMapSvg({
   const transformString = `translate(${500 + pan.x}, ${275 + pan.y}) scale(${zoom}) translate(-500, -275)`;
   // Tight framing minimizes vertical dead space on mobile while keeping full campus legible
   const svgViewBox = isMobileViewport ? "44 38 912 466" : "24 14 952 518";
-  const pillWidth = isMobileViewport ? 168 : 150;
-  const pillHeight = isMobileViewport ? 28 : 24;
-  const pillFontSize = isMobileViewport ? 11.5 : 10;
-  const pillDotRadius = isMobileViewport ? 4.8 : 4.2;
+  const pillWidth = isMobileViewport ? 196 : 150;
+  const pillHeight = isMobileViewport ? 34 : 24;
+  const pillFontSize = isMobileViewport ? 14.5 : 10;
+  const pillDotRadius = isMobileViewport ? 5.5 : 4.2;
 
   return (
     <div

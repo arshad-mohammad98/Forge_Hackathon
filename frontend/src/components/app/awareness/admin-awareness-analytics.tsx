@@ -42,6 +42,7 @@ import {
   getAdminAwarenessAnalytics,
 } from "@/lib/api/awareness";
 import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
+import { pluralCount } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
 import { cn } from "cn";
 
@@ -168,7 +169,7 @@ export function AdminAwarenessAnalyticsPanel() {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs tabular-nums text-muted-foreground">
-            {data.fully_completed_learners} learner(s) passed all 8 modules
+            {pluralCount(data.fully_completed_learners, "learner")} passed all 8 modules
           </CardContent>
         </Card>
 

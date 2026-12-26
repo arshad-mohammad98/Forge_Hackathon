@@ -24,6 +24,7 @@ import type {
   IncidentNodeDetail,
   ThreatGraphNode,
 } from "@/lib/api/threat-graph";
+import { pluralCount } from "@/lib/format";
 
 interface ThreatGraphListViewProps {
   nodes: ThreatGraphNode[];
@@ -92,9 +93,9 @@ export function ThreatGraphListView({
                     {camp.evidence_summary}
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                    <span>{camp.incident_count} incidents</span>
+                    <span>{pluralCount(camp.incident_count, "incident")}</span>
                     <span>·</span>
-                    <span>{camp.department_count} department(s)</span>
+                    <span>{pluralCount(camp.department_count, "department")}</span>
                     {camp.highest_risk_score !== null &&
                       camp.highest_risk_score !== undefined && (
                         <>
@@ -189,7 +190,7 @@ export function ThreatGraphListView({
                         </td>
                         <td className="px-4 py-3 align-top text-xs">
                           <p className="font-medium text-foreground">
-                            {inc.related_incidents.length} correlated peer(s)
+                            {pluralCount(inc.related_incidents.length, "correlated peer")}
                           </p>
                           {inc.related_incidents[0] && (
                             <p className="mt-0.5 max-w-xs text-muted-foreground">
@@ -261,8 +262,8 @@ export function ThreatGraphListView({
                     <SafeUrlDisplay url={dom.hostname} />
                     <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>
-                        {dom.incident_count} reports across{" "}
-                        {dom.department_names.length} department(s)
+                        {pluralCount(dom.incident_count, "report")} across{" "}
+                        {pluralCount(dom.department_names.length, "department")}
                       </span>
                       <Button
                         type="button"

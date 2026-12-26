@@ -101,6 +101,7 @@ import {
   type CampaignDetail,
 } from "@/lib/api/threat-graph";
 import { TONE_CLASSES } from "@/lib/motion";
+import { pluralCount } from "@/lib/format";
 
 const PRIORITY_FILTER_OPTIONS: SelectOption[] = [
   { value: "all", label: "All priorities" },
@@ -474,7 +475,7 @@ function AiAnalystContent() {
       });
       setSubmissionNote("");
       setActionSuccess(
-        `Submitted ${submitted.length} recommendation(s) to the Human Approval Queue.`,
+        `Submitted ${pluralCount(submitted.length, "recommendation")} to the Human Approval Queue.`,
       );
       await loadWorkspaceData(detail.id);
     } catch (err) {
@@ -639,7 +640,7 @@ function AiAnalystContent() {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <InvestigationPriorityBadge priority={item.priority} />
                   <span className="text-[11px] text-muted-foreground">
-                    {item.source_incident_count} incident(s)
+                    {pluralCount(item.source_incident_count, "incident")}
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] text-muted-foreground">
@@ -750,7 +751,7 @@ function AiAnalystContent() {
             </p>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            {summary.draft_recommendations} draft proposal(s) awaiting submission
+            {pluralCount(summary.draft_recommendations, "draft proposal")} awaiting submission
           </CardContent>
         </Card>
 
@@ -1034,7 +1035,7 @@ function AiAnalystContent() {
                       </h2>
                       <p className="mt-1 text-xs text-muted-foreground">
                         Generated {formatPortalDateTime(detail.updated_at)} · Source:{" "}
-                        {detail.source_type.replace("_", " ")} ({detail.source_incident_references.length} incident(s)) · Model basis: {detail.model_version}
+                        {detail.source_type.replace("_", " ")} ({pluralCount(detail.source_incident_references.length, "incident")}) · Model basis: {detail.model_version}
                       </p>
                     </div>
 
@@ -1481,7 +1482,7 @@ function AiAnalystContent() {
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs text-muted-foreground">
-                          {checkedRecIds.length} recommendation(s) selected for queue submission.
+                          {pluralCount(checkedRecIds.length, "recommendation")} selected for queue submission.
                         </span>
                         <div className="flex flex-wrap items-center gap-2">
                           <Link

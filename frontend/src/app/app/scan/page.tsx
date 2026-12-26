@@ -506,12 +506,17 @@ export default function ScanLinkMessagePage() {
             <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1 text-xs text-muted-foreground">
                 <p>
-                  This check looks for scams and threatening language. It is an automated estimate, not a guarantee. When in doubt, report it.
+                  This check looks for scams and threatening language. It is an automated estimate, not a guarantee. When in doubt, submit an incident report.
                 </p>
-                <p>
-                  Model version: {result.model_version}
-                  {result.threat_model_version ? ` · Threat detector: ${result.threat_model_version}` : ""}
-                </p>
+                <details className="text-[11px]">
+                  <summary className="cursor-pointer font-medium text-primary hover:underline">
+                    Technical check details
+                  </summary>
+                  <p className="mt-1 text-muted-foreground">
+                    Analysis engine: {result.model_version}
+                    {result.threat_model_version ? ` · Harassment/threat rules: ${result.threat_model_version}` : ""}
+                  </p>
+                </details>
               </div>
               <Button
                 type="button"

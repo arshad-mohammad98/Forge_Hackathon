@@ -82,6 +82,7 @@ import {
   type IncidentStatus,
 } from "@/lib/api/types";
 import { useAuth } from "@/lib/auth";
+import { pluralCount } from "@/lib/format";
 
 const TIME_RANGE_OPTIONS: SelectOption[] = [
   { value: "24h", label: "Last 24 hours" },
@@ -528,7 +529,7 @@ function ThreatGraphContent() {
                   <MotionCountUp value={summary?.related_incidents ?? 0} />
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Of {summary?.total_matching_incidents ?? 0} matching incident(s)
+                  Of {pluralCount(summary?.total_matching_incidents ?? 0, "matching incident")}
                 </p>
               </CardContent>
             </Card>
@@ -849,7 +850,7 @@ function ThreatGraphContent() {
                   No matching relationships
                 </h2>
                 <p className="max-w-lg text-sm text-muted-foreground">
-                  {data.total_matching_incidents} incident(s) matched your filters,
+                  {pluralCount(data.total_matching_incidents, "incident")} matched your filters,
                   but none shared a qualifying domain, URL, or message pattern
                   at the selected confidence level. Verified benign reports are
                   excluded from threat clusters.
@@ -860,7 +861,7 @@ function ThreatGraphContent() {
                     variant="outline"
                     onClick={() => setViewMode("list")}
                   >
-                    View {data.total_matching_incidents} report(s) in list view
+                    View {pluralCount(data.total_matching_incidents, "report")} in list view
                   </Button>
                   {hasExtraFilters && (
                     <Button

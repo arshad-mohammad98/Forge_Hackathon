@@ -41,6 +41,7 @@ import {
   useSafeReducedMotion,
 } from "@/components/motion/primitives";
 import { PageHeader } from "@/components/app/page-header";
+import { pluralCount } from "@/lib/format";
 import { TONE_CLASSES } from "@/lib/motion";
 import {
   CardGridSkeleton,
@@ -501,10 +502,10 @@ function AdminDashboardContent() {
                 AI Security Analyst and human approvals
               </p>
               <p className="text-xs text-muted-foreground">
-                {summary?.active_investigations ?? 0} active investigation(s) ·{" "}
+                {pluralCount(summary?.active_investigations ?? 0, "active investigation")} ·{" "}
                 {summary?.high_priority_investigations ?? 0} high/critical priority ·{" "}
                 <span className="font-semibold text-foreground">
-                  {summary?.pending_recommendations ?? 0} pending recommendation(s)
+                  {pluralCount(summary?.pending_recommendations ?? 0, "pending recommendation")}
                 </span>{" "}
                 awaiting human decision
               </p>
@@ -549,8 +550,8 @@ function AdminDashboardContent() {
                 </div>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Scenario: {monitoringSnap.network_anomalies.scenario_title} ·{" "}
-                  {monitoringSnap.metrics.events_requiring_review} event(s) awaiting review ·{" "}
-                  {monitoringSnap.metrics.exposure_findings_count} fictional exposure finding(s)
+                  {pluralCount(monitoringSnap.metrics.events_requiring_review, "event")} awaiting review ·{" "}
+                  {pluralCount(monitoringSnap.metrics.exposure_findings_count, "fictional exposure finding")}
                 </p>
               </div>
             </div>

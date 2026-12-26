@@ -62,6 +62,7 @@ import {
   retryBackendConnection,
 } from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
+import { pluralCount } from "@/lib/format";
 
 function SecurityReportsContent() {
   const { user, demoSessionEpoch } = useAuth();
@@ -487,9 +488,9 @@ function SecurityReportsContent() {
                         </td>
                         <td className="py-2 text-muted-foreground">
                           {meta.pages
-                            ? `${meta.pages} page(s)`
+                            ? pluralCount(Number(meta.pages), "page")
                             : meta.row_count !== undefined
-                              ? `${meta.row_count} row(s)`
+                              ? pluralCount(Number(meta.row_count), "row")
                               : "Logged"}
                         </td>
                       </tr>

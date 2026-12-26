@@ -66,6 +66,7 @@ import {
   retryBackendConnection,
 } from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
+import { pluralCount } from "@/lib/format";
 import { cn } from "cn";
 
 function priorityBadgeVariant(prio: "high" | "medium" | "routine") {
@@ -244,7 +245,7 @@ function AdminPredictionsView() {
           {/* 4 Headline Metrics */}
           <section
             aria-label="Forecast headline metrics"
-            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+            className="grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4"
             data-testid="predictions-kpi-grid"
           >
             <Card accent="blue" className="border-t-[3px] border-t-primary">
@@ -279,7 +280,7 @@ function AdminPredictionsView() {
                 </CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                Prior 7 complete days: {data.previous_7d_observed} report(s). Today (partial, excluded from calibration): {data.today_partial_observed ?? 0}.
+                Prior 7 complete days: {pluralCount(data.previous_7d_observed, "report")}. Today (partial, excluded from calibration): {data.today_partial_observed ?? 0}.
               </CardContent>
             </Card>
 
@@ -444,12 +445,14 @@ function AdminPredictionsView() {
                         />
                         <XAxis
                           dataKey="label"
-                          minTickGap={18}
+                          minTickGap={24}
+                          tickMargin={6}
                           tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                           tickLine={false}
                           axisLine={{ stroke: "var(--border)" }}
                         />
                         <YAxis
+                          width={30}
                           allowDecimals={false}
                           domain={[0, "auto"]}
                           tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
@@ -465,13 +468,13 @@ function AdminPredictionsView() {
                             color: "var(--foreground)",
                           }}
                         />
-                        <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "8px" }} />
+                        <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "8px" }} />
                         {chartMeta.forecastStartDate && chartMeta.forecastEndDate && (
                           <ReferenceArea
                             x1={chartMeta.forecastStartDate}
                             x2={chartMeta.forecastEndDate}
                             fill="var(--sky-100)"
-                            fillOpacity={0.55}
+                            fillOpacity={0.45}
                           />
                         )}
                         {chartMeta.forecastStartDate && (
@@ -490,9 +493,11 @@ function AdminPredictionsView() {
                         <Area
                           type="monotone"
                           dataKey="uncertaintyRange"
-                          stroke="none"
-                          fill="var(--primary-tint)"
-                          fillOpacity={0.7}
+                          stroke="var(--sky-300)"
+                          strokeWidth={1}
+                          strokeDasharray="3 3"
+                          fill="var(--sky-300)"
+                          fillOpacity={0.36}
                           name="Illustrative residual band"
                           isAnimationActive={false}
                         />
@@ -587,6 +592,36 @@ function AdminPredictionsView() {
                   <span>{data.backtest.uncertainty_disclaimer}</span>
                 )}
               </div>
+
+              {data.backtest && (
+                <div
+                  className="rounded-lg border border-sky-200 bg-sky-100/55 p-3 text-xs leading-relaxed text-muted-foreground"
+                  data-testid="forecast-methodology-note"
+                >
+                  <p className="font-semibold text-foreground">
+                    How to read this {data.horizon_days}-day statistical estimate
+                  </p>
+                  <ul className="mt-1.5 list-disc space-y-1 pl-4">
+                    <li>
+                      <span className="font-medium text-foreground">Volume vs. incidents:</span>{" "}
+                      Estimated counts project expected daily report submissions to support staffing and awareness planning—never actual future cyberattacks or target accounts.
+                    </li>
+                    <li>
+                      <span className="font-medium text-foreground">Method &amp; spike sensitivity:</span>{" "}
+                      Selected <span className="font-medium text-foreground">{data.backtest.selected_model_label}</span>
+                      {data.backtest.selected_model_key === "seasonal_naive_7d"
+                        ? " repeats each day-of-week count from seven days prior (y(t + k - 7)), so an unusually busy day or seeded spike can echo every seven days across the projected window."
+                        : " uses prefix-fitted smoothing or trend parameters evaluated strictly on historical holdout splits."}
+                    </li>
+                    <li>
+                      <span className="font-medium text-foreground">Data basis:</span>{" "}
+                      {data.is_synthetic_demo_data
+                        ? "Synthetic demonstration history generates deterministic weekday rhythms in memory for evaluation; real institutions replace this strictly with their own historical incident queue."
+                        : "Evaluated solely from your institution's complete historical reporting days (excluding today's unfinished calendar day and pre-onboarding gaps)."}
+                    </li>
+                  </ul>
+                </div>
+              )}
 
               {/* Expandable Backtest & Methodology Disclosure */}
               {data.backtest && (
@@ -813,10 +848,10 @@ function AdminPredictionsView() {
                   {data.department_indicators.map((dept) => (
                     <div
                       key={dept.department_id}
-                      className="flex flex-col justify-between rounded-lg border border-border bg-background/55 p-3.5 text-xs"
+                      className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-background/55 p-3.5 text-xs"
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <h3 className="font-semibold text-foreground">
                             {dept.department_name}
                           </h3>

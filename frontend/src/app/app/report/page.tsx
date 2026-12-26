@@ -453,7 +453,7 @@ function ReportIncidentContent() {
                       className="flex cursor-pointer items-center justify-center rounded-md border border-dashed border-border bg-background p-4 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:border-primary hover:text-foreground"
                     >
                       <span>
-                        Choose screenshot image(s) ({selectedFiles.length}/
+                        Choose screenshot images ({selectedFiles.length}/
                         {MAX_ATTACHMENTS} selected)
                       </span>
                       <input
