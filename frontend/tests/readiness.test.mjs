@@ -507,3 +507,146 @@ test("single demo start waits on readiness without duplicate POST mutations when
   assert.equal(workspaceResult.workspace_id, "ws-isolated-1");
   release();
 });
+
+test("enters offline state cleanly and auto-recovers when browser connectivity returns", async () => {
+  const clock = new FakeClock();
+  let online = false;
+  let probes = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.5,
+    isOnlineFn: () => online,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: apiMod.isTransientError,
+    extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+    probe: async () => {
+      probes += 1;
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+  const initialOk = await coordinator.initiateInitialCheck();
+  assert.equal(initialOk, false);
+  assert.equal(coordinator.getSnapshot().status, "offline");
+  assert.equal(probes, 0, "offline start must not waste probes while offline");
+
+  // Reconnect browser -> automatic retry fires and transitions to ready
+  online = true;
+  clock.dispatchEvent("online");
+  await clock.advanceBy(50);
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  assert.equal(probes, 1);
+
+  // Even after markReady(), dropping offline while mounted must still transition to offline cleanly
+  coordinator.markReady();
+  online = false;
+  clock.dispatchEvent("offline");
+  assert.equal(coordinator.getSnapshot().status, "offline");
+  online = true;
+  clock.dispatchEvent("online");
+  await clock.advanceBy(50);
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  release();
+});
+
+test("handles HTTP 429, 500, 502 and 503 without indefinite loading", async () => {
+  const clock = new FakeClock();
+  let phaseStatus = 429;
+  const statuses = [500, 502, 503, 200];
+  let idx = 0;
+
+  const coordinator = readinessCore.createReadinessCoordinator({
+    now: clock.now,
+    random: () => 0.5,
+    setTimeoutFn: clock.setTimeoutFn,
+    clearTimeoutFn: clock.clearTimeoutFn,
+    setIntervalFn: clock.setIntervalFn,
+    clearIntervalFn: clock.clearIntervalFn,
+    addEventListenerFn: clock.addEventListenerFn,
+    removeEventListenerFn: clock.removeEventListenerFn,
+    isTransientError: apiMod.isTransientError,
+    extractHttpStatus: (err) => (err instanceof apiMod.ApiError ? err.status : null),
+    probe: async () => {
+      if (phaseStatus === 429) {
+        throw makeHttpError(429);
+      }
+      const next = statuses[Math.min(idx, statuses.length - 1)];
+      idx += 1;
+      if (next >= 500) {
+        throw makeHttpError(next);
+      }
+      return { status: "ready" };
+    },
+  });
+
+  const release = coordinator.retainConsumer();
+  const limitedOk = await coordinator.initiateInitialCheck();
+  assert.equal(limitedOk, false);
+  assert.equal(coordinator.getSnapshot().status, "unavailable");
+  assert.equal(coordinator.getSnapshot().lastErrorStatus, 429);
+
+  // Switch to transient 500 -> 502 -> 503 -> 200 sequence and retry manually
+  phaseStatus = 500;
+  let retryOutcome = null;
+  const retryPromise = coordinator.retry().then((ok) => {
+    retryOutcome = ok;
+  });
+  await clock.runUntil(() => retryOutcome !== null, 30_000, 100);
+  await retryPromise;
+  assert.equal(retryOutcome, true);
+  assert.equal(coordinator.getSnapshot().status, "ready");
+  release();
+});
+
+test("isolates independent registration endpoints across cold-start failure states", async () => {
+  const clock = new FakeClock();
+  let readyOk = true;
+
+  const readinessModule = loadTsModule("src/lib/api/readiness.ts", {
+    "../api": {
+      ApiError: apiMod.ApiError,
+      isTransientError: apiMod.isTransientError,
+      getBackendReadiness: async () => {
+        if (!readyOk) throw makeHttpError(503);
+        return { status: "ready" };
+      },
+    },
+    "./readiness-core": {
+      ...readinessCore,
+      createReadinessCoordinator: (cfg) =>
+        readinessCore.createReadinessCoordinator({
+          ...cfg,
+          now: clock.now,
+          random: () => 0.5,
+          setTimeoutFn: clock.setTimeoutFn,
+          clearTimeoutFn: clock.clearTimeoutFn,
+          setIntervalFn: clock.setIntervalFn,
+          clearIntervalFn: clock.clearIntervalFn,
+          addEventListenerFn: clock.addEventListenerFn,
+          removeEventListenerFn: clock.removeEventListenerFn,
+        }),
+    },
+  });
+
+  const [instSettled, evalSettled] = await Promise.allSettled([
+    readinessModule.fetchWithColdStartRecovery(async () => [
+      { id: "1", name: "Sample University", code: "SU" },
+    ]),
+    readinessModule.fetchWithColdStartRecovery(async () => {
+      readyOk = true;
+      throw makeHttpError(500);
+    }),
+  ]);
+
+  assert.equal(instSettled.status, "fulfilled");
+  assert.equal(instSettled.value.length, 1);
+  assert.equal(evalSettled.status, "rejected");
+  assert.equal(evalSettled.reason.status, 500);
+});

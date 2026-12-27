@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -12,7 +12,11 @@ import {
 import { SiteShell } from "@/components/layout/site-shell";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
-import { EvaluationSignupPanel } from "@/components/register/evaluation-form";
+import {
+  EvaluationSignupPanel,
+  type EvaluationFormState,
+  INITIAL_EVAL_FORM,
+} from "@/components/register/evaluation-form";
 import {
   ControlledSelect,
   FieldWrapper,
@@ -162,13 +166,31 @@ type AccountRegistrationMode = "institutional" | "evaluation";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-function RegisterContent() {
+const REGISTRATION_UNAVAILABLE_MESSAGE =
+  "We couldn't connect to the registration service. Please retry. Your entered details will be preserved.";
+
+function RegisterModeParamSync({
+  onModeParam,
+}: {
+  onModeParam: (modeParam: string | null) => void;
+}) {
   const searchParams = useSearchParams();
-  const initialModeParam = searchParams.get("mode")?.trim().toLowerCase();
+  const modeParam = searchParams.get("mode")?.trim().toLowerCase() ?? null;
+
+  useEffect(() => {
+    onModeParam(modeParam);
+  }, [modeParam, onModeParam]);
+
+  return null;
+}
+
+function RegisterContent() {
   const prefersReduced = useSafeReducedMotion();
-  const [accountMode, setAccountMode] = useState<AccountRegistrationMode>(
-    initialModeParam === "evaluation" ? "evaluation" : "institutional",
-  );
+  const lastModeParamRef = useRef<string | null>(null);
+  const [accountMode, setAccountMode] =
+    useState<AccountRegistrationMode>("institutional");
+  const [evalForm, setEvalForm] =
+    useState<EvaluationFormState>(INITIAL_EVAL_FORM);
   const [evalConfig, setEvalConfig] =
     useState<EvaluationConfigResponse | null>(null);
   const [evalConfigLoading, setEvalConfigLoading] = useState(true);
@@ -200,6 +222,16 @@ function RegisterContent() {
   const [resendError, setResendError] = useState<string | null>(null);
   const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
+  const handleModeParam = useCallback((modeParam: string | null) => {
+    if (modeParam === lastModeParamRef.current) return;
+    lastModeParamRef.current = modeParam;
+    if (modeParam === "evaluation") {
+      setAccountMode("evaluation");
+    } else if (modeParam === "institutional") {
+      setAccountMode("institutional");
+    }
+  }, []);
+
   useEffect(() => {
     if (resendCooldown <= 0) return;
     const timer = window.setInterval(() => {
@@ -208,23 +240,25 @@ function RegisterContent() {
     return () => window.clearInterval(timer);
   }, [resendCooldown]);
 
-  const handleRetryEvaluationConfig = async () => {
+  const handleRetryEvaluationConfig = useCallback(async () => {
     setEvalConfigLoading(true);
     setEvalConfigError(null);
     try {
       const cfg = await fetchWithColdStartRecovery(() => getEvaluationConfig());
       setEvalConfig(cfg);
+      setEvalConfigError(null);
     } catch (err) {
       setEvalConfigError(
-        formatApiError(
-          err,
-          "Unable to load personal-email evaluation availability right now.",
-        ),
+        formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+          rateLimit:
+            "Too many configuration requests right now. Wait a moment and retry.",
+          serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+        }),
       );
     } finally {
       setEvalConfigLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -240,10 +274,11 @@ function RegisterContent() {
       .catch((err) => {
         if (!controller.signal.aborted) {
           setEvalConfigError(
-            formatApiError(
-              err,
-              "Unable to load personal-email evaluation availability right now.",
-            ),
+            formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+              rateLimit:
+                "Too many configuration requests right now. Wait a moment and retry.",
+              serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+            }),
           );
         }
       })
@@ -255,31 +290,36 @@ function RegisterContent() {
     return () => controller.abort();
   }, []);
 
-  const fetchInstitutions = () =>
-    apiFetch<InstitutionOption[]>("/api/institutions", {
-      skipAuth: true,
-      skipAuthRedirect: true,
-    });
+  const fetchInstitutions = useCallback(
+    () =>
+      apiFetch<InstitutionOption[]>("/api/institutions", {
+        skipAuth: true,
+        skipAuthRedirect: true,
+      }),
+    [],
+  );
 
-  const handleRetryInstitutions = async () => {
+  const handleRetryInstitutions = useCallback(async () => {
     setInstitutionsLoading(true);
     setInstitutionsError(null);
     try {
       const data = await fetchWithColdStartRecovery(fetchInstitutions);
       setInstitutions(data);
+      setInstitutionsError(null);
     } catch (err) {
       setInstitutionsError(
-        formatApiError(
-          err,
-          "Unable to load active institutions right now. Please try again.",
-        ),
+        formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+          rateLimit:
+            "Too many directory requests right now. Wait a moment and retry.",
+          serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+        }),
       );
     } finally {
       setInstitutionsLoading(false);
     }
-  };
+  }, [fetchInstitutions]);
 
-  const handleRetryDepartments = async () => {
+  const handleRetryDepartments = useCallback(async () => {
     if (!form.institutionId) return;
     setDepartmentsLoading(true);
     setDepartmentsError(null);
@@ -294,18 +334,71 @@ function RegisterContent() {
         ),
       );
       setDepartments(data);
+      setDepartmentsError(null);
     } catch (err) {
       setDepartments([]);
       setDepartmentsError(
         formatApiError(
           err,
           "Unable to load departments for this institution. Please retry.",
+          {
+            serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+          },
         ),
       );
     } finally {
       setDepartmentsLoading(false);
     }
-  };
+  }, [form.institutionId]);
+
+  const handleUnifiedRetryConnection = useCallback(() => {
+    void retryBackendConnection().then((ok) => {
+      if (ok) {
+        if (institutionsError || institutions.length === 0) {
+          void handleRetryInstitutions();
+        }
+        if (evalConfigError || !evalConfig) {
+          void handleRetryEvaluationConfig();
+        }
+        if (form.institutionId && (departmentsError || departments.length === 0)) {
+          void handleRetryDepartments();
+        }
+      }
+    });
+  }, [
+    departments.length,
+    departmentsError,
+    evalConfig,
+    evalConfigError,
+    form.institutionId,
+    handleRetryDepartments,
+    handleRetryEvaluationConfig,
+    handleRetryInstitutions,
+    institutions.length,
+    institutionsError,
+  ]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (
+        wakeState.status === "offline" ||
+        wakeState.status === "unavailable" ||
+        institutionsError ||
+        evalConfigError ||
+        departmentsError
+      ) {
+        handleUnifiedRetryConnection();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [
+    departmentsError,
+    evalConfigError,
+    handleUnifiedRetryConnection,
+    institutionsError,
+    wakeState.status,
+  ]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -321,10 +414,11 @@ function RegisterContent() {
       .catch((err) => {
         if (!controller.signal.aborted) {
           setInstitutionsError(
-            formatApiError(
-              err,
-              "Unable to load active institutions right now. Please try again.",
-            ),
+            formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+              rateLimit:
+                "Too many directory requests right now. Wait a moment and retry.",
+              serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+            }),
           );
         }
       })
@@ -336,7 +430,7 @@ function RegisterContent() {
     return () => {
       controller.abort();
     };
-  }, []);
+  }, [fetchInstitutions]);
 
   useEffect(() => {
     if (!form.institutionId) {
@@ -718,6 +812,10 @@ function RegisterContent() {
       transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
       className="mx-auto w-full max-w-[660px] px-4 py-10 sm:py-14"
     >
+      <Suspense fallback={null}>
+        <RegisterModeParamSync onModeParam={handleModeParam} />
+      </Suspense>
+
       <div className="mb-6 text-center">
         <Link
           href="/"
@@ -792,7 +890,13 @@ function RegisterContent() {
                       accountMode === "evaluation" ? "default" : "secondary"
                     }
                   >
-                    {evalConfig?.enabled ? "Open" : "Config gated"}
+                    {evalConfig?.enabled
+                      ? "Open"
+                      : evalConfigLoading
+                        ? "Checking..."
+                        : evalConfigError
+                          ? "Retry needed"
+                          : "Disabled"}
                   </Badge>
                 </div>
                 <span className="text-xs leading-relaxed text-muted-foreground">
@@ -815,12 +919,25 @@ function RegisterContent() {
             </div>
           </div>
 
+          <BackendStartupBanner
+            wakeState={wakeState}
+            showImmediately={false}
+            unavailableDescription={REGISTRATION_UNAVAILABLE_MESSAGE}
+            fallbackAction={{
+              href: "/demo",
+              label: "Explore the interactive demo without creating an account.",
+            }}
+            onRetry={handleUnifiedRetryConnection}
+          />
+
           {accountMode === "evaluation" ? (
             <EvaluationSignupPanel
               config={evalConfig}
               configLoading={evalConfigLoading}
               configError={evalConfigError}
               onRetryConfig={() => void handleRetryEvaluationConfig()}
+              form={evalForm}
+              onFormChange={setEvalForm}
             />
           ) : (
             <>
@@ -832,27 +949,37 @@ function RegisterContent() {
                 />
               </div>
 
-            <BackendStartupBanner
-              wakeState={wakeState}
-              showImmediately={false}
-              onRetry={() => {
-                void retryBackendConnection().then((ok) => {
-                  if (ok) {
-                    void handleRetryInstitutions();
-                    if (evalConfigError) {
-                      void handleRetryEvaluationConfig();
-                    }
-                  }
-                });
-              }}
-            />
+            {institutionsLoading &&
+              institutions.length === 0 &&
+              wakeState.status !== "connecting" &&
+              wakeState.status !== "offline" &&
+              wakeState.status !== "unavailable" && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  className="rounded-md border border-border bg-background px-3.5 py-2.5 text-xs text-muted-foreground"
+                >
+                  Preparing your registration options... Loading active institutions
+                  while keeping the form ready below.
+                </div>
+              )}
 
-            {institutionsError && wakeState.status !== "connecting" && (
+            {institutionsError &&
+              wakeState.status !== "connecting" &&
+              wakeState.status !== "offline" &&
+              wakeState.status !== "unavailable" && (
               <div
                 role="alert"
                 className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-sm sm:flex-row sm:items-center"
               >
-                <span className="text-danger">{institutionsError}</span>
+                <div className="space-y-1">
+                  <p className="text-danger">{institutionsError}</p>
+                  <p className="text-xs text-muted-foreground">
+                    <Link href="/demo" className="font-medium text-primary hover:underline">
+                      Explore the interactive demo without creating an account.
+                    </Link>
+                  </p>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -860,7 +987,7 @@ function RegisterContent() {
                   onClick={() => void handleRetryInstitutions()}
                   className="shrink-0"
                 >
-                  Retry loading institutions
+                  Retry connection
                 </Button>
               </div>
             )}
@@ -1500,20 +1627,7 @@ function RegisterContent() {
 export default function RegisterPage() {
   return (
     <SiteShell>
-      <Suspense
-        fallback={
-          <section className="mx-auto w-full max-w-[660px] px-4 py-12">
-            <Card accent="blue" className="shadow-md">
-              <CardHeader>
-                <CardTitle>Create an account</CardTitle>
-                <CardDescription>Loading registration options...</CardDescription>
-              </CardHeader>
-            </Card>
-          </section>
-        }
-      >
-        <RegisterContent />
-      </Suspense>
+      <RegisterContent />
     </SiteShell>
   );
 }

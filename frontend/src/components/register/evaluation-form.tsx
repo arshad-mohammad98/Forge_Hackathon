@@ -1,13 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
-import {
-  BackendStartupBanner,
-  useBackendReadiness,
-} from "@/components/app/backend-startup-banner";
+import { useBackendReadiness } from "@/components/app/backend-startup-banner";
 import { useSafeReducedMotion } from "@/components/motion/primitives";
 import { CollectionPrivacyNotice } from "@/components/privacy/collection-notice";
 import {
@@ -27,11 +24,7 @@ import {
   type EvaluationRegisterResponse,
   registerEvaluationAccount,
 } from "@/lib/api/evaluation";
-import {
-  ensureBackendReady,
-  markBackendReady,
-  retryBackendConnection,
-} from "@/lib/api/readiness";
+import { ensureBackendReady, markBackendReady } from "@/lib/api/readiness";
 import { errorSlideVariants } from "@/lib/motion";
 import {
   hasLetterAndNumber,
@@ -41,7 +34,7 @@ import {
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-interface EvaluationFormState {
+export interface EvaluationFormState {
   fullName: string;
   email: string;
   departmentId: string;
@@ -58,7 +51,7 @@ interface EvaluationFormState {
 type EvaluationField = keyof EvaluationFormState;
 type EvaluationErrors = Partial<Record<EvaluationField, string>>;
 
-const INITIAL_EVAL_FORM: EvaluationFormState = {
+export const INITIAL_EVAL_FORM: EvaluationFormState = {
   fullName: "",
   email: "",
   departmentId: "",
@@ -88,6 +81,8 @@ interface EvaluationSignupPanelProps {
   configLoading: boolean;
   configError: string | null;
   onRetryConfig: () => void;
+  form?: EvaluationFormState;
+  onFormChange?: Dispatch<SetStateAction<EvaluationFormState>>;
 }
 
 export function EvaluationSignupPanel({
@@ -95,9 +90,14 @@ export function EvaluationSignupPanel({
   configLoading,
   configError,
   onRetryConfig,
+  form: controlledForm,
+  onFormChange,
 }: EvaluationSignupPanelProps) {
   const prefersReduced = useSafeReducedMotion();
-  const [form, setForm] = useState<EvaluationFormState>(INITIAL_EVAL_FORM);
+  const [internalForm, setInternalForm] =
+    useState<EvaluationFormState>(INITIAL_EVAL_FORM);
+  const form = controlledForm ?? internalForm;
+  const setForm = onFormChange ?? setInternalForm;
   const [errors, setErrors] = useState<EvaluationErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -302,35 +302,70 @@ export function EvaluationSignupPanel({
     setServerError(null);
   };
 
-  if (configLoading) {
+  if (!config && configLoading) {
     return (
-      <div className="rounded-md border border-border bg-background p-6 text-center text-sm text-muted-foreground">
-        Loading personal-email evaluation configuration...
+      <div
+        role="status"
+        aria-live="polite"
+        className="rounded-md border border-border bg-background p-6 text-center text-sm text-muted-foreground"
+      >
+        <p className="font-medium text-foreground">
+          Preparing your registration options...
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Checking personal-email evaluation availability and departments.
+          {wakeState.status !== "connecting" && (
+            <>
+              {" "}
+              <Link href="/demo" className="font-medium text-primary hover:underline">
+                Explore the interactive demo without creating an account.
+              </Link>
+            </>
+          )}
+        </p>
       </div>
     );
   }
 
-  if (configError) {
-    if (wakeState.status === "connecting" || wakeState.status === "unavailable") {
+  if (!config && configError) {
+    if (wakeState.status === "connecting") {
       return (
-        <BackendStartupBanner
-          wakeState={wakeState}
-          onRetry={() => {
-            void retryBackendConnection().then((ok) => {
-              if (ok) onRetryConfig();
-            });
-          }}
-        />
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-md border border-border bg-background p-6 text-center text-sm text-muted-foreground"
+        >
+          <p className="font-medium text-foreground">
+            Preparing your registration options...
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Our security service is starting. Your first visit may take around a
+            minute.
+          </p>
+        </div>
       );
     }
+
+    if (wakeState.status === "offline" || wakeState.status === "unavailable") {
+      // Unified BackendStartupBanner above renders Retry connection + fallback without duplicating banners.
+      return null;
+    }
+
     return (
       <div
         role="alert"
         className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-4 text-sm sm:flex-row sm:items-center"
       >
-        <span className="text-danger">{configError}</span>
-        <Button type="button" variant="outline" size="sm" onClick={onRetryConfig}>
-          Retry
+        <div className="space-y-1">
+          <p className="font-medium text-danger">{configError}</p>
+          <p className="text-xs text-muted-foreground">
+            <Link href="/demo" className="font-medium text-primary hover:underline">
+              Explore the interactive demo without creating an account.
+            </Link>
+          </p>
+        </div>
+        <Button type="button" variant="outline" size="sm" onClick={onRetryConfig} className="shrink-0">
+          Retry connection
         </Button>
       </div>
     );
@@ -348,7 +383,7 @@ export function EvaluationSignupPanel({
         </p>
         <div className="mt-4">
           <Link href="/demo" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            Try interactive demo
+            Explore the interactive demo without creating an account
           </Link>
         </div>
       </div>
@@ -427,16 +462,6 @@ export function EvaluationSignupPanel({
           Attachments remain disabled and external LLM calls stay disabled by default.
         </p>
       </div>
-
-      <BackendStartupBanner
-        wakeState={wakeState}
-        showImmediately={false}
-        onRetry={() => {
-          void retryBackendConnection().then((ok) => {
-            if (ok && configError) onRetryConfig();
-          });
-        }}
-      />
 
       <AnimatePresence initial={false}>
         {serverError && (
