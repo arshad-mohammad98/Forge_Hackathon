@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -141,10 +141,24 @@ function classifyLoginError(err: unknown): LoginBanner {
   };
 }
 
+function LoginNextParamSync({
+  onNext,
+}: {
+  onNext: (nextPath: string | null) => void;
+}) {
+  const searchParams = useSearchParams();
+  const nextVal = searchParams.get("next");
+
+  useEffect(() => {
+    onNext(nextVal);
+  }, [nextVal, onNext]);
+
+  return null;
+}
+
 function LoginInner() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const requestedNext = searchParams.get("next");
+  const [requestedNext, setRequestedNext] = useState<string | null>(null);
   const prefersReduced = useSafeReducedMotion();
   const { user, isLoading: authLoading, login, logout } = useAuth();
 
@@ -246,6 +260,9 @@ function LoginInner() {
 
   return (
     <SiteShell>
+      <Suspense fallback={null}>
+        <LoginNextParamSync onNext={setRequestedNext} />
+      </Suspense>
       <motion.section
         data-cg-motion="true"
         initial={{ opacity: 0, y: 14 }}
@@ -427,17 +444,5 @@ function LoginInner() {
 }
 
 export default function LoginPage() {
-  return (
-    <Suspense
-      fallback={
-        <SiteShell>
-          <section className="mx-auto flex w-full max-w-[420px] flex-1 items-center justify-center px-4 py-16">
-            <div className="h-64 w-full rounded-lg border border-border bg-surface shadow-sm" />
-          </section>
-        </SiteShell>
-      }
-    >
-      <LoginInner />
-    </Suspense>
-  );
+  return <LoginInner />;
 }

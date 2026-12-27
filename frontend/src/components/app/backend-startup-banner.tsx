@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useSyncExternalStore } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { cn } from "cn";
@@ -67,6 +68,10 @@ interface BackendStartupBannerProps {
   connectingTitle?: string;
   /** Optional secondary guidance while connecting. */
   connectingDescription?: string;
+  /** Optional secondary guidance when temporarily unavailable after retries. */
+  unavailableDescription?: string;
+  /** Optional contextual footer link/action shown when unavailable or connecting during cold start. */
+  fallbackAction?: { href: string; label: string };
   /** Optional contextual wording suffix; copy always maintains calm CampusGuard identity. */
   contextLabel?: string;
   className?: string;
@@ -82,7 +87,9 @@ export function BackendStartupBanner({
   onRetry,
   showImmediately = true,
   connectingTitle = "Connecting to CampusGuard",
-  connectingDescription = "The security service is starting. Your first visit may take around a minute.",
+  connectingDescription = "Our security service is starting. Your first visit may take around a minute.",
+  unavailableDescription = "The security service did not finish starting within two minutes. Your entered values remain intact — check your connection and try again.",
+  fallbackAction,
   className,
 }: BackendStartupBannerProps) {
   const sharedState = useBackendReadiness();
@@ -93,6 +100,7 @@ export function BackendStartupBanner({
   }
 
   const isConnecting = wakeState.status === "connecting";
+  const isOffline = wakeState.status === "offline";
 
   if (
     !showImmediately &&
@@ -117,6 +125,7 @@ export function BackendStartupBanner({
       role="status"
       aria-live="polite"
       data-testid="backend-connection-status"
+      data-status={wakeState.status}
       className={cn(
         isConnecting
           ? "rounded-lg border border-primary/25 bg-primary-tint p-4 text-sm text-foreground shadow-sm"
@@ -145,21 +154,38 @@ export function BackendStartupBanner({
               <p className="font-semibold text-foreground">
                 {isConnecting
                   ? connectingTitle
-                  : "Unable to connect to CampusGuard"}
+                  : isOffline
+                    ? "You appear to be offline"
+                    : "Unable to connect to CampusGuard"}
               </p>
-              <span
-                className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
-                data-testid="backend-connection-elapsed"
-              >
-                {formatElapsedTime(wakeState.elapsedSeconds)} elapsed
-              </span>
+              {!isOffline && (
+                <span
+                  className="rounded border border-border bg-surface px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
+                  data-testid="backend-connection-elapsed"
+                >
+                  {formatElapsedTime(wakeState.elapsedSeconds)} elapsed
+                </span>
+              )}
             </div>
 
             <p className="text-xs leading-relaxed text-muted-foreground">
               {isConnecting
                 ? connectingDescription
-                : "The security service did not finish starting within two minutes. Your entered values remain intact — check your connection and try again."}
+                : isOffline
+                  ? "Internet connectivity is unavailable. Your entered details will be preserved — reconnect and retry."
+                  : unavailableDescription}
             </p>
+
+            {fallbackAction && (
+              <p className="pt-0.5 text-xs">
+                <Link
+                  href={fallbackAction.href}
+                  className="font-medium text-primary hover:underline"
+                >
+                  {fallbackAction.label}
+                </Link>
+              </p>
+            )}
           </div>
         </div>
 

@@ -116,10 +116,24 @@ function createClientClickKey(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function DemoExpiredParamSync({
+  onExpired,
+}: {
+  onExpired: (expired: boolean) => void;
+}) {
+  const searchParams = useSearchParams();
+  const expired = searchParams.get("expired") === "1";
+
+  useEffect(() => {
+    onExpired(expired);
+  }, [expired, onExpired]);
+
+  return null;
+}
+
 function DemoSelectionContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const expiredNotice = searchParams.get("expired") === "1";
+  const [expiredNotice, setExpiredNotice] = useState(false);
 
   const { user, logout, startDemo } = useAuth();
 
@@ -183,6 +197,22 @@ function DemoSelectionContent() {
     };
   }, []);
 
+  useEffect(() => {
+    const onOnline = () => {
+      if (
+        wakeState.status === "offline" ||
+        wakeState.status === "unavailable" ||
+        configError
+      ) {
+        void retryBackendConnection().then((ok) => {
+          if (ok) void loadConfig();
+        });
+      }
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [configError, loadConfig, wakeState.status]);
+
   const handleStartRole = async (role: DemoRoleChoice) => {
     if (startingRole !== null) return;
     setStartError(null);
@@ -231,6 +261,9 @@ function DemoSelectionContent() {
 
   return (
     <div className="min-h-screen bg-background">
+      <Suspense fallback={null}>
+        <DemoExpiredParamSync onExpired={setExpiredNotice} />
+      </Suspense>
       <LandingNavbar />
 
       <main className="mx-auto max-w-[1200px] px-4 py-12 sm:px-6 lg:py-16">
@@ -276,7 +309,10 @@ function DemoSelectionContent() {
             </div>
           )}
 
-          {configError && wakeState.status !== "connecting" && (
+          {configError &&
+            wakeState.status !== "connecting" &&
+            wakeState.status !== "offline" &&
+            wakeState.status !== "unavailable" && (
             <div
               role="alert"
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle px-4 py-3 text-sm text-danger"
@@ -517,9 +553,5 @@ function DemoSelectionContent() {
 }
 
 export default function DemoPage() {
-  return (
-    <Suspense fallback={<div className="min-h-screen bg-background" />}>
-      <DemoSelectionContent />
-    </Suspense>
-  );
+  return <DemoSelectionContent />;
 }

@@ -249,8 +249,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await syncDemoInfoIfNeeded(me);
         }
       } catch (err) {
-        if (sessionEpochRef.current === startEpoch && !isTransientError(err)) {
-          clearAuthState();
+        if (sessionEpochRef.current === startEpoch) {
+          if (!isTransientError(err)) {
+            clearAuthState();
+          } else if (isPortalRoute) {
+            setBootstrapStatus("waking");
+            const ready = await ensureBackendReady({ force: true });
+            if (!ready && sessionEpochRef.current === startEpoch) {
+              setBootstrapStatus("unavailable");
+              return;
+            }
+          }
         }
       }
     }

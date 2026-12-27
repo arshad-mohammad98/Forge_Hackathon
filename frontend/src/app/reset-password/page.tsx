@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import {
@@ -15,7 +15,7 @@ import {
   FieldWrapper,
   PasswordStrengthMeter,
 } from "@/components/register/form-controls";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -37,12 +37,26 @@ import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import { hasLetterAndNumber, MIN_PASSWORD_LENGTH } from "@/lib/validation";
 
+function ResetTokenParamSync({
+  onToken,
+}: {
+  onToken: (token: string) => void;
+}) {
+  const searchParams = useSearchParams();
+  const tok = searchParams.get("token")?.trim() ?? "";
+
+  useEffect(() => {
+    onToken(tok);
+  }, [tok, onToken]);
+
+  return null;
+}
+
 function ResetPasswordContent() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const prefersReduced = useSafeReducedMotion();
 
-  const urlToken = searchParams.get("token")?.trim() ?? "";
+  const [urlToken, setUrlToken] = useState("");
 
   const [manualToken, setManualToken] = useState(urlToken);
   const [newPassword, setNewPassword] = useState("");
@@ -128,6 +142,9 @@ function ResetPasswordContent() {
       transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
       className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center px-4 py-12"
     >
+      <Suspense fallback={null}>
+        <ResetTokenParamSync onToken={setUrlToken} />
+      </Suspense>
       <div className="mb-6 text-center">
         <Link
           href="/"
@@ -278,28 +295,7 @@ function ResetPasswordContent() {
 export default function ResetPasswordPage() {
   return (
     <SiteShell>
-      <Suspense
-        fallback={
-          <section className="mx-auto flex w-full max-w-[440px] flex-1 flex-col justify-center px-4 py-12">
-            <Card accent="blue" className="shadow-md">
-              <CardHeader>
-                <CardTitle>Choose a new password</CardTitle>
-                <CardDescription>Loading password reset form...</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <Link
-                  href="/login"
-                  className={buttonVariants({ variant: "outline" })}
-                >
-                  Return to sign in
-                </Link>
-              </CardContent>
-            </Card>
-          </section>
-        }
-      >
-        <ResetPasswordContent />
-      </Suspense>
+      <ResetPasswordContent />
     </SiteShell>
   );
 }

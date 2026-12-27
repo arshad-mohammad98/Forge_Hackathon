@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -42,16 +42,29 @@ type VerifyState = "idle" | "ready" | "verifying" | "success" | "error";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
-function VerifyEmailInner() {
+function VerifyTokenParamSync({
+  onTokenParam,
+}: {
+  onTokenParam: (token: string) => void;
+}) {
   const searchParams = useSearchParams();
-  const prefersReduced = useSafeReducedMotion();
-  const queryToken = searchParams.get("token")?.trim() ?? "";
+  const token = searchParams.get("token")?.trim() ?? "";
 
-  const [manualToken, setManualToken] = useState(queryToken);
+  useEffect(() => {
+    onTokenParam(token);
+  }, [token, onTokenParam]);
+
+  return null;
+}
+
+function VerifyEmailInner() {
+  const prefersReduced = useSafeReducedMotion();
+  const lastQueryTokenRef = useRef("");
+  const [queryToken, setQueryToken] = useState("");
+
+  const [manualToken, setManualToken] = useState("");
   const [preferManualEntry, setPreferManualEntry] = useState(false);
-  const [state, setState] = useState<VerifyState>(
-    queryToken ? "ready" : "idle",
-  );
+  const [state, setState] = useState<VerifyState>("idle");
   const [result, setResult] = useState<VerifyEmailResponse | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [resendEmail, setResendEmail] = useState("");
@@ -60,6 +73,17 @@ function VerifyEmailInner() {
   const [resendFeedback, setResendFeedback] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const wakeState = useBackendReadiness({ autoCheckOnMount: true });
+
+  const handleTokenParam = useCallback((nextToken: string) => {
+    if (nextToken === lastQueryTokenRef.current) return;
+    lastQueryTokenRef.current = nextToken;
+    setQueryToken(nextToken);
+    if (nextToken) {
+      setManualToken(nextToken);
+      setPreferManualEntry(false);
+      setState("ready");
+    }
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -175,6 +199,9 @@ function VerifyEmailInner() {
       transition={prefersReduced ? { duration: 0 } : BASE_TRANSITION}
       className="mx-auto flex w-full max-w-[460px] flex-1 flex-col justify-center px-4 py-12 sm:py-16"
     >
+      <Suspense fallback={null}>
+        <VerifyTokenParamSync onTokenParam={handleTokenParam} />
+      </Suspense>
       <div className="mb-6 text-center">
         <Link
           href="/"
@@ -409,15 +436,7 @@ function VerifyEmailInner() {
 export default function VerifyEmailPage() {
   return (
     <SiteShell>
-      <Suspense
-        fallback={
-          <section className="mx-auto flex w-full max-w-[460px] flex-1 items-center justify-center px-4 py-16">
-            <div className="h-40 w-full rounded-lg border border-border bg-surface" />
-          </section>
-        }
-      >
-        <VerifyEmailInner />
-      </Suspense>
+      <VerifyEmailInner />
     </SiteShell>
   );
 }

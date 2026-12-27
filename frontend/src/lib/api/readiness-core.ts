@@ -1,4 +1,9 @@
-export type BackendWakeStatus = "idle" | "connecting" | "ready" | "unavailable";
+export type BackendWakeStatus =
+  | "idle"
+  | "connecting"
+  | "ready"
+  | "unavailable"
+  | "offline";
 
 export interface BackendWakeState {
   status: BackendWakeStatus;
@@ -20,6 +25,7 @@ export interface ReadinessCoordinatorDeps {
   probe: ReadinessProbeFn;
   isTransientError?: (err: unknown) => boolean;
   extractHttpStatus?: (err: unknown) => number | null;
+  isOnlineFn?: () => boolean;
   maxWindowMs?: number;
   backoffScheduleMs?: readonly number[];
   jitterFraction?: number;
@@ -109,6 +115,7 @@ export interface ReadinessCoordinator {
   markReady: () => void;
   cancelActiveRecovery: () => void;
   notifyNetworkOnline: () => void;
+  notifyNetworkOffline: () => void;
   resetForTests: () => void;
 }
 
@@ -130,6 +137,9 @@ export function createReadinessCoordinator(
 
   const isTransientFn = deps.isTransientError ?? defaultIsTransient;
   const extractStatusFn = deps.extractHttpStatus ?? defaultExtractHttpStatus;
+  const isOnlineFn =
+    deps.isOnlineFn ??
+    (() => (typeof navigator === "undefined" ? true : navigator.onLine !== false));
   const nowFn = deps.now ?? (() => Date.now());
   const randomFn = deps.random ?? (() => Math.random());
 
@@ -200,7 +210,33 @@ export function createReadinessCoordinator(
   const handleOnlineEvent = () => {
     if (wakeSleepEarly) {
       wakeSleepEarly();
+      return;
     }
+    if (snapshot.status === "offline" && activeConsumers > 0) {
+      void ensureReady({ force: true });
+    }
+  };
+
+  const handleOfflineEvent = () => {
+    if (activeConsumers === 0 && !activeRunAbortController) {
+      return;
+    }
+    stopTicker();
+    if (activeRunAbortController) {
+      activeRunAbortController.abort();
+      activeRunAbortController = null;
+    }
+    wakeSleepEarly = null;
+    activePromise = null;
+    emitSnapshot({
+      status: "offline",
+      attempt: snapshot.attempt,
+      maxWindowMs,
+      elapsedMs: snapshot.elapsedMs,
+      elapsedSeconds: snapshot.elapsedSeconds,
+      startedAt: snapshot.startedAt,
+      lastErrorStatus: null,
+    });
   };
 
   const handlePageHide = () => {
@@ -211,6 +247,7 @@ export function createReadinessCoordinator(
     if (!listenersAttached) return;
     listenersAttached = false;
     removeEventListenerImpl("online", handleOnlineEvent);
+    removeEventListenerImpl("offline", handleOfflineEvent);
     removeEventListenerImpl("pagehide", handlePageHide);
   };
 
@@ -218,6 +255,7 @@ export function createReadinessCoordinator(
     if (listenersAttached) return;
     listenersAttached = true;
     addEventListenerImpl("online", handleOnlineEvent);
+    addEventListenerImpl("offline", handleOfflineEvent);
     addEventListenerImpl("pagehide", handlePageHide);
   };
 
@@ -271,7 +309,7 @@ export function createReadinessCoordinator(
     wakeSleepEarly = null;
     activePromise = null;
     consumersAttachedDuringRun = false;
-    if (snapshot.status === "connecting") {
+    if (snapshot.status === "connecting" || snapshot.status === "offline") {
       emitSnapshot(initialSnapshot);
     }
   }
@@ -302,6 +340,23 @@ export function createReadinessCoordinator(
     consumersAttachedDuringRun = activeConsumers > 0;
 
     attachGlobalEvents();
+
+    if (!isOnlineFn()) {
+      emitSnapshot({
+        status: "offline",
+        attempt: 0,
+        maxWindowMs,
+        elapsedMs: 0,
+        elapsedSeconds: 0,
+        startedAt: null,
+        lastErrorStatus: null,
+      });
+      if (activeRunAbortController === runController) {
+        activeRunAbortController = null;
+      }
+      activePromise = null;
+      return false;
+    }
 
     const updateElapsed = (overrides?: Partial<BackendWakeState>) => {
       const elapsedMs = Math.max(0, nowFn() - startedAt);
@@ -372,6 +427,19 @@ export function createReadinessCoordinator(
         const elapsedMs = Math.max(0, nowFn() - startedAt);
         const remainingMs = deadline - nowFn();
 
+        if (!isOnlineFn()) {
+          emitSnapshot({
+            status: "offline",
+            attempt,
+            maxWindowMs,
+            elapsedMs,
+            elapsedSeconds: Math.floor(elapsedMs / 1000),
+            startedAt,
+            lastErrorStatus: null,
+          });
+          return false;
+        }
+
         if (!transient && httpStatus !== null && httpStatus >= 400 && httpStatus < 500 && httpStatus !== 408) {
           // Unexpected non-transient client/auth error on /api/ready
           emitSnapshot({
@@ -429,11 +497,12 @@ export function createReadinessCoordinator(
       return false;
     } finally {
       stopTicker();
-      detachGlobalEvents();
+      if (activeConsumers === 0) {
+        detachGlobalEvents();
+      }
       if (activeRunAbortController === runController) {
         activeRunAbortController = null;
       }
-      activePromise = null;
     }
   }
 
@@ -491,8 +560,16 @@ export function createReadinessCoordinator(
 
     const controller = new AbortController();
     activeRunAbortController = controller;
-    const sharedPromise = runRecoveryLoop(controller);
-    activePromise = sharedPromise;
+    let loopSettled = false;
+    const sharedPromise = runRecoveryLoop(controller).finally(() => {
+      loopSettled = true;
+      if (activePromise === sharedPromise) {
+        activePromise = null;
+      }
+    });
+    if (!loopSettled) {
+      activePromise = sharedPromise;
+    }
     return awaitWithCallerSignal(sharedPromise, options.signal);
   }
 
@@ -507,12 +584,16 @@ export function createReadinessCoordinator(
     },
     retainConsumer: () => {
       activeConsumers += 1;
+      attachGlobalEvents();
       if (activeRunAbortController) {
         consumersAttachedDuringRun = true;
       }
       clearGraceTimer();
       return () => {
         activeConsumers = Math.max(0, activeConsumers - 1);
+        if (activeConsumers === 0 && !activeRunAbortController) {
+          detachGlobalEvents();
+        }
         maybeScheduleAbortIfUnobserved();
       };
     },
@@ -532,7 +613,9 @@ export function createReadinessCoordinator(
       if (snapshot.status === "ready") return;
       clearGraceTimer();
       stopTicker();
-      detachGlobalEvents();
+      if (activeConsumers === 0) {
+        detachGlobalEvents();
+      }
       if (activeRunAbortController) {
         activeRunAbortController.abort();
         activeRunAbortController = null;
@@ -552,6 +635,9 @@ export function createReadinessCoordinator(
     cancelActiveRecovery,
     notifyNetworkOnline: () => {
       handleOnlineEvent();
+    },
+    notifyNetworkOffline: () => {
+      handleOfflineEvent();
     },
     resetForTests: () => {
       cancelActiveRecovery();

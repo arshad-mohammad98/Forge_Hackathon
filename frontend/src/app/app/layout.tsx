@@ -47,7 +47,11 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
     }
   }, [isLoading, bootstrapStatus, user, exitRedirectPending, pathname, router]);
 
-  if (bootstrapStatus === "waking" || bootstrapStatus === "unavailable") {
+  if (
+    bootstrapStatus === "waking" ||
+    bootstrapStatus === "unavailable" ||
+    (!user && wakeState.status === "offline")
+  ) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
         <div className="w-full max-w-md space-y-4 rounded-lg border border-border bg-surface p-6 shadow-sm">
