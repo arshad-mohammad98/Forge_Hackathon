@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import require_institution_record
+from app.core.public_cache import invalidate_public_catalog_cache
 from app.core.security import hash_token
 from app.models import (
     AccountStatus,
@@ -511,6 +512,7 @@ def create_institution(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_public_catalog_cache(db.get_bind())
     db.refresh(inst)
     return inst
 
@@ -566,6 +568,7 @@ def add_institution_departments(
         ip_address=ip_address,
     )
     db.commit()
+    invalidate_public_catalog_cache(db.get_bind())
     for dept in created:
         db.refresh(dept)
     return created

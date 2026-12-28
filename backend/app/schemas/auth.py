@@ -2,6 +2,7 @@
 
 import re
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -240,6 +241,14 @@ class RegisterResponse(BaseModel):
     message: str
     status: AccountStatus
     role: UserRole
+    email_delivery_status: Literal["sent", "queued", "failed"] = "sent"
+    email_delivery_tracking_id: str | None = None
+
+
+class VerificationDeliveryStatusResponse(BaseModel):
+    """Non-PII delivery status response for a recently created registration."""
+
+    status: Literal["queued", "sent", "failed"]
 
 
 class VerifyEmailResponse(BaseModel):

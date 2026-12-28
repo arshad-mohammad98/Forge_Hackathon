@@ -4,6 +4,8 @@ from email.message import EmailMessage
 import logging
 import smtplib
 import ssl
+import threading
+import time
 from typing import Protocol
 from urllib.parse import quote
 
@@ -15,6 +17,27 @@ logger = logging.getLogger(__name__)
 
 PLACEHOLDER_BREVO_API_KEY = "your-brevo-api-key"
 DEFAULT_BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+
+_brevo_client_lock = threading.Lock()
+_brevo_shared_client: httpx.Client | None = None
+
+
+def _get_shared_brevo_client(timeout_seconds: float) -> httpx.Client:
+    """Reuse a keep-alive HTTPS client across Brevo dispatches to skip TLS re-handshakes."""
+    global _brevo_shared_client
+    with _brevo_client_lock:
+        if _brevo_shared_client is None or _brevo_shared_client.is_closed:
+            timeout = httpx.Timeout(
+                connect=min(4.0, timeout_seconds),
+                read=min(8.0, timeout_seconds),
+                write=min(4.0, timeout_seconds),
+                pool=min(4.0, timeout_seconds),
+            )
+            _brevo_shared_client = httpx.Client(
+                timeout=timeout,
+                limits=httpx.Limits(max_keepalive_connections=4, max_connections=10),
+            )
+        return _brevo_shared_client
 
 
 def _recipient_domain(recipient_email: str) -> str:
@@ -79,10 +102,10 @@ def _account_status_email_content(
 class EmailService(Protocol):
     """Protocol for transactional email delivery backends."""
 
-    def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_verification_email(self, recipient_email: str, raw_token: str) -> bool | None:
         """Deliver an email verification link to the user."""
 
-    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> bool | None:
         """Deliver a single-use password reset link to the user."""
 
     def send_account_status_email(
@@ -92,7 +115,7 @@ class EmailService(Protocol):
         full_name: str,
         approved: bool,
         reason: str | None = None,
-    ) -> None:
+    ) -> bool | None:
         """Notify a user when their pending account is approved or rejected."""
 
 
@@ -209,7 +232,7 @@ class BrevoEmailService:
         subject: str,
         text_content: str,
         email_kind: str,
-    ) -> None:
+    ) -> bool:
         domain = _recipient_domain(recipient_email)
         headers = {
             "api-key": self.api_key,
@@ -225,13 +248,24 @@ class BrevoEmailService:
             "subject": subject,
             "textContent": text_content,
         }
-        try:
-            with httpx.Client(
-                timeout=self.timeout_seconds,
-                transport=self._transport,
-            ) as client:
-                response = client.post(self.api_url, headers=headers, json=payload)
-            if response.status_code >= 400:
+        max_attempts = 2
+        for attempt in range(max_attempts):
+            try:
+                if self._transport is not None:
+                    with httpx.Client(
+                        timeout=self.timeout_seconds,
+                        transport=self._transport,
+                    ) as client:
+                        response = client.post(self.api_url, headers=headers, json=payload)
+                else:
+                    client = _get_shared_brevo_client(self.timeout_seconds)
+                    response = client.post(self.api_url, headers=headers, json=payload)
+
+                if response.status_code < 400:
+                    return True
+                if response.status_code >= 500 and attempt == 0:
+                    time.sleep(0.3)
+                    continue
                 # Never log api_key, verification tokens/links, recipient PII, or provider bodies.
                 logger.warning(
                     "Brevo delivery failed for %s email to domain '%s' (HTTP %d).",
@@ -239,28 +273,34 @@ class BrevoEmailService:
                     domain,
                     response.status_code,
                 )
-        except httpx.HTTPError as exc:
-            logger.warning(
-                "Brevo HTTPS request failed for %s email to domain '%s' (%s).",
-                email_kind,
-                domain,
-                type(exc).__name__,
-            )
+                return False
+            except httpx.HTTPError as exc:
+                if attempt == 0:
+                    time.sleep(0.3)
+                    continue
+                logger.warning(
+                    "Brevo HTTPS request failed for %s email to domain '%s' (%s).",
+                    email_kind,
+                    domain,
+                    type(exc).__name__,
+                )
+                return False
+        return False
 
-    def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_verification_email(self, recipient_email: str, raw_token: str) -> bool:
         """Deliver an account verification link via Brevo HTTPS API."""
         link = _verification_link(self.frontend_base_url, raw_token)
-        self._deliver_https(
+        return self._deliver_https(
             recipient_email=recipient_email,
             subject="Verify your CampusGuard email address",
             text_content=_verification_email_text(link),
             email_kind="verification",
         )
 
-    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> bool:
         """Deliver a single-use password reset link via Brevo HTTPS API."""
         link = _password_reset_link(self.frontend_base_url, raw_token)
-        self._deliver_https(
+        return self._deliver_https(
             recipient_email=recipient_email,
             subject="Reset your CampusGuard password",
             text_content=_password_reset_email_text(link),
@@ -274,7 +314,7 @@ class BrevoEmailService:
         full_name: str,
         approved: bool,
         reason: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Deliver account approval or rejection notice via Brevo HTTPS API."""
         decision = "approved" if approved else "rejected"
         subject, text_content = _account_status_email_content(
@@ -283,7 +323,7 @@ class BrevoEmailService:
             approved=approved,
             reason=reason,
         )
-        self._deliver_https(
+        return self._deliver_https(
             recipient_email=recipient_email,
             subject=subject,
             text_content=text_content,
@@ -320,7 +360,7 @@ class SMTPEmailService:
         if not self.from_address:
             raise RuntimeError("SMTP_FROM must be configured when EMAIL_BACKEND=smtp.")
 
-    def _deliver_message(self, message: EmailMessage, email_kind: str) -> None:
+    def _deliver_message(self, message: EmailMessage, email_kind: str) -> bool:
         recipient = str(message.get("To", ""))
         domain = _recipient_domain(recipient)
         context = ssl.create_default_context()
@@ -348,6 +388,7 @@ class SMTPEmailService:
                     if self.user and self.password:
                         server.login(self.user, self.password)
                     server.send_message(message)
+            return True
         except (smtplib.SMTPException, OSError) as exc:
             # Never log SMTP_PASSWORD, tokens, or verification URLs on delivery errors.
             logger.warning(
@@ -356,8 +397,9 @@ class SMTPEmailService:
                 domain,
                 type(exc).__name__,
             )
+            return False
 
-    def send_verification_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_verification_email(self, recipient_email: str, raw_token: str) -> bool:
         """Send an account verification link generated from FRONTEND_BASE_URL."""
         link = _verification_link(self.frontend_base_url, raw_token)
         msg = EmailMessage()
@@ -365,9 +407,9 @@ class SMTPEmailService:
         msg["From"] = self.from_address
         msg["To"] = recipient_email
         msg.set_content(_verification_email_text(link))
-        self._deliver_message(msg, "verification")
+        return self._deliver_message(msg, "verification")
 
-    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> None:
+    def send_password_reset_email(self, recipient_email: str, raw_token: str) -> bool:
         """Send a password reset link generated from FRONTEND_BASE_URL."""
         link = _password_reset_link(self.frontend_base_url, raw_token)
         msg = EmailMessage()
@@ -375,7 +417,7 @@ class SMTPEmailService:
         msg["From"] = self.from_address
         msg["To"] = recipient_email
         msg.set_content(_password_reset_email_text(link))
-        self._deliver_message(msg, "password_reset")
+        return self._deliver_message(msg, "password_reset")
 
     def send_account_status_email(
         self,
@@ -384,7 +426,7 @@ class SMTPEmailService:
         full_name: str,
         approved: bool,
         reason: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Send account approval or rejection notice with a FRONTEND_BASE_URL login link."""
         decision = "approved" if approved else "rejected"
         subject, text_content = _account_status_email_content(
@@ -398,7 +440,7 @@ class SMTPEmailService:
         msg["From"] = self.from_address
         msg["To"] = recipient_email
         msg.set_content(text_content)
-        self._deliver_message(msg, f"account_{decision}")
+        return self._deliver_message(msg, f"account_{decision}")
 
 
 class NoopEmailService:

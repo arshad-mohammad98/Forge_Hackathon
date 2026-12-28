@@ -2,7 +2,10 @@
 
 import logging
 import secrets
+import threading
+import time
 from datetime import datetime, timedelta
+from typing import Literal
 
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy import func, select, update
@@ -10,6 +13,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.public_cache import (
+    get_cached_public_value,
+    set_cached_public_value,
+)
 from app.core.rate_limit import (
     check_login_not_locked,
     clear_login_failures,
@@ -40,6 +47,7 @@ from app.models import (
     User,
     UserRole,
 )
+from app.models.mixins import new_uuid
 from app.schemas.auth import (
     AdminRegister,
     ChangePasswordRequest,
@@ -55,6 +63,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     StudentRegister,
     UserSummary,
+    VerificationDeliveryStatusResponse,
     VerifyEmailResponse,
 )
 from app.services import login_anomaly_service
@@ -65,9 +74,54 @@ from app.services.common import (
     utc_now as _utc_now,
     write_audit_log as _write_audit_log,
 )
-from app.services.email_service import EmailService
+from app.services.email_service import (
+    BrevoEmailService,
+    EmailService,
+    SMTPEmailService,
+)
 
 logger = logging.getLogger(__name__)
+
+_DELIVERY_TRACKER_LOCK = threading.Lock()
+_DELIVERY_TRACKER: dict[str, tuple[Literal["queued", "sent", "failed"], float]] = {}
+_DELIVERY_TRACKER_MAX = 2000
+_DELIVERY_TRACKER_TTL_SECONDS = 900.0
+
+
+def _set_delivery_status(
+    tracking_id: str,
+    delivery_status: Literal["queued", "sent", "failed"],
+) -> None:
+    now_mono = time.monotonic()
+    with _DELIVERY_TRACKER_LOCK:
+        if len(_DELIVERY_TRACKER) >= _DELIVERY_TRACKER_MAX:
+            expired = [k for k, (_st, exp) in _DELIVERY_TRACKER.items() if exp <= now_mono]
+            for k in expired:
+                _DELIVERY_TRACKER.pop(k, None)
+            if len(_DELIVERY_TRACKER) >= _DELIVERY_TRACKER_MAX:
+                oldest = next(iter(_DELIVERY_TRACKER), None)
+                if oldest is not None:
+                    _DELIVERY_TRACKER.pop(oldest, None)
+        _DELIVERY_TRACKER[tracking_id] = (
+            delivery_status,
+            now_mono + _DELIVERY_TRACKER_TTL_SECONDS,
+        )
+
+
+def get_verification_delivery_status(
+    tracking_id: str,
+) -> VerificationDeliveryStatusResponse:
+    """Return tracked non-PII verification email delivery status without enumeration."""
+    now_mono = time.monotonic()
+    with _DELIVERY_TRACKER_LOCK:
+        entry = _DELIVERY_TRACKER.get(tracking_id)
+        if entry is None or entry[1] <= now_mono:
+            _DELIVERY_TRACKER.pop(tracking_id, None)
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Verification delivery status unavailable or expired.",
+            )
+        return VerificationDeliveryStatusResponse(status=entry[0])
 
 _DUPLICATE_ACCOUNT_DETAIL = (
     "Unable to complete registration with the provided email or institutional ID."
@@ -84,15 +138,31 @@ def _safe_send_verification_email(
     email_service: EmailService,
     recipient_email: str,
     raw_token: str,
-) -> None:
-    """Deliver verification email safely so provider failures never disable verification."""
+    *,
+    tracking_id: str | None = None,
+) -> bool:
+    """Deliver verification email safely and record non-PII dispatch outcome."""
+    t0 = time.perf_counter()
+    delivered = True
     try:
-        email_service.send_verification_email(recipient_email, raw_token)
+        outcome = email_service.send_verification_email(recipient_email, raw_token)
+        if outcome is False:
+            delivered = False
     except Exception as exc:
+        delivered = False
         logger.warning(
             "Verification email dispatch failed safely (%s).",
             type(exc).__name__,
         )
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    if tracking_id is not None:
+        _set_delivery_status(tracking_id, "sent" if delivered else "failed")
+    logger.info(
+        "auth.verification_email_dispatch status=%s duration_ms=%.1f",
+        "sent" if delivered else "failed",
+        elapsed_ms,
+    )
+    return delivered
 
 
 def _safe_send_password_reset_email(
@@ -297,10 +367,11 @@ def _create_pending_user(
     guardian_consent_confirmed: bool = False,
     guardian_email: str | None = None,
 ) -> User:
-    """Create a pending_verification user and flush to detect uniqueness conflicts."""
+    """Create a pending_verification user with pre-generated UUID to avoid extra flushes."""
     effective_ai_consent = False if is_minor else bool(ai_redacted_llm_consent)
     effective_analytics = False if is_minor else bool(optional_analytics_consent)
     user = User(
+        id=new_uuid(),
         institution_id=institution_id,
         department_id=department_id,
         role=role,
@@ -322,14 +393,6 @@ def _create_pending_user(
         guardian_email=guardian_email if is_minor else None,
     )
     db.add(user)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=_DUPLICATE_ACCOUNT_DETAIL,
-        ) from exc
     return user
 
 
@@ -345,8 +408,14 @@ def _finalize_registration(
     audit_action: str = "user.registered",
     success_message: str = "Registration successful. Please verify your email address.",
 ) -> RegisterResponse:
-    """Issue verification token, log registration audit event, commit, and email user."""
+    """Issue verification token, log registration audit event, commit once, and dispatch email."""
+    t_commit_start = time.perf_counter()
     raw_token = _issue_verification_token(db, user.id, now)
+    created_status = user.status
+    created_role = user.role
+    created_email = user.email
+    is_evaluation = bool(user.is_evaluation)
+
     _write_audit_log(
         db,
         institution_id=institution_id,
@@ -355,25 +424,62 @@ def _finalize_registration(
         entity_type="user",
         entity_id=user.id,
         metadata={
-            "role": user.role.value,
-            "is_evaluation": user.is_evaluation,
+            "role": created_role.value,
+            "is_evaluation": is_evaluation,
         },
         ip_address=ip_address,
     )
-    db.commit()
-    if background_tasks is not None:
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_DUPLICATE_ACCOUNT_DETAIL,
+        ) from exc
+    commit_ms = (time.perf_counter() - t_commit_start) * 1000.0
+
+    is_external_async_mailer = isinstance(
+        email_service, (BrevoEmailService, SMTPEmailService)
+    )
+    if background_tasks is not None and is_external_async_mailer:
+        tracking_id = secrets.token_urlsafe(24)
+        _set_delivery_status(tracking_id, "queued")
         background_tasks.add_task(
             _safe_send_verification_email,
             email_service,
-            user.email,
+            created_email,
             raw_token,
+            tracking_id=tracking_id,
         )
+        delivery_status: Literal["sent", "queued", "failed"] = "queued"
+    elif background_tasks is not None:
+        # Local console/noop or mock doubles run instantaneously without tracking delay.
+        tracking_id = None
+        delivered = _safe_send_verification_email(
+            email_service, created_email, raw_token
+        )
+        delivery_status = "sent" if delivered else "failed"
     else:
-        _safe_send_verification_email(email_service, user.email, raw_token)
+        tracking_id = None
+        delivered = _safe_send_verification_email(
+            email_service, created_email, raw_token
+        )
+        delivery_status = "sent" if delivered else "failed"
+
+    logger.info(
+        "auth.register_completed role=%s is_evaluation=%s commit_ms=%.1f delivery=%s",
+        created_role.value,
+        is_evaluation,
+        commit_ms,
+        delivery_status,
+    )
     return RegisterResponse(
         message=success_message,
-        status=user.status,
-        role=user.role,
+        status=created_status,
+        role=created_role,
+        email_delivery_status=delivery_status,
+        email_delivery_tracking_id=tracking_id,
     )
 
 
@@ -666,27 +772,19 @@ def verify_email(
     )
 
 
-def _generate_evaluation_enrollment_number(db: Session, institution_id: str) -> str:
-    """Generate a unique synthetic enrollment reference for an evaluation student."""
-    for _ in range(8):
-        candidate = f"EVAL-{secrets.token_hex(4).upper()}"
-        exists = db.scalar(
-            select(StudentProfile.user_id)
-            .join(User, User.id == StudentProfile.user_id)
-            .where(
-                User.institution_id == institution_id,
-                StudentProfile.enrollment_number == candidate,
-            )
-        )
-        if exists is None:
-            return candidate
-    return f"EVAL-{secrets.token_hex(6).upper()}"
-
-
 def get_evaluation_config(db: Session) -> EvaluationConfigResponse:
     """Return whether personal-email evaluation signup is enabled and its seeded departments."""
     if not settings.EVALUATION_SIGNUP_ENABLED:
         return EvaluationConfigResponse(enabled=False)
+
+    bind = db.get_bind()
+    cache_key = (
+        f"eval_config:{int(settings.EVALUATION_ALLOW_ATTACHMENTS)}:"
+        f"{int(settings.EVALUATION_ALLOW_EXTERNAL_LLM)}"
+    )
+    cached = get_cached_public_value(bind, cache_key)
+    if cached is not None:
+        return cached
 
     institution = db.scalar(
         select(Institution).where(
@@ -706,7 +804,7 @@ def get_evaluation_config(db: Session) -> EvaluationConfigResponse:
             .order_by(Department.name.asc())
         ).all()
     )
-    return EvaluationConfigResponse(
+    response = EvaluationConfigResponse(
         enabled=True,
         institution_name=institution.name,
         departments=[
@@ -715,6 +813,8 @@ def get_evaluation_config(db: Session) -> EvaluationConfigResponse:
         allow_attachments=settings.EVALUATION_ALLOW_ATTACHMENTS,
         allow_external_llm=settings.EVALUATION_ALLOW_EXTERNAL_LLM,
     )
+    set_cached_public_value(bind, cache_key, response)
+    return response
 
 
 def register_evaluation_student(
@@ -778,7 +878,7 @@ def register_evaluation_student(
         guardian_consent_confirmed=payload.guardian_consent_confirmed,
         source="registration_evaluation",
     )
-    enrollment_number = _generate_evaluation_enrollment_number(db, institution.id)
+    enrollment_number = f"EVAL-{secrets.token_hex(6).upper()}"
     db.add(
         StudentProfile(
             user_id=user.id,
@@ -1314,12 +1414,13 @@ def refresh_session(
         institution_id=user.institution_id,
         extra_claims=extra_claims,
     )
+    user_summary = UserSummary.model_validate(user)
     db.commit()
 
     return (
         LoginResponse(
             access_token=access_token,
-            user=UserSummary.model_validate(user),
+            user=user_summary,
         ),
         new_raw_refresh,
     )
@@ -1331,28 +1432,37 @@ def logout_session(
     ip_address: str | None,
 ) -> MessageResponse:
     """Revoke the current refresh token if present and write a logout audit entry."""
+    started = time.perf_counter()
+    revoked = False
     if raw_refresh_token:
-        token_row = db.scalar(
-            select(RefreshToken).where(
-                RefreshToken.token_hash == hash_token(raw_refresh_token)
-            )
-        )
-        if token_row is not None and token_row.revoked_at is None:
-            now = _utc_now()
-            token_row.revoked_at = now
-            user = db.get(User, token_row.user_id)
-            _write_audit_log(
-                db,
-                institution_id=user.institution_id if user else None,
-                actor_user_id=token_row.user_id,
-                action="auth.logout",
-                entity_type="refresh_token",
-                entity_id=token_row.id,
-                metadata={},
-                ip_address=ip_address,
-            )
-            db.commit()
+        row = db.execute(
+            select(RefreshToken, User.institution_id)
+            .outerjoin(User, User.id == RefreshToken.user_id)
+            .where(RefreshToken.token_hash == hash_token(raw_refresh_token))
+        ).first()
+        if row is not None:
+            token_row, inst_id = row
+            if token_row.revoked_at is None:
+                now = _utc_now()
+                token_row.revoked_at = now
+                _write_audit_log(
+                    db,
+                    institution_id=inst_id,
+                    actor_user_id=token_row.user_id,
+                    action="auth.logout",
+                    entity_type="refresh_token",
+                    entity_id=token_row.id,
+                    metadata={},
+                    ip_address=ip_address,
+                )
+                db.commit()
+                revoked = True
 
+    logger.info(
+        "auth.logout_completed revoked=%s duration_ms=%.1f",
+        revoked,
+        (time.perf_counter() - started) * 1000.0,
+    )
     return MessageResponse(message="Logged out successfully.")
 
 

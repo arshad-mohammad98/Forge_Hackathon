@@ -177,16 +177,17 @@ def get_readiness(
         if db_dialect == "postgresql":
             db.execute(text("SET LOCAL statement_timeout = 3000"))
         db.execute(text("SELECT 1"))
-        active_institutions = int(
-            db.scalar(
-                select(func.count(Institution.id)).where(
-                    Institution.is_active.is_(True),
-                    Institution.is_demo.is_(False),
-                    Institution.is_evaluation.is_(False),
+        if not redact_details:
+            active_institutions = int(
+                db.scalar(
+                    select(func.count(Institution.id)).where(
+                        Institution.is_active.is_(True),
+                        Institution.is_demo.is_(False),
+                        Institution.is_evaluation.is_(False),
+                    )
                 )
+                or 0
             )
-            or 0
-        )
     except SQLAlchemyError:
         db_ok = False
         try:

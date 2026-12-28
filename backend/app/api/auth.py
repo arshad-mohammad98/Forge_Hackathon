@@ -32,6 +32,7 @@ from app.schemas.auth import (
     ResetPasswordRequest,
     StudentRegister,
     UserSummary,
+    VerificationDeliveryStatusResponse,
     VerifyEmailRequest,
     VerifyEmailResponse,
 )
@@ -180,6 +181,19 @@ def register_evaluation(
         _client_ip(request),
         background_tasks=background_tasks,
     )
+
+
+@router.get(
+    "/verification-status/{tracking_id}",
+    response_model=VerificationDeliveryStatusResponse,
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(rate_limit("auth:delivery-status", max_requests=60, window_seconds=60))],
+)
+def verification_delivery_status(
+    tracking_id: str,
+) -> VerificationDeliveryStatusResponse:
+    """Return non-PII email dispatch status (queued/sent/failed) for a recent registration."""
+    return auth_service.get_verification_delivery_status(tracking_id)
 
 
 @router.post(

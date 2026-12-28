@@ -805,3 +805,132 @@ def test_alembic_upgrade_downgrade_and_postgresql_ddl_compatibility() -> None:
             check=False,
         )
         assert reup.returncode == 0, reup.stderr
+
+
+def test_verification_delivery_status_tracking_and_cache_invalidation(
+    phase3_env: tuple[TestClient, Session, CapturingMailer, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.schemas.admin import DepartmentsCreate, InstitutionCreate
+    from app.services.user_service import add_institution_departments, create_institution
+
+    client, db, _mailer, ids = phase3_env
+    rate_limiter.reset()
+
+    super_actor = User(
+        institution_id=None,
+        role=UserRole.SUPER_ADMIN,
+        status=AccountStatus.ACTIVE,
+        full_name="Cache Audit Super Admin",
+        email="cache.super@campusguard.example.test",
+        email_verified=True,
+        password_hash=hash_password(EVAL_PASS),
+    )
+    db.add(super_actor)
+    db.commit()
+
+    # 1. Verify cached institutions & departments reflect newly onboarded rows immediately.
+    before_inst = client.get("/api/institutions")
+    assert before_inst.status_code == 200
+    before_count = len(before_inst.json())
+    assert "cache-control" in {k.lower() for k in before_inst.headers.keys()}
+
+    created_inst = create_institution(
+        db,
+        actor=super_actor,
+        payload=InstitutionCreate(
+            name="Phase 14C Cache Test Institute",
+            code="PCTI",
+            email_domain="pcti.edu",
+        ),
+        ip_address="127.0.0.1",
+    )
+    add_institution_departments(
+        db,
+        actor=super_actor,
+        institution_id=created_inst.id,
+        payload=DepartmentsCreate(names=["Cyber Ops", "Cloud Security"]),
+        ip_address="127.0.0.1",
+    )
+
+    after_inst = client.get("/api/institutions")
+    assert after_inst.status_code == 200
+    assert len(after_inst.json()) == before_count + 1
+    depts_resp = client.get(f"/api/institutions/{created_inst.id}/departments")
+    assert depts_resp.status_code == 200
+    assert {item["name"] for item in depts_resp.json()} == {"Cloud Security", "Cyber Ops"}
+
+    # 2. Successful Brevo delivery settles tracking status to 'sent' without leaking PII.
+    def _ok_brevo(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(201, json={"messageId": "<ok-phase14c>"})
+
+    brevo_ok = BrevoEmailService(
+        frontend_base_url="https://eval.campusguard.example.test",
+        api_key="xkeysib-phase14c-ok-secret",
+        sender_email="noreply@campusguard.example.test",
+        transport=httpx.MockTransport(_ok_brevo),
+    )
+    monkeypatch.setitem(
+        client.app.dependency_overrides,  # type: ignore[attr-defined]
+        get_email_service,
+        lambda: brevo_ok,
+    )
+    ok_reg = client.post(
+        "/api/auth/register/evaluation",
+        json={
+            "full_name": "Tracked Delivery Success",
+            "email": "tracked.ok@gmail.com",
+            "department_id": ids["eval_dept_id"],
+            "password": EVAL_PASS,
+            "confirm_password": EVAL_PASS,
+            "accepted_notice": True,
+        },
+    )
+    assert ok_reg.status_code == 201
+    ok_body = ok_reg.json()
+    assert ok_body["email_delivery_status"] == "queued"
+    ok_tracking_id = ok_body["email_delivery_tracking_id"]
+    assert ok_tracking_id
+
+    ok_status = client.get(f"/api/auth/verification-status/{ok_tracking_id}")
+    assert ok_status.status_code == 200
+    assert ok_status.json() == {"status": "sent"}
+    assert "tracked.ok@gmail.com" not in ok_status.text
+
+    # 3. Failed Brevo delivery settles tracking status to 'failed' cleanly.
+    def _fail_brevo(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, json={"message": "upstream failure"})
+
+    brevo_fail = BrevoEmailService(
+        frontend_base_url="https://eval.campusguard.example.test",
+        api_key="xkeysib-phase14c-fail-secret",
+        sender_email="noreply@campusguard.example.test",
+        transport=httpx.MockTransport(_fail_brevo),
+    )
+    monkeypatch.setitem(
+        client.app.dependency_overrides,  # type: ignore[attr-defined]
+        get_email_service,
+        lambda: brevo_fail,
+    )
+    fail_reg = client.post(
+        "/api/auth/register/evaluation",
+        json={
+            "full_name": "Tracked Delivery Failure",
+            "email": "tracked.fail@gmail.com",
+            "department_id": ids["eval_dept_id"],
+            "password": EVAL_PASS,
+            "confirm_password": EVAL_PASS,
+            "accepted_notice": True,
+        },
+    )
+    assert fail_reg.status_code == 201
+    fail_body = fail_reg.json()
+    assert fail_body["email_delivery_status"] == "queued"
+    fail_status = client.get(
+        f"/api/auth/verification-status/{fail_body['email_delivery_tracking_id']}"
+    )
+    assert fail_status.status_code == 200
+    assert fail_status.json() == {"status": "failed"}
+
+    # 4. Unknown tracking ID returns 404.
+    assert client.get("/api/auth/verification-status/nonexistent-id-14c").status_code == 404
