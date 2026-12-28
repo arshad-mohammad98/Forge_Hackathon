@@ -52,6 +52,10 @@ export function markBackendReady(): void {
   readinessCoordinator.markReady();
 }
 
+export function cancelBackendReadiness(): void {
+  readinessCoordinator.cancelActiveRecovery();
+}
+
 /**
  * Wait for GET /api/ready using the shared 120-second coordinator.
  * Deduplicates concurrent callers automatically and forwards optional progress updates.

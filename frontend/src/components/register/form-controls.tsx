@@ -79,6 +79,7 @@ interface ControlledSelectProps {
   value: string;
   options: readonly SelectOption[];
   invalid?: boolean;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -88,12 +89,14 @@ export function ControlledSelect({
   value,
   options,
   invalid = false,
+  disabled = false,
   onChange,
 }: ControlledSelectProps) {
   return (
     <Select
       items={options}
       value={value || null}
+      disabled={disabled}
       onValueChange={(nextValue) => onChange(nextValue ?? "")}
     >
       <SelectTrigger

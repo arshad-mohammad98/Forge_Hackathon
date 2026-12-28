@@ -20,7 +20,7 @@ const NAV_ANCHORS = [
 ] as const;
 
 export function LandingNavbar() {
-  const { user, logout } = useAuth();
+  const { user, logout, logoutStatus } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const prefersReduced = useSafeReducedMotion();
@@ -84,10 +84,11 @@ export function LandingNavbar() {
             <>
               <button
                 type="button"
+                disabled={logoutStatus === "signing_out"}
                 onClick={() => void logout()}
                 className={buttonVariants({ variant: "ghost" })}
               >
-                Sign out
+                {logoutStatus === "signing_out" ? "Signing out..." : "Sign out"}
               </button>
               <Link
                 href={portalHref}
@@ -202,12 +203,13 @@ export function LandingNavbar() {
                     <Button
                       type="button"
                       variant="outline"
+                      disabled={logoutStatus === "signing_out"}
                       onClick={() => {
                         setDrawerOpen(false);
                         void logout();
                       }}
                     >
-                      Sign out
+                      {logoutStatus === "signing_out" ? "Signing out..." : "Sign out"}
                     </Button>
                   </>
                 ) : (

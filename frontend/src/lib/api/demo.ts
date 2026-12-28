@@ -84,6 +84,8 @@ export async function resetDemoWorkspace(): Promise<DemoStartResponse> {
 export async function exitDemoWorkspace(): Promise<DemoExitResponse> {
   return apiFetch<DemoExitResponse>("/api/demo/exit", {
     method: "POST",
+    timeoutMs: 8_000,
+    skipAuthRedirect: true,
   });
 }
 

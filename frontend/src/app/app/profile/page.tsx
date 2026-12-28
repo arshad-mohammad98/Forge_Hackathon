@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
+import { EvaluationRoleExplorer } from "@/components/app/evaluation-role-explorer";
 import { PageHeader } from "@/components/app/page-header";
 import { PasswordStrengthMeter } from "@/components/register/form-controls";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +45,7 @@ function formatDateTime(iso: string | null): string {
 }
 
 export default function ProfilePage() {
-  const { user, logout } = useAuth();
+  const { user, logout, logoutStatus } = useAuth();
 
   const [history, setHistory] = useState<LoginHistoryItem[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -278,9 +279,12 @@ export default function ProfilePage() {
                     type="button"
                     size="sm"
                     variant="outline"
+                    disabled={logoutStatus === "signing_out"}
                     onClick={() => void logout()}
                   >
-                    Sign in with new password
+                    {logoutStatus === "signing_out"
+                      ? "Signing out..."
+                      : "Sign in with new password"}
                   </Button>
                 </div>
               </div>
@@ -341,6 +345,8 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
       </div>
+
+      <EvaluationRoleExplorer variant="full" />
 
       {/* Recent Login History */}
       <Card>

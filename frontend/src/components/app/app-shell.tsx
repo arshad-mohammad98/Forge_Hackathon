@@ -268,7 +268,7 @@ function isNavItemActive(pathname: string, href: string): boolean {
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, demoSessionEpoch, logout } = useAuth();
+  const { user, demoSessionEpoch, logout, logoutStatus } = useAuth();
   const { openPreferences } = usePrivacyConsent();
   const prefersReduced = useSafeReducedMotion();
 
@@ -296,14 +296,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUnreadCount = useCallback(async () => {
-    if (!user) return;
+    if (!user || logoutStatus !== "idle") return;
     try {
       const count = await getUnreadNotificationCount();
       applyUnreadCount(count);
     } catch {
       // Ignore transient poll errors; auth failures are handled by apiFetch.
     }
-  }, [user, applyUnreadCount]);
+  }, [user, logoutStatus, applyUnreadCount]);
 
   const loadLatestFive = useCallback(async () => {
     if (!user) return;
@@ -320,7 +320,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   // Poll unread count every 30 seconds and sync on custom alerts page updates.
   useEffect(() => {
-    if (!user) return;
+    if (!user || logoutStatus !== "idle") return;
 
     let active = true;
     prevUnreadRef.current = null;
@@ -358,7 +358,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         onUpdated,
       );
     };
-  }, [user, demoSessionEpoch, refreshUnreadCount, applyUnreadCount]);
+  }, [user, logoutStatus, demoSessionEpoch, refreshUnreadCount, applyUnreadCount]);
 
   if (!user) {
     return null;
@@ -786,14 +786,21 @@ export function AppShell({ children }: { children: ReactNode }) {
                       )}
                       <button
                         type="button"
+                        disabled={logoutStatus === "signing_out"}
                         onClick={() => {
                           closeMenus();
                           void logout();
                         }}
-                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle"
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle disabled:opacity-50"
                       >
                         <LogOut className="size-4" strokeWidth={1.5} />
-                        {user.is_demo ? "Exit demo" : "Sign out"}
+                        {logoutStatus === "signing_out"
+                          ? user.is_demo
+                            ? "Closing demo..."
+                            : "Signing out..."
+                          : user.is_demo
+                            ? "Exit demo"
+                            : "Sign out"}
                       </button>
                     </div>
                   </motion.div>

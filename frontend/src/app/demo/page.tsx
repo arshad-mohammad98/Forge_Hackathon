@@ -135,12 +135,19 @@ function DemoSelectionContent() {
   const router = useRouter();
   const [expiredNotice, setExpiredNotice] = useState(false);
 
-  const { user, logout, startDemo } = useAuth();
+  const {
+    user,
+    logout,
+    logoutStatus,
+    logoutError,
+    completeLocalSignOut,
+    startDemo,
+  } = useAuth();
 
   const [config, setConfig] = useState<DemoConfigResponse | null>(null);
   const [configLoading, setConfigLoading] = useState(true);
   const [configError, setConfigError] = useState<string | null>(null);
-  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
+  const wakeState = useBackendReadiness({ autoCheckOnMount: false });
 
   const [startWithTour, setStartWithTour] = useState(true);
   const [startingRole, setStartingRole] = useState<DemoRoleChoice | null>(null);
@@ -359,11 +366,26 @@ function DemoSelectionContent() {
                   type="button"
                   size="sm"
                   variant="ghost"
+                  disabled={logoutStatus === "signing_out"}
                   onClick={() => void logout()}
                 >
-                  Sign out
+                  {logoutStatus === "signing_out" ? "Signing out..." : "Sign out"}
                 </Button>
               </div>
+              {logoutStatus === "error" && logoutError && (
+                <div className="mt-2 w-full rounded-md border border-danger/30 bg-danger-subtle p-2.5 text-xs text-danger">
+                  <p>{logoutError}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2"
+                    onClick={completeLocalSignOut}
+                  >
+                    Clear browser session
+                  </Button>
+                </div>
+              )}
             </div>
           )}
 

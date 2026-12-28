@@ -9,7 +9,7 @@ import {
   BackendStartupBanner,
   useBackendReadiness,
 } from "@/components/app/backend-startup-banner";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 
@@ -29,11 +29,16 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
     bootstrapStatus,
     wakeState,
     exitRedirectPending,
+    logoutStatus,
+    logoutError,
+    retryLogout,
+    completeLocalSignOut,
     retryBootstrap,
   } = useAuth();
 
   useEffect(() => {
     if (
+      logoutStatus === "idle" &&
       !isLoading &&
       bootstrapStatus === "ready" &&
       !user &&
@@ -45,7 +50,74 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
           : "/login";
       router.replace(nextTarget);
     }
-  }, [isLoading, bootstrapStatus, user, exitRedirectPending, pathname, router]);
+  }, [
+    logoutStatus,
+    isLoading,
+    bootstrapStatus,
+    user,
+    exitRedirectPending,
+    pathname,
+    router,
+  ]);
+
+  if (logoutStatus === "signing_out") {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center"
+      >
+        <div className="w-full max-w-sm space-y-2 rounded-lg border border-border bg-surface p-6 shadow-sm">
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-3 size-6 animate-spin rounded-full border-2 border-primary/25 border-t-primary"
+          />
+          <p className="font-serif text-lg font-semibold text-foreground">
+            {BRAND_NAME}
+          </p>
+          <p className="text-sm font-medium text-foreground">
+            {user?.is_demo ? "Closing demo workspace..." : "Signing out..."}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Revoking session credentials and clearing local access state.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (logoutStatus === "error") {
+    return (
+      <div
+        role="alert"
+        className="flex min-h-screen flex-col items-center justify-center bg-background px-4 text-center"
+      >
+        <div className="w-full max-w-md space-y-4 rounded-lg border border-danger/30 bg-surface p-6 shadow-sm">
+          <div className="space-y-1">
+            <p className="font-serif text-lg font-semibold text-foreground">
+              Sign-out could not be confirmed
+            </p>
+            <p className="text-xs leading-relaxed text-danger">
+              {logoutError ??
+                "Could not confirm session revocation with the security service."}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Button type="button" onClick={() => void retryLogout()}>
+              Retry sign out
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={completeLocalSignOut}
+            >
+              Clear browser session and return home
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (
     bootstrapStatus === "waking" ||

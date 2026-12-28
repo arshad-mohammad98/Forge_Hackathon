@@ -160,7 +160,15 @@ function LoginInner() {
   const router = useRouter();
   const [requestedNext, setRequestedNext] = useState<string | null>(null);
   const prefersReduced = useSafeReducedMotion();
-  const { user, isLoading: authLoading, login, logout } = useAuth();
+  const {
+    user,
+    isLoading: authLoading,
+    login,
+    logout,
+    logoutStatus,
+    logoutError,
+    completeLocalSignOut,
+  } = useAuth();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -300,11 +308,25 @@ function LoginInner() {
                 <Button
                   type="button"
                   variant="outline"
+                  disabled={logoutStatus === "signing_out"}
                   onClick={() => void logout()}
                 >
-                  Sign out
+                  {logoutStatus === "signing_out" ? "Signing out..." : "Sign out"}
                 </Button>
               </div>
+              {logoutStatus === "error" && logoutError && (
+                <div className="space-y-2 rounded-md border border-danger/30 bg-danger-subtle p-2.5 text-xs text-danger">
+                  <p>{logoutError}</p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={completeLocalSignOut}
+                  >
+                    Clear browser session
+                  </Button>
+                </div>
+              )}
             </CardContent>
           </Card>
         )}

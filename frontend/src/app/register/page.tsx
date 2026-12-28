@@ -2,7 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 
 import {
@@ -38,11 +38,23 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import { ApiError, apiFetch, isTransientError } from "@/lib/api";
+import {
+  ApiError,
+  apiFetch,
+  getExplicitServerDetail,
+  isTransientError,
+} from "@/lib/api";
+import {
+  type DemoConfigResponse,
+  getDemoConfig,
+} from "@/lib/api/demo";
 import { formatApiError } from "@/lib/api/error-messages";
 import {
+  type EmailDeliveryStatus,
   type EvaluationConfigResponse,
+  type VerificationDeliveryStage,
   getEvaluationConfig,
+  trackVerificationDelivery,
 } from "@/lib/api/evaluation";
 import {
   ensureBackendReady,
@@ -50,6 +62,7 @@ import {
   markBackendReady,
   retryBackendConnection,
 } from "@/lib/api/readiness";
+import { useAuth } from "@/lib/auth";
 import { BRAND_NAME } from "@/lib/brand";
 import { BASE_TRANSITION, errorSlideVariants } from "@/lib/motion";
 import {
@@ -79,6 +92,15 @@ interface RegisterApiResponse {
   message: string;
   status: string;
   role: RegistrationRole;
+  email_delivery_status?: EmailDeliveryStatus;
+  email_delivery_tracking_id?: string | null;
+}
+
+function createClientClickKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `regdemo-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 interface RegisterFormState {
@@ -185,8 +207,16 @@ function RegisterModeParamSync({
 }
 
 function RegisterContent() {
+  const router = useRouter();
+  const { user, startDemo, switchToDemoFromAuthenticated } = useAuth();
   const prefersReduced = useSafeReducedMotion();
   const lastModeParamRef = useRef<string | null>(null);
+  const evalReqSeqRef = useRef(0);
+  const instReqSeqRef = useRef(0);
+  const deptReqSeqRef = useRef(0);
+  const demoReqSeqRef = useRef(0);
+  const deliveryAbortRef = useRef<AbortController | null>(null);
+
   const [accountMode, setAccountMode] =
     useState<AccountRegistrationMode>("institutional");
   const [evalForm, setEvalForm] =
@@ -195,6 +225,16 @@ function RegisterContent() {
     useState<EvaluationConfigResponse | null>(null);
   const [evalConfigLoading, setEvalConfigLoading] = useState(true);
   const [evalConfigError, setEvalConfigError] = useState<string | null>(null);
+
+  const [demoConfig, setDemoConfig] = useState<DemoConfigResponse | null>(null);
+  const [startingDemoRole, setStartingDemoRole] = useState<
+    "student" | "faculty" | "admin" | null
+  >(null);
+  const [pendingDemoConfirmRole, setPendingDemoConfirmRole] = useState<
+    "student" | "faculty" | "admin" | null
+  >(null);
+  const [demoLaunchError, setDemoLaunchError] = useState<string | null>(null);
+
   const [selectedRole, setSelectedRole] = useState<RegistrationRole | null>(
     null,
   );
@@ -212,6 +252,11 @@ function RegisterContent() {
   const [departmentsError, setDepartmentsError] = useState<string | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState<
+    "idle" | "creating" | "preparing"
+  >("idle");
+  const [deliveryOutcome, setDeliveryOutcome] =
+    useState<VerificationDeliveryStage>("sent");
   const [serverError, setServerError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] =
     useState<RegisterApiResponse | null>(null);
@@ -220,7 +265,13 @@ function RegisterContent() {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
-  const wakeState = useBackendReadiness({ autoCheckOnMount: true });
+  const wakeState = useBackendReadiness({ autoCheckOnMount: false });
+
+  useEffect(() => {
+    return () => {
+      deliveryAbortRef.current?.abort();
+    };
+  }, []);
 
   const handleModeParam = useCallback((modeParam: string | null) => {
     if (modeParam === lastModeParamRef.current) return;
@@ -241,38 +292,46 @@ function RegisterContent() {
   }, [resendCooldown]);
 
   const handleRetryEvaluationConfig = useCallback(async () => {
+    const reqId = ++evalReqSeqRef.current;
     setEvalConfigLoading(true);
     setEvalConfigError(null);
     try {
       const cfg = await fetchWithColdStartRecovery(() => getEvaluationConfig());
-      setEvalConfig(cfg);
-      setEvalConfigError(null);
+      if (evalReqSeqRef.current === reqId) {
+        setEvalConfig(cfg);
+        setEvalConfigError(null);
+      }
     } catch (err) {
-      setEvalConfigError(
-        formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
-          rateLimit:
-            "Too many configuration requests right now. Wait a moment and retry.",
-          serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
-        }),
-      );
+      if (evalReqSeqRef.current === reqId) {
+        setEvalConfigError(
+          formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+            rateLimit:
+              "Too many configuration requests right now. Wait a moment and retry.",
+            serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+          }),
+        );
+      }
     } finally {
-      setEvalConfigLoading(false);
+      if (evalReqSeqRef.current === reqId) {
+        setEvalConfigLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     const controller = new AbortController();
+    const reqId = ++evalReqSeqRef.current;
     fetchWithColdStartRecovery(() => getEvaluationConfig(controller.signal), {
       signal: controller.signal,
     })
       .then((cfg) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && evalReqSeqRef.current === reqId) {
           setEvalConfig(cfg);
           setEvalConfigError(null);
         }
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && evalReqSeqRef.current === reqId) {
           setEvalConfigError(
             formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
               rateLimit:
@@ -283,9 +342,26 @@ function RegisterContent() {
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && evalReqSeqRef.current === reqId) {
           setEvalConfigLoading(false);
         }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const reqId = ++demoReqSeqRef.current;
+    fetchWithColdStartRecovery(() => getDemoConfig(controller.signal), {
+      signal: controller.signal,
+    })
+      .then((cfg) => {
+        if (!controller.signal.aborted && demoReqSeqRef.current === reqId) {
+          setDemoConfig(cfg);
+        }
+      })
+      .catch(() => {
+        // Demo launch remains guarded; fallback route /demo stays linked.
       });
     return () => controller.abort();
   }, []);
@@ -300,54 +376,69 @@ function RegisterContent() {
   );
 
   const handleRetryInstitutions = useCallback(async () => {
+    const reqId = ++instReqSeqRef.current;
     setInstitutionsLoading(true);
     setInstitutionsError(null);
     try {
       const data = await fetchWithColdStartRecovery(fetchInstitutions);
-      setInstitutions(data);
-      setInstitutionsError(null);
+      if (instReqSeqRef.current === reqId) {
+        setInstitutions(data);
+        setInstitutionsError(null);
+      }
     } catch (err) {
-      setInstitutionsError(
-        formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
-          rateLimit:
-            "Too many directory requests right now. Wait a moment and retry.",
-          serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
-        }),
-      );
+      if (instReqSeqRef.current === reqId) {
+        setInstitutionsError(
+          formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
+            rateLimit:
+              "Too many directory requests right now. Wait a moment and retry.",
+            serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+          }),
+        );
+      }
     } finally {
-      setInstitutionsLoading(false);
+      if (instReqSeqRef.current === reqId) {
+        setInstitutionsLoading(false);
+      }
     }
   }, [fetchInstitutions]);
 
   const handleRetryDepartments = useCallback(async () => {
     if (!form.institutionId) return;
+    const reqId = ++deptReqSeqRef.current;
+    const institutionId = form.institutionId;
     setDepartmentsLoading(true);
     setDepartmentsError(null);
     try {
       const data = await fetchWithColdStartRecovery(() =>
         apiFetch<DepartmentOption[]>(
-          `/api/institutions/${form.institutionId}/departments`,
+          `/api/institutions/${institutionId}/departments`,
           {
             skipAuth: true,
             skipAuthRedirect: true,
           },
         ),
       );
-      setDepartments(data);
-      setDepartmentsError(null);
+      if (deptReqSeqRef.current === reqId) {
+        setDepartments(data);
+        setDepartmentsError(null);
+      }
     } catch (err) {
-      setDepartments([]);
-      setDepartmentsError(
-        formatApiError(
-          err,
-          "Unable to load departments for this institution. Please retry.",
-          {
-            serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
-          },
-        ),
-      );
+      if (deptReqSeqRef.current === reqId) {
+        setDepartments([]);
+        setDepartmentsError(
+          formatApiError(
+            err,
+            "Unable to load departments for this institution. Please retry.",
+            {
+              serviceUnavailable: REGISTRATION_UNAVAILABLE_MESSAGE,
+            },
+          ),
+        );
+      }
     } finally {
-      setDepartmentsLoading(false);
+      if (deptReqSeqRef.current === reqId) {
+        setDepartmentsLoading(false);
+      }
     }
   }, [form.institutionId]);
 
@@ -402,17 +493,18 @@ function RegisterContent() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const reqId = ++instReqSeqRef.current;
     fetchWithColdStartRecovery(fetchInstitutions, {
       signal: controller.signal,
     })
       .then((data) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && instReqSeqRef.current === reqId) {
           setInstitutions(data);
           setInstitutionsError(null);
         }
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && instReqSeqRef.current === reqId) {
           setInstitutionsError(
             formatApiError(err, REGISTRATION_UNAVAILABLE_MESSAGE, {
               rateLimit:
@@ -423,7 +515,7 @@ function RegisterContent() {
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && instReqSeqRef.current === reqId) {
           setInstitutionsLoading(false);
         }
       });
@@ -438,10 +530,12 @@ function RegisterContent() {
     }
 
     const controller = new AbortController();
+    const reqId = ++deptReqSeqRef.current;
+    const institutionId = form.institutionId;
     fetchWithColdStartRecovery(
       () =>
         apiFetch<DepartmentOption[]>(
-          `/api/institutions/${form.institutionId}/departments`,
+          `/api/institutions/${institutionId}/departments`,
           {
             skipAuth: true,
             skipAuthRedirect: true,
@@ -453,13 +547,13 @@ function RegisterContent() {
       },
     )
       .then((data) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && deptReqSeqRef.current === reqId) {
           setDepartments(data);
           setDepartmentsError(null);
         }
       })
       .catch((err) => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && deptReqSeqRef.current === reqId) {
           setDepartments([]);
           setDepartmentsError(
             formatApiError(
@@ -470,7 +564,7 @@ function RegisterContent() {
         }
       })
       .finally(() => {
-        if (!controller.signal.aborted) {
+        if (!controller.signal.aborted && deptReqSeqRef.current === reqId) {
           setDepartmentsLoading(false);
         }
       });
@@ -717,6 +811,11 @@ function RegisterContent() {
     }
 
     setSubmitting(true);
+    setSubmitStage("creating");
+    deliveryAbortRef.current?.abort();
+    const deliveryController = new AbortController();
+    deliveryAbortRef.current = deliveryController;
+
     try {
       const response = await apiFetch<RegisterApiResponse>(endpoint, {
         method: "POST",
@@ -724,9 +823,27 @@ function RegisterContent() {
         skipAuth: true,
         skipAuthRedirect: true,
       });
+
+      const stageResult = await trackVerificationDelivery(
+        response,
+        (stage) => {
+          if (stage === "preparing") {
+            setSubmitStage("preparing");
+          }
+        },
+        deliveryController.signal,
+      );
+
       setSubmittedEmail(emailNormalized);
       setSubmittedResult(response);
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setDeliveryOutcome(stageResult);
+      setResendCooldown(
+        stageResult === "sent"
+          ? RESEND_COOLDOWN_SECONDS
+          : stageResult === "pending_unknown"
+            ? 15
+            : 0,
+      );
       markBackendReady();
       // Clear sensitive password inputs immediately from state after registration.
       setForm((prev) => ({
@@ -757,6 +874,7 @@ function RegisterContent() {
       }
     } finally {
       setSubmitting(false);
+      setSubmitStage("idle");
     }
   };
 
@@ -793,8 +911,11 @@ function RegisterContent() {
   };
 
   const resetRegistration = () => {
+    deliveryAbortRef.current?.abort();
     setSubmittedResult(null);
     setSubmittedEmail("");
+    setDeliveryOutcome("sent");
+    setSubmitStage("idle");
     setResendNotice(null);
     setResendError(null);
     setForm(INITIAL_FORM_STATE);
@@ -802,6 +923,57 @@ function RegisterContent() {
     setDepartmentsError(null);
     setErrors({});
     setServerError(null);
+  };
+
+  const launchDemoFromRegister = async (
+    role: "student" | "faculty" | "admin",
+    confirmedSwitch = false,
+  ) => {
+    if (startingDemoRole !== null) return;
+    if (user && !user.is_demo && !confirmedSwitch) {
+      setPendingDemoConfirmRole(role);
+      setDemoLaunchError(null);
+      return;
+    }
+
+    setPendingDemoConfirmRole(null);
+    setDemoLaunchError(null);
+    setStartingDemoRole(role);
+    try {
+      if (wakeState.status !== "ready") {
+        const ready = await ensureBackendReady();
+        if (!ready) return;
+      }
+      const clickKey = createClientClickKey();
+      if (user && !user.is_demo) {
+        await switchToDemoFromAuthenticated(role, {
+          startTour: true,
+          idempotencyKey: clickKey,
+        });
+      } else {
+        await startDemo(role, {
+          startTour: true,
+          idempotencyKey: clickKey,
+        });
+        router.replace("/app");
+      }
+    } catch (err) {
+      const explicitDetail = getExplicitServerDetail(err);
+      if (err instanceof ApiError && err.status === 503 && explicitDetail) {
+        setDemoLaunchError(explicitDetail);
+      } else if (isTransientError(err)) {
+        setDemoLaunchError(null);
+        void ensureBackendReady({ force: true });
+      } else if (err instanceof ApiError) {
+        setDemoLaunchError(err.detail);
+      } else {
+        setDemoLaunchError(
+          "Unable to launch the interactive demo right now. Open /demo or try again shortly.",
+        );
+      }
+    } finally {
+      setStartingDemoRole(null);
+    }
   };
 
   return (
@@ -846,17 +1018,18 @@ function RegisterContent() {
                 role="radio"
                 aria-checked={accountMode === "institutional"}
                 onClick={() => setAccountMode("institutional")}
-                className={`flex flex-col gap-1 rounded-md border p-3.5 text-left transition-colors duration-150 ${
+                className={`flex flex-col gap-1.5 rounded-md border p-3.5 text-left transition-colors duration-150 ${
                   accountMode === "institutional"
                     ? "border-primary bg-accent-subtle shadow-sm"
                     : "border-border bg-surface hover:border-primary/40"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-semibold text-foreground">
-                    Institutional Account
+                    OPTION A — Institutional Account
                   </span>
                   <Badge
+                    className="shrink-0"
                     variant={
                       accountMode === "institutional" ? "default" : "secondary"
                     }
@@ -865,8 +1038,8 @@ function RegisterContent() {
                   </Badge>
                 </div>
                 <span className="text-xs leading-relaxed text-muted-foreground">
-                  Students, faculty, and invited administrators using their verified
-                  university email.
+                  For students and faculty members of participating institutions
+                  using their official email address.
                 </span>
               </button>
 
@@ -875,17 +1048,18 @@ function RegisterContent() {
                 role="radio"
                 aria-checked={accountMode === "evaluation"}
                 onClick={() => setAccountMode("evaluation")}
-                className={`flex flex-col gap-1 rounded-md border p-3.5 text-left transition-colors duration-150 ${
+                className={`flex flex-col gap-1.5 rounded-md border p-3.5 text-left transition-colors duration-150 ${
                   accountMode === "evaluation"
                     ? "border-primary bg-accent-subtle shadow-sm"
                     : "border-border bg-surface hover:border-primary/40"
                 }`}
               >
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex items-start justify-between gap-2">
                   <span className="text-sm font-semibold text-foreground">
-                    Personal Email — Explore CampusGuard
+                    OPTION B — Personal Email Evaluation
                   </span>
                   <Badge
+                    className="shrink-0"
                     variant={
                       accountMode === "evaluation" ? "default" : "secondary"
                     }
@@ -900,22 +1074,132 @@ function RegisterContent() {
                   </Badge>
                 </div>
                 <span className="text-xs leading-relaxed text-muted-foreground">
-                  Evaluate onboarding, email verification, incident submission, and AI
-                  scans with Gmail or Outlook.
+                  Explore CampusGuard using your personal email address with a
+                  verified Student evaluation account.
                 </span>
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3.5 py-2.5 text-xs">
-              <span className="text-muted-foreground">
-                Prefer instant access without registering or verifying an email?
-              </span>
-              <Link
-                href="/demo"
-                className="font-medium text-primary hover:underline"
-              >
-                Just exploring? Try the interactive demo.
-              </Link>
+            <div className="rounded-md border border-primary/25 bg-accent-subtle p-4">
+              <div className="flex flex-col gap-3">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-semibold text-foreground">
+                      Want to explore Faculty or Administrator features?
+                    </h2>
+                    <Badge variant="secondary">Instant multi-role access</Badge>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    Launch an isolated interactive demo with fictional campus
+                    data. No institutional email required.
+                  </p>
+                </div>
+
+                {demoConfig && !demoConfig.enabled ? (
+                  <p className="text-xs text-muted-foreground">
+                    Interactive demo workspaces are currently disabled in this
+                    environment.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={startingDemoRole !== null}
+                      onClick={() => void launchDemoFromRegister("student")}
+                    >
+                      {startingDemoRole === "student"
+                        ? "Launching demo..."
+                        : "Explore as Student"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      disabled={startingDemoRole !== null}
+                      onClick={() => void launchDemoFromRegister("faculty")}
+                    >
+                      {startingDemoRole === "faculty"
+                        ? "Launching demo..."
+                        : "Explore as Faculty"}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="default"
+                      disabled={startingDemoRole !== null}
+                      onClick={() => void launchDemoFromRegister("admin")}
+                    >
+                      {startingDemoRole === "admin"
+                        ? "Launching demo..."
+                        : "Explore as Administrator"}
+                    </Button>
+                    <Link
+                      href="/demo"
+                      className="ml-auto text-xs font-medium text-primary hover:underline"
+                    >
+                      Compare demo roles
+                    </Link>
+                  </div>
+                )}
+
+                {pendingDemoConfirmRole && user && !user.is_demo && (
+                  <div
+                    role="status"
+                    className="rounded-md border border-warning/35 bg-surface p-3 text-xs"
+                  >
+                    <p className="font-medium text-foreground">
+                      Signed in as {user.email}. Switch this browser tab to the{" "}
+                      {pendingDemoConfirmRole === "admin"
+                        ? "Administrator"
+                        : pendingDemoConfirmRole === "faculty"
+                          ? "Faculty"
+                          : "Student"}{" "}
+                      demo?
+                    </p>
+                    <p className="mt-1 text-muted-foreground">
+                      Switching will sign out your current account in this
+                      browser tab before launching an isolated synthetic demo
+                      workspace. Or open{" "}
+                      <span className="font-medium text-foreground">/demo</span>{" "}
+                      in a private window to keep this session untouched.
+                    </p>
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={startingDemoRole !== null}
+                        onClick={() =>
+                          void launchDemoFromRegister(
+                            pendingDemoConfirmRole,
+                            true,
+                          )
+                        }
+                      >
+                        {startingDemoRole
+                          ? "Switching to demo..."
+                          : "Confirm switch to demo"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={startingDemoRole !== null}
+                        onClick={() => setPendingDemoConfirmRole(null)}
+                      >
+                        Keep my account
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {demoLaunchError && (
+                  <p role="alert" className="text-xs text-danger">
+                    {demoLaunchError}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -957,10 +1241,10 @@ function RegisterContent() {
                 <div
                   role="status"
                   aria-live="polite"
-                  className="rounded-md border border-border bg-background px-3.5 py-2.5 text-xs text-muted-foreground"
+                  className="rounded-md border border-border bg-background px-3.5 py-2 text-xs text-muted-foreground"
                 >
-                  Preparing your registration options... Loading active institutions
-                  while keeping the form ready below.
+                  Loading participating institutions in the background. You can choose
+                  your role below immediately.
                 </div>
               )}
 
@@ -1008,13 +1292,19 @@ function RegisterContent() {
               <div className="flex flex-col gap-4 rounded-md border border-border bg-background p-5 text-sm">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="text-base font-semibold text-foreground">
-                    Check your email to verify your account
+                    {deliveryOutcome === "failed"
+                      ? "Your account was created, but email delivery needs attention"
+                      : deliveryOutcome === "pending_unknown"
+                        ? "Your account has been created"
+                        : "Your account has been created. Check your email to verify your account."}
                   </h2>
                   <Badge
                     variant={
-                      submittedResult.status === "active"
-                        ? "success"
-                        : "warning"
+                      deliveryOutcome === "failed"
+                        ? "destructive"
+                        : submittedResult.status === "active"
+                          ? "success"
+                          : "warning"
                     }
                   >
                     Status: {submittedResult.status}
@@ -1025,35 +1315,53 @@ function RegisterContent() {
                   {submittedResult.message}
                 </p>
 
-                <div className="rounded-md border border-border bg-surface p-3.5 text-xs leading-relaxed text-muted-foreground">
-                  <p className="mb-1.5 font-medium text-foreground">
-                    Verification target: {submittedEmail}
-                  </p>
-                  {submittedResult.role === "student" && (
-                    <p>
-                      Next step: open your verification link. Once verified,
-                      your student account becomes active and you can sign in.
+                {deliveryOutcome === "failed" ? (
+                  <div
+                    role="alert"
+                    className="rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-xs leading-relaxed text-danger"
+                  >
+                    <p className="mb-1.5 font-semibold">
+                      We could not confirm delivery of the verification email to{" "}
+                      {submittedEmail}.
                     </p>
-                  )}
-                  {submittedResult.role === "faculty" && (
-                    <p>
-                      Next step: open your verification link. Verified faculty
-                      accounts move to pending approval until reviewed by an
-                      institution administrator.
+                    <p className="text-foreground">
+                      Your institutional account record is saved. Click{" "}
+                      <span className="font-medium">Resend verification email</span>{" "}
+                      below to try again or check your address before signing in.
                     </p>
-                  )}
-                  {submittedResult.role === "admin" && (
-                    <p>
-                      Next step: open your verification link. Your administrator
-                      invitation is marked as used, and your account awaits
-                      platform review.
+                  </div>
+                ) : (
+                  <div className="rounded-md border border-border bg-surface p-3.5 text-xs leading-relaxed text-muted-foreground">
+                    <p className="mb-1.5 font-medium text-foreground">
+                      Verification target: {submittedEmail}
                     </p>
-                  )}
-                  <p className="mt-2">
-                    Did not receive the email? Check your spam folder or request
-                    another verification email below.
-                  </p>
-                </div>
+                    {submittedResult.role === "student" && (
+                      <p>
+                        Next step: open your verification link. Once verified,
+                        your student account becomes active and you can sign in.
+                      </p>
+                    )}
+                    {submittedResult.role === "faculty" && (
+                      <p>
+                        Next step: open your verification link. Verified faculty
+                        accounts move to pending approval until reviewed by an
+                        institution administrator.
+                      </p>
+                    )}
+                    {submittedResult.role === "admin" && (
+                      <p>
+                        Next step: open your verification link. Your administrator
+                        invitation is marked as used, and your account awaits
+                        platform review.
+                      </p>
+                    )}
+                    <p className="mt-2">
+                      {deliveryOutcome === "pending_unknown"
+                        ? "Your verification email is queued. Check your inbox or spam folder in 1 to 2 minutes, or request a fresh email below."
+                        : "Did not receive the email? Check your spam folder or request another verification email below."}
+                    </p>
+                  </div>
+                )}
 
                 {resendNotice && (
                   <p className="text-xs text-success">{resendNotice}</p>
@@ -1071,7 +1379,7 @@ function RegisterContent() {
                   </Link>
                   <Button
                     type="button"
-                    variant="outline"
+                    variant={deliveryOutcome === "failed" ? "default" : "outline"}
                     disabled={resendingVerification || resendCooldown > 0}
                     onClick={() => void handleResendAfterRegister()}
                   >
@@ -1602,15 +1910,27 @@ function RegisterContent() {
                 </div>
 
                 <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="text-xs text-muted-foreground">
-                    Passwords are hashed server-side and never logged.
+                  <span
+                    role={submitStage !== "idle" ? "status" : undefined}
+                    aria-live={submitStage !== "idle" ? "polite" : undefined}
+                    className="text-xs text-muted-foreground"
+                  >
+                    {submitStage === "creating"
+                      ? "Creating your account..."
+                      : submitStage === "preparing"
+                        ? "Preparing email verification..."
+                        : "Passwords are hashed server-side and never logged."}
                   </span>
                   <Button
                     type="submit"
                     disabled={submitting}
                     className="w-full sm:w-auto"
                   >
-                    {submitting ? "Creating account..." : "Create account"}
+                    {submitStage === "creating"
+                      ? "Creating your account..."
+                      : submitStage === "preparing"
+                        ? "Preparing email verification..."
+                        : "Create account"}
                   </Button>
                 </div>
               </form>

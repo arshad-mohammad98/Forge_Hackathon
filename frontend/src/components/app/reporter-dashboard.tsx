@@ -15,6 +15,7 @@ import {
   TypeBadge,
 } from "@/components/app/incident-badges";
 import { MotionCountUp } from "@/components/motion/primitives";
+import { EvaluationRoleExplorer } from "@/components/app/evaluation-role-explorer";
 import { PageHeader } from "@/components/app/page-header";
 import { TONE_CLASSES } from "@/lib/motion";
 import {
@@ -196,29 +197,7 @@ export function ReporterDashboard() {
         }
       />
 
-      {user?.is_evaluation && (
-        <div
-          role="note"
-          className="flex flex-col justify-between gap-3 rounded-lg border border-primary/25 bg-accent-subtle px-4 py-3 text-xs sm:flex-row sm:items-center"
-        >
-          <div className="space-y-0.5">
-            <p className="font-medium text-foreground">
-              CampusGuard Evaluation University — Persistent Student Account
-            </p>
-            <p className="text-muted-foreground">
-              Your reports and threat scans persist across sessions. Attachments
-              remain disabled for evaluation safety, so please test with synthetic
-              messages and reserved domains.
-            </p>
-          </div>
-          <Link
-            href="/demo"
-            className={buttonVariants({ variant: "outline", size: "sm" })}
-          >
-            Explore multi-role demo
-          </Link>
-        </div>
-      )}
+      <EvaluationRoleExplorer variant="compact" />
 
       {/* Summary Cards */}
       {loading && (

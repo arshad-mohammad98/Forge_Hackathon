@@ -650,3 +650,170 @@ test("isolates independent registration endpoints across cold-start failure stat
   assert.equal(evalSettled.status, "rejected");
   assert.equal(evalSettled.reason.status, 500);
 });
+
+test("LogoutController deduplicates clicks, aborts active signals immediately, and handles errors honestly", async () => {
+  const { LogoutController } = loadTsModule("src/lib/logout-controller.ts");
+  const ctrl = new LogoutController();
+
+  const signal = ctrl.getSessionSignal();
+  assert.equal(signal.aborted, false);
+
+  let releaseRevoke = null;
+  let revokeCalls = 0;
+  let cancelledReadiness = 0;
+  let clearedState = 0;
+  let redirectedHome = 0;
+  const snapshots = [];
+
+  const first = ctrl.execute({
+    requestRevoke: () => {
+      revokeCalls += 1;
+      return new Promise((resolve, reject) => {
+        releaseRevoke = { resolve, reject };
+      });
+    },
+    onCancelReadiness: () => {
+      cancelledReadiness += 1;
+    },
+    onClearClientState: () => {
+      clearedState += 1;
+    },
+    onRedirectHome: () => {
+      redirectedHome += 1;
+    },
+    onStateChange: (snap) => {
+      snapshots.push(snap);
+    },
+  });
+
+  // Immediately aborted pending session requests, cancelled readiness, and masked UI
+  assert.equal(signal.aborted, true);
+  assert.equal(cancelledReadiness, 1);
+  assert.equal(snapshots[0].status, "signing_out");
+  assert.equal(revokeCalls, 1);
+
+  // Rapid second click shares the single in-flight request
+  const second = ctrl.execute({
+    requestRevoke: async () => {
+      revokeCalls += 1;
+    },
+    onCancelReadiness: () => {
+      cancelledReadiness += 1;
+    },
+    onClearClientState: () => {
+      clearedState += 1;
+    },
+    onRedirectHome: () => {
+      redirectedHome += 1;
+    },
+  });
+
+  // Simulate server failure on first attempt: must NOT clear or redirect home falsely
+  releaseRevoke.reject(new Error("Upstream gateway 502"));
+  const [res1, res2] = await Promise.all([first, second]);
+  assert.equal(res1.outcome, "error");
+  assert.equal(res2.outcome, "error");
+  assert.equal(revokeCalls, 1);
+  assert.equal(clearedState, 0);
+  assert.equal(redirectedHome, 0);
+  assert.equal(ctrl.getSnapshot().status, "error");
+
+  // Retry succeeds cleanly and clears state before redirecting home
+  const retryRes = await ctrl.execute({
+    requestRevoke: async () => {
+      revokeCalls += 1;
+    },
+    onClearClientState: () => {
+      clearedState += 1;
+    },
+    onRedirectHome: () => {
+      redirectedHome += 1;
+    },
+    onStateChange: (snap) => snapshots.push(snap),
+  });
+  assert.equal(retryRes.outcome, "redirected");
+  assert.equal(revokeCalls, 2);
+  assert.equal(clearedState, 1);
+  assert.equal(redirectedHome, 1);
+
+  // forceLocalClear resets error and forces home navigation when user confirms
+  const ctrl2 = new LogoutController();
+  let forcedClear = 0;
+  let forcedHome = 0;
+  await ctrl2.execute({
+    requestRevoke: async () => {
+      throw new Error("Offline");
+    },
+    onClearClientState: () => {
+      forcedClear += 1;
+    },
+    onRedirectHome: () => {
+      forcedHome += 1;
+    },
+  });
+  assert.equal(forcedClear, 0);
+  ctrl2.forceLocalClear({
+    onClearClientState: () => {
+      forcedClear += 1;
+    },
+    onRedirectHome: () => {
+      forcedHome += 1;
+    },
+  });
+  assert.equal(forcedClear, 1);
+  assert.equal(forcedHome, 1);
+  assert.equal(ctrl2.getSnapshot().status, "idle");
+});
+
+test("trackVerificationDelivery handles immediate and queued email delivery states accurately", async () => {
+  let polledStatusQueue = ["queued", "sent"];
+  let throwOnStatus = false;
+
+  const evalMod = loadTsModule("src/lib/api/evaluation.ts", {
+    "../api": {
+      apiFetch: async () => {
+        if (throwOnStatus) {
+          throw makeHttpError(404);
+        }
+        const status = polledStatusQueue.shift() ?? "sent";
+        return { status };
+      },
+    },
+  });
+
+  const immediateStages = [];
+  const sentStage = await evalMod.trackVerificationDelivery(
+    { email_delivery_status: "sent", email_delivery_tracking_id: null },
+    (s) => immediateStages.push(s),
+  );
+  assert.equal(sentStage, "sent");
+  assert.deepEqual(immediateStages, ["sent"]);
+
+  const failedImmediate = await evalMod.trackVerificationDelivery(
+    { email_delivery_status: "failed", email_delivery_tracking_id: null },
+    () => {},
+  );
+  assert.equal(failedImmediate, "failed");
+
+  const queuedStages = [];
+  const queuedToSent = await evalMod.trackVerificationDelivery(
+    { email_delivery_status: "queued", email_delivery_tracking_id: "trk-1" },
+    (s) => queuedStages.push(s),
+  );
+  assert.equal(queuedToSent, "sent");
+  assert.deepEqual(queuedStages, ["preparing", "sent"]);
+
+  polledStatusQueue = ["failed"];
+  const queuedToFailed = await evalMod.trackVerificationDelivery(
+    { email_delivery_status: "queued", email_delivery_tracking_id: "trk-2" },
+    () => {},
+  );
+  assert.equal(queuedToFailed, "failed");
+
+  throwOnStatus = true;
+  const expiredTracker = await evalMod.trackVerificationDelivery(
+    { email_delivery_status: "queued", email_delivery_tracking_id: "trk-gone" },
+    () => {},
+  );
+  assert.equal(expiredTracker, "pending_unknown");
+});

@@ -22,6 +22,7 @@ import {
   type DemoWorkspaceSessionInfo,
 } from "@/lib/api/demo";
 import {
+  cancelBackendReadiness,
   ensureBackendReady,
   getReadinessSnapshot,
   getServerReadinessSnapshot,
@@ -30,6 +31,12 @@ import {
   subscribeReadiness,
   type BackendWakeState,
 } from "@/lib/api/readiness";
+import {
+  LogoutController,
+  type LogoutStatus,
+} from "@/lib/logout-controller";
+
+export type { LogoutStatus } from "@/lib/logout-controller";
 
 export type UserRole = "student" | "faculty" | "admin" | "super_admin";
 export type AccountStatus =
@@ -75,6 +82,8 @@ interface AuthContextValue {
   bootstrapStatus: AuthBootstrapStatus;
   wakeState: BackendWakeState;
   exitRedirectPending: boolean;
+  logoutStatus: LogoutStatus;
+  logoutError: string | null;
   demoWorkspace: DemoWorkspaceSessionInfo | null;
   demoSessionEpoch: number;
   demoTourOpen: boolean;
@@ -83,9 +92,16 @@ interface AuthContextValue {
   setDemoTourStep: (step: number) => void;
   login: (email: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
+  retryLogout: () => Promise<void>;
+  completeLocalSignOut: () => void;
+  getSessionSignal: () => AbortSignal;
   refreshUser: () => Promise<AuthUser | null>;
   retryBootstrap: () => Promise<void>;
   startDemo: (
+    role: "student" | "faculty" | "admin",
+    options?: { startTour?: boolean; idempotencyKey?: string },
+  ) => Promise<AuthUser>;
+  switchToDemoFromAuthenticated: (
     role: "student" | "faculty" | "admin",
     options?: { startTour?: boolean; idempotencyKey?: string },
   ) => Promise<AuthUser>;
@@ -104,6 +120,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [exitRedirectPending, setExitRedirectPending] = useState(false);
+  const [logoutStatus, setLogoutStatus] = useState<LogoutStatus>("idle");
+  const [logoutError, setLogoutError] = useState<string | null>(null);
   const [demoWorkspace, setDemoWorkspace] =
     useState<DemoWorkspaceSessionInfo | null>(null);
   const [demoSessionEpoch, setDemoSessionEpoch] = useState(0);
@@ -127,9 +145,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const bootstrapInFlightRef = useRef<Promise<void> | null>(null);
   const sessionEpochRef = useRef(0);
   const authRedirectingRef = useRef(false);
+  const [logoutController] = useState(() => new LogoutController());
+
+  const getSessionSignal = useCallback((): AbortSignal => {
+    return logoutController.getSessionSignal();
+  }, [logoutController]);
 
   const clearAuthState = useCallback(() => {
     accessTokenRef.current = null;
+    wasDemoRef.current = false;
     setAccessToken(null);
     setUser(null);
     setDemoWorkspace(null);
@@ -170,6 +194,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (sessionEpochRef.current !== requestEpoch) {
           return { token: accessTokenRef.current, transientError: false };
         }
+        logoutController.resetForNewSession();
+        setLogoutStatus("idle");
+        setLogoutError(null);
+        setExitRedirectPending(false);
         accessTokenRef.current = res.access_token;
         setAccessToken(res.access_token);
         setUser(res.user);
@@ -189,7 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     refreshInFlightRef.current = promise;
     return promise;
-  }, [clearAuthState]);
+  }, [clearAuthState, logoutController]);
 
   const refreshAccessToken = useCallback(async (): Promise<string | null> => {
     const res = await attemptRefreshOnce();
@@ -199,13 +227,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const handleAuthFailure = useCallback(() => {
     const wasDemo = wasDemoRef.current;
     sessionEpochRef.current += 1;
+    logoutController.abortActiveRequests();
+    cancelBackendReadiness();
     clearAuthState();
     wasDemoRef.current = false;
     if (!authRedirectingRef.current) {
       authRedirectingRef.current = true;
       router.replace(wasDemo ? "/demo?expired=1" : "/login");
     }
-  }, [clearAuthState, router]);
+  }, [clearAuthState, logoutController, router]);
 
   const runBootstrapSession = useCallback(async (): Promise<void> => {
     const startEpoch = sessionEpochRef.current;
@@ -289,7 +319,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       getAccessToken: () => accessTokenRef.current,
       refreshAccessToken,
       onAuthFailure: handleAuthFailure,
+      getSessionSignal,
     });
+
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (
+        event.persisted &&
+        typeof window !== "undefined" &&
+        window.location.pathname.startsWith("/app") &&
+        !accessTokenRef.current
+      ) {
+        sessionEpochRef.current += 1;
+        void runBootstrapSession();
+      }
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("pageshow", onPageShow);
+    }
 
     if (!bootstrapInFlightRef.current) {
       bootstrapInFlightRef.current = runBootstrapSession();
@@ -304,8 +350,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pageshow", onPageShow);
+      }
     };
-  }, [handleAuthFailure, refreshAccessToken, runBootstrapSession]);
+  }, [getSessionSignal, handleAuthFailure, refreshAccessToken, runBootstrapSession]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<AuthUser> => {
@@ -317,6 +366,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       });
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      logoutController.resetForNewSession();
+      setLogoutStatus("idle");
+      setLogoutError(null);
       setExitRedirectPending(false);
       wasDemoRef.current = false;
       accessTokenRef.current = res.access_token;
@@ -328,28 +380,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       markBackendReady();
       return res.user;
     },
-    [],
+    [logoutController],
   );
+
+  const navigateHomeAfterSignOut = useCallback(() => {
+    setDemoSessionEpoch((prev) => prev + 1);
+    authRedirectingRef.current = false;
+    if (typeof window !== "undefined") {
+      window.location.replace("/");
+    } else {
+      router.replace("/");
+    }
+  }, [router]);
 
   const exitDemoAction = useCallback(async (): Promise<void> => {
     sessionEpochRef.current += 1;
     setExitRedirectPending(true);
-    try {
-      await exitDemoWorkspace();
-    } catch {
-      // Clear local demo session cleanly even if the server workspace already expired.
-    } finally {
-      wasDemoRef.current = false;
-      clearAuthState();
-      setDemoSessionEpoch((prev) => prev + 1);
-      authRedirectingRef.current = false;
-      if (typeof window !== "undefined") {
-        window.location.replace("/");
-      } else {
-        router.replace("/");
-      }
-    }
-  }, [clearAuthState, router]);
+    await logoutController.execute({
+      requestRevoke: async () => {
+        try {
+          await exitDemoWorkspace();
+        } catch (err) {
+          if (
+            err &&
+            typeof err === "object" &&
+            "status" in err &&
+            (err.status === 401 || err.status === 404)
+          ) {
+            return;
+          }
+          throw err;
+        }
+      },
+      onCancelReadiness: cancelBackendReadiness,
+      onClearClientState: clearAuthState,
+      onRedirectHome: navigateHomeAfterSignOut,
+      onStateChange: (snap) => {
+        setLogoutStatus(snap.status);
+        setLogoutError(snap.error);
+        if (snap.status === "error") {
+          setExitRedirectPending(false);
+        }
+      },
+    });
+  }, [clearAuthState, logoutController, navigateHomeAfterSignOut]);
 
   const logout = useCallback(async (): Promise<void> => {
     if (wasDemoRef.current) {
@@ -358,19 +432,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     sessionEpochRef.current += 1;
     setExitRedirectPending(true);
-    try {
-      await apiFetch<{ message: string }>("/api/auth/logout", {
-        method: "POST",
-        skipAuthRedirect: true,
-      });
-    } catch {
-      // Clear local session even if the refresh cookie was already revoked or expired.
-    } finally {
-      clearAuthState();
-      authRedirectingRef.current = false;
-      router.replace("/login");
-    }
-  }, [clearAuthState, exitDemoAction, router]);
+    await logoutController.execute({
+      requestRevoke: async () => {
+        await apiFetch<{ message: string }>("/api/auth/logout", {
+          method: "POST",
+          skipAuth: true,
+          skipAuthRedirect: true,
+          timeoutMs: 8_000,
+        });
+      },
+      onCancelReadiness: cancelBackendReadiness,
+      onClearClientState: clearAuthState,
+      onRedirectHome: navigateHomeAfterSignOut,
+      onStateChange: (snap) => {
+        setLogoutStatus(snap.status);
+        setLogoutError(snap.error);
+        if (snap.status === "error") {
+          setExitRedirectPending(false);
+        }
+      },
+    });
+  }, [clearAuthState, exitDemoAction, logoutController, navigateHomeAfterSignOut]);
+
+  const retryLogout = useCallback(async (): Promise<void> => {
+    await logout();
+  }, [logout]);
+
+  const completeLocalSignOut = useCallback((): void => {
+    sessionEpochRef.current += 1;
+    logoutController.forceLocalClear({
+      onCancelReadiness: cancelBackendReadiness,
+      onClearClientState: clearAuthState,
+      onRedirectHome: navigateHomeAfterSignOut,
+      onStateChange: (snap) => {
+        setLogoutStatus(snap.status);
+        setLogoutError(snap.error);
+        setExitRedirectPending(false);
+      },
+    });
+  }, [clearAuthState, logoutController, navigateHomeAfterSignOut]);
 
   const refreshUser = useCallback(async (): Promise<AuthUser | null> => {
     try {
@@ -391,6 +491,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const res = await startDemoSession(role, options.idempotencyKey);
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      logoutController.resetForNewSession();
+      setLogoutStatus("idle");
+      setLogoutError(null);
       setExitRedirectPending(false);
       wasDemoRef.current = true;
       accessTokenRef.current = res.access_token;
@@ -411,14 +514,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       return res.user;
     },
-    [],
+    [logoutController],
+  );
+
+  const switchToDemoFromAuthenticated = useCallback(
+    async (
+      role: "student" | "faculty" | "admin",
+      options: { startTour?: boolean; idempotencyKey?: string } = {},
+    ): Promise<AuthUser> => {
+      sessionEpochRef.current += 1;
+      logoutController.abortActiveRequests();
+      cancelBackendReadiness();
+      if (!wasDemoRef.current) {
+        try {
+          await apiFetch<{ message: string }>("/api/auth/logout", {
+            method: "POST",
+            skipAuth: true,
+            skipAuthRedirect: true,
+            timeoutMs: 8_000,
+          });
+        } catch {
+          // Proceed carefully only after clearing memory state if server session was absent.
+        }
+      }
+      clearAuthState();
+      const started = await startDemo(role, options);
+      router.replace("/app");
+      return started;
+    },
+    [clearAuthState, logoutController, router, startDemo],
   );
 
   const switchDemoRoleAction = useCallback(
     async (role: "student" | "faculty" | "admin"): Promise<AuthUser> => {
+      logoutController.abortActiveRequests();
       const res = await switchDemoRole(role);
       sessionEpochRef.current += 1;
       authRedirectingRef.current = false;
+      logoutController.resetForNewSession();
       wasDemoRef.current = true;
       accessTokenRef.current = res.access_token;
       setAccessToken(res.access_token);
@@ -431,14 +564,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       router.replace("/app");
       return res.user;
     },
-    [router],
+    [logoutController, router],
   );
 
   const resetDemoAction = useCallback(async (): Promise<AuthUser> => {
+    logoutController.abortActiveRequests();
     const res = await resetDemoWorkspace();
     sessionEpochRef.current += 1;
     authRedirectingRef.current = false;
-    wasDemoRef.current = true;
+    logoutController.resetForNewSession();
     accessTokenRef.current = res.access_token;
     setAccessToken(res.access_token);
     setUser(res.user);
@@ -449,7 +583,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     router.replace("/app");
     return res.user;
-  }, [router]);
+  }, [logoutController, router]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -459,6 +593,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       bootstrapStatus,
       wakeState,
       exitRedirectPending,
+      logoutStatus,
+      logoutError,
       demoWorkspace,
       demoSessionEpoch,
       demoTourOpen,
@@ -467,9 +603,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoTourStep,
       login,
       logout,
+      retryLogout,
+      completeLocalSignOut,
+      getSessionSignal,
       refreshUser,
       retryBootstrap,
       startDemo,
+      switchToDemoFromAuthenticated,
       switchDemoRoleAction,
       resetDemoAction,
       exitDemoAction,
@@ -481,15 +621,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       bootstrapStatus,
       wakeState,
       exitRedirectPending,
+      logoutStatus,
+      logoutError,
       demoWorkspace,
       demoSessionEpoch,
       demoTourOpen,
       demoTourStep,
       login,
       logout,
+      retryLogout,
+      completeLocalSignOut,
+      getSessionSignal,
       refreshUser,
       retryBootstrap,
       startDemo,
+      switchToDemoFromAuthenticated,
       switchDemoRoleAction,
       resetDemoAction,
       exitDemoAction,

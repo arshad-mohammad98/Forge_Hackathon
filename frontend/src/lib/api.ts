@@ -101,6 +101,7 @@ export interface ApiAuthHandlers {
   getAccessToken: () => string | null;
   refreshAccessToken: () => Promise<string | null>;
   onAuthFailure: () => void;
+  getSessionSignal?: () => AbortSignal;
 }
 
 let authHandlers: ApiAuthHandlers | null = null;
@@ -297,13 +298,26 @@ async function apiFetchRaw(
       headers.set("Authorization", `Bearer ${token}`);
     }
 
+    const sessionSignal =
+      !skipAuth && !path.startsWith("/api/demo/exit")
+        ? authHandlers?.getSessionSignal?.()
+        : undefined;
+
     const controller = new AbortController();
     const onCallerAbort = () => controller.abort();
+    const onSessionAbort = () => controller.abort();
     if (callerSignal) {
       if (callerSignal.aborted) {
         controller.abort();
       } else {
         callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+      }
+    }
+    if (sessionSignal) {
+      if (sessionSignal.aborted) {
+        controller.abort();
+      } else {
+        sessionSignal.addEventListener("abort", onSessionAbort, { once: true });
       }
     }
 
@@ -324,13 +338,14 @@ async function apiFetchRaw(
         signal: controller.signal,
       });
     } catch (err) {
-      if (didTimeout && !callerSignal?.aborted) {
+      if (didTimeout && !callerSignal?.aborted && !sessionSignal?.aborted) {
         throw new ApiError(504, CALM_TRANSIENT_MESSAGE, {}, undefined, true);
       }
       throw err;
     } finally {
       if (timeoutId !== undefined) clearTimeout(timeoutId);
       callerSignal?.removeEventListener("abort", onCallerAbort);
+      sessionSignal?.removeEventListener("abort", onSessionAbort);
     }
   };
 

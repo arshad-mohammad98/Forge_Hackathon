@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { AnimatePresence, motion } from "motion/react";
 
 import { useBackendReadiness } from "@/components/app/backend-startup-banner";
@@ -22,7 +22,9 @@ import { formatApiError } from "@/lib/api/error-messages";
 import {
   type EvaluationConfigResponse,
   type EvaluationRegisterResponse,
+  type VerificationDeliveryStage,
   registerEvaluationAccount,
+  trackVerificationDelivery,
 } from "@/lib/api/evaluation";
 import { ensureBackendReady, markBackendReady } from "@/lib/api/readiness";
 import { errorSlideVariants } from "@/lib/motion";
@@ -101,6 +103,10 @@ export function EvaluationSignupPanel({
   const [errors, setErrors] = useState<EvaluationErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [submitStage, setSubmitStage] = useState<"idle" | "creating" | "preparing">("idle");
+  const [deliveryOutcome, setDeliveryOutcome] =
+    useState<VerificationDeliveryStage>("sent");
+  const deliveryAbortRef = useRef<AbortController | null>(null);
 
   const [submittedEmail, setSubmittedEmail] = useState("");
   const [submittedResult, setSubmittedResult] =
@@ -110,6 +116,12 @@ export function EvaluationSignupPanel({
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
   const wakeState = useBackendReadiness();
+
+  useEffect(() => {
+    return () => {
+      deliveryAbortRef.current?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -159,7 +171,10 @@ export function EvaluationSignupPanel({
       next.email = "Enter a valid email address (for example, name@gmail.com).";
     }
     if (!form.departmentId) {
-      next.departmentId = "Select an evaluation department.";
+      next.departmentId =
+        configLoading && !config
+          ? "Evaluation departments are still loading. Wait a moment before submitting."
+          : "Select an evaluation department.";
     }
     if (!form.ageGroup) {
       next.ageGroup = "Select your age confirmation to apply appropriate safeguards.";
@@ -204,6 +219,11 @@ export function EvaluationSignupPanel({
     const normalizedEmail = form.email.trim().toLowerCase();
     const isMinor = form.ageGroup === "minor";
     setSubmitting(true);
+    setSubmitStage("creating");
+    deliveryAbortRef.current?.abort();
+    const deliveryController = new AbortController();
+    deliveryAbortRef.current = deliveryController;
+
     try {
       const response = await registerEvaluationAccount({
         full_name: form.fullName.trim(),
@@ -221,9 +241,27 @@ export function EvaluationSignupPanel({
             ? form.guardianEmail.trim().toLowerCase()
             : null,
       });
+
+      const stageResult = await trackVerificationDelivery(
+        response,
+        (stage) => {
+          if (stage === "preparing") {
+            setSubmitStage("preparing");
+          }
+        },
+        deliveryController.signal,
+      );
+
       setSubmittedEmail(normalizedEmail);
       setSubmittedResult(response);
-      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+      setDeliveryOutcome(stageResult);
+      setResendCooldown(
+        stageResult === "sent"
+          ? RESEND_COOLDOWN_SECONDS
+          : stageResult === "pending_unknown"
+            ? 15
+            : 0,
+      );
       markBackendReady();
       setForm((prev) => ({
         ...prev,
@@ -256,6 +294,7 @@ export function EvaluationSignupPanel({
       }
     } finally {
       setSubmitting(false);
+      setSubmitStage("idle");
     }
   };
 
@@ -292,8 +331,11 @@ export function EvaluationSignupPanel({
   };
 
   const resetForm = () => {
+    deliveryAbortRef.current?.abort();
     setSubmittedResult(null);
     setSubmittedEmail("");
+    setDeliveryOutcome("sent");
+    setSubmitStage("idle");
     setResendNotice(null);
     setResendError(null);
     setResendCooldown(0);
@@ -302,76 +344,7 @@ export function EvaluationSignupPanel({
     setServerError(null);
   };
 
-  if (!config && configLoading) {
-    return (
-      <div
-        role="status"
-        aria-live="polite"
-        className="rounded-md border border-border bg-background p-6 text-center text-sm text-muted-foreground"
-      >
-        <p className="font-medium text-foreground">
-          Preparing your registration options...
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Checking personal-email evaluation availability and departments.
-          {wakeState.status !== "connecting" && (
-            <>
-              {" "}
-              <Link href="/demo" className="font-medium text-primary hover:underline">
-                Explore the interactive demo without creating an account.
-              </Link>
-            </>
-          )}
-        </p>
-      </div>
-    );
-  }
-
-  if (!config && configError) {
-    if (wakeState.status === "connecting") {
-      return (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-md border border-border bg-background p-6 text-center text-sm text-muted-foreground"
-        >
-          <p className="font-medium text-foreground">
-            Preparing your registration options...
-          </p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Our security service is starting. Your first visit may take around a
-            minute.
-          </p>
-        </div>
-      );
-    }
-
-    if (wakeState.status === "offline" || wakeState.status === "unavailable") {
-      // Unified BackendStartupBanner above renders Retry connection + fallback without duplicating banners.
-      return null;
-    }
-
-    return (
-      <div
-        role="alert"
-        className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-4 text-sm sm:flex-row sm:items-center"
-      >
-        <div className="space-y-1">
-          <p className="font-medium text-danger">{configError}</p>
-          <p className="text-xs text-muted-foreground">
-            <Link href="/demo" className="font-medium text-primary hover:underline">
-              Explore the interactive demo without creating an account.
-            </Link>
-          </p>
-        </div>
-        <Button type="button" variant="outline" size="sm" onClick={onRetryConfig} className="shrink-0">
-          Retry connection
-        </Button>
-      </div>
-    );
-  }
-
-  if (!config?.enabled) {
+  if (config && !config.enabled) {
     return (
       <div className="rounded-md border border-border bg-background p-5 text-sm">
         <p className="font-medium text-foreground">
@@ -391,34 +364,75 @@ export function EvaluationSignupPanel({
   }
 
   if (submittedResult) {
+    const emailFailed = deliveryOutcome === "failed";
+    const emailQueuedUncertain = deliveryOutcome === "pending_unknown";
     return (
       <div className="flex flex-col gap-4 rounded-md border border-border bg-background p-5 text-sm">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-foreground">
-            Check your inbox to verify your account
+            {emailFailed
+              ? "Your account was created, but email delivery needs attention"
+              : emailQueuedUncertain
+                ? "Your account has been created"
+                : "Your account has been created. Check your email to verify your account."}
           </h2>
-          <Badge variant="warning">Status: {submittedResult.status}</Badge>
+          <Badge variant={emailFailed ? "destructive" : "warning"}>
+            Status: {submittedResult.status}
+          </Badge>
         </div>
 
         <p className="text-sm text-muted-foreground">{submittedResult.message}</p>
 
-        <div className="rounded-md border border-border bg-surface p-3.5 text-xs leading-relaxed text-muted-foreground">
-          <p className="mb-1.5 font-medium text-foreground">
-            Verification email sent to: {submittedEmail}
-          </p>
-          <p>
-            Open the single-use verification link in your inbox to activate your
-            student evaluation account in{" "}
-            <span className="font-medium text-foreground">
-              {config.institution_name ?? "CampusGuard Evaluation University"}
-            </span>
-            .
-          </p>
-          <p className="mt-2">
-            Check your spam or promotions folder if you do not see the email within a
-            minute, or request a new link below.
-          </p>
-        </div>
+        {emailFailed ? (
+          <div
+            role="alert"
+            className="rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-xs leading-relaxed text-danger"
+          >
+            <p className="mb-1.5 font-semibold">
+              We could not confirm delivery of the verification email to {submittedEmail}.
+            </p>
+            <p className="text-foreground">
+              Your Student evaluation account is saved in{" "}
+              <span className="font-medium">
+                {config?.institution_name ?? "CampusGuard Evaluation University"}
+              </span>
+              . Click <span className="font-medium">Resend verification email</span> below
+              to dispatch a new single-use verification link, or check that the email
+              address has no typos.
+            </p>
+          </div>
+        ) : emailQueuedUncertain ? (
+          <div
+            role="status"
+            className="rounded-md border border-warning/30 bg-warning-subtle p-3.5 text-xs leading-relaxed text-foreground"
+          >
+            <p className="mb-1.5 font-medium">
+              Verification email queued for: {submittedEmail}
+            </p>
+            <p className="text-muted-foreground">
+              Our email provider is taking a little longer than usual. Check your inbox and
+              spam folder in 1 to 2 minutes, or request a fresh link below.
+            </p>
+          </div>
+        ) : (
+          <div className="rounded-md border border-border bg-surface p-3.5 text-xs leading-relaxed text-muted-foreground">
+            <p className="mb-1.5 font-medium text-foreground">
+              Verification email sent to: {submittedEmail}
+            </p>
+            <p>
+              Open the single-use verification link in your inbox to activate your
+              student evaluation account in{" "}
+              <span className="font-medium text-foreground">
+                {config?.institution_name ?? "CampusGuard Evaluation University"}
+              </span>
+              .
+            </p>
+            <p className="mt-2">
+              Check your spam or promotions folder if you do not see the email within a
+              minute, or request a new link below.
+            </p>
+          </div>
+        )}
 
         {resendNotice && <p className="text-xs text-success">{resendNotice}</p>}
         {resendError && <p className="text-xs text-danger">{resendError}</p>}
@@ -429,7 +443,7 @@ export function EvaluationSignupPanel({
           </Link>
           <Button
             type="button"
-            variant="outline"
+            variant={emailFailed ? "default" : "outline"}
             disabled={resending || resendCooldown > 0}
             onClick={() => void handleResend()}
           >
@@ -452,16 +466,43 @@ export function EvaluationSignupPanel({
       <div className="rounded-md border border-primary/25 bg-accent-subtle p-3.5 text-xs leading-relaxed text-foreground">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-semibold">
-            {config.institution_name ?? "CampusGuard Evaluation University"}
+            {config?.institution_name ?? "CampusGuard Evaluation University"}
           </p>
-          <Badge variant="default">Student evaluation access</Badge>
+          <Badge variant="default">Verified Student evaluation access</Badge>
         </div>
         <p className="mt-1 text-muted-foreground">
-          Register with any personal Gmail, Outlook, or email inbox to verify real
-          email onboarding and persistent student incident and scan workflows.
-          Attachments remain disabled and external LLM calls stay disabled by default.
+          Explore CampusGuard using your personal email address (Gmail or Outlook) with a
+          verified Student evaluation account. Attachments remain disabled and external LLM
+          calls stay disabled by default.
         </p>
       </div>
+
+      {!config &&
+        configError &&
+        wakeState.status !== "connecting" &&
+        wakeState.status !== "offline" &&
+        wakeState.status !== "unavailable" && (
+          <div
+            role="alert"
+            className="flex flex-col justify-between gap-3 rounded-md border border-danger/30 bg-danger-subtle p-3.5 text-sm sm:flex-row sm:items-center"
+          >
+            <div className="space-y-1">
+              <p className="text-danger">{configError}</p>
+              <p className="text-xs text-muted-foreground">
+                Your entered form details are preserved.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onRetryConfig}
+              className="shrink-0"
+            >
+              Retry loading departments
+            </Button>
+          </div>
+        )}
 
       <AnimatePresence initial={false}>
         {serverError && (
@@ -521,9 +562,14 @@ export function EvaluationSignupPanel({
             >
               <ControlledSelect
                 id="eval-department"
-                placeholder="Select department"
+                placeholder={
+                  configLoading && departmentOptions.length === 0
+                    ? "Loading departments..."
+                    : "Select department"
+                }
                 value={form.departmentId}
                 options={departmentOptions}
+                disabled={configLoading && departmentOptions.length === 0}
                 invalid={Boolean(errors.departmentId)}
                 onChange={(val) => updateField("departmentId", val)}
               />
@@ -721,15 +767,27 @@ export function EvaluationSignupPanel({
         </div>
 
         <div className="flex flex-col-reverse gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-xs text-muted-foreground">
-            Verification required before sign-in. Tokens are hashed and single-use.
+          <span
+            role={submitStage !== "idle" ? "status" : undefined}
+            aria-live={submitStage !== "idle" ? "polite" : undefined}
+            className="text-xs text-muted-foreground"
+          >
+            {submitStage === "creating"
+              ? "Creating your account..."
+              : submitStage === "preparing"
+                ? "Preparing email verification..."
+                : "Verification required before sign-in. Tokens are hashed and single-use."}
           </span>
           <Button
             type="submit"
             disabled={submitting}
             className="w-full sm:w-auto"
           >
-            {submitting ? "Creating evaluation account..." : "Create evaluation account"}
+            {submitStage === "creating"
+              ? "Creating your account..."
+              : submitStage === "preparing"
+                ? "Preparing email verification..."
+                : "Create evaluation account"}
           </Button>
         </div>
       </form>

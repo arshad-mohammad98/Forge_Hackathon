@@ -28,11 +28,25 @@ export interface EvaluationRegisterPayload {
   guardian_email?: string | null;
 }
 
+export type EmailDeliveryStatus = "sent" | "queued" | "failed";
+
 export interface EvaluationRegisterResponse {
   message: string;
   status: AccountStatus;
   role: UserRole;
+  email_delivery_status?: EmailDeliveryStatus;
+  email_delivery_tracking_id?: string | null;
 }
+
+export interface VerificationDeliveryStatusResponse {
+  status: EmailDeliveryStatus;
+}
+
+export type VerificationDeliveryStage =
+  | "preparing"
+  | "sent"
+  | "failed"
+  | "pending_unknown";
 
 export interface GenericMessageResponse {
   message: string;
@@ -63,6 +77,87 @@ export async function registerEvaluationAccount(
     skipAuth: true,
     skipAuthRedirect: true,
   });
+}
+
+export async function getVerificationDeliveryStatus(
+  trackingId: string,
+  signal?: AbortSignal,
+): Promise<VerificationDeliveryStatusResponse> {
+  return apiFetch<VerificationDeliveryStatusResponse>(
+    `/api/auth/verification-status/${encodeURIComponent(trackingId)}`,
+    {
+      skipAuth: true,
+      skipAuthRedirect: true,
+      timeoutMs: 6_000,
+      signal,
+    },
+  );
+}
+
+/**
+ * Resolve honest verification email dispatch progress without claiming delivery falsely.
+ */
+export async function trackVerificationDelivery(
+  response: {
+    email_delivery_status?: EmailDeliveryStatus;
+    email_delivery_tracking_id?: string | null;
+  },
+  onStage: (stage: VerificationDeliveryStage) => void,
+  signal?: AbortSignal,
+): Promise<VerificationDeliveryStage> {
+  if (response.email_delivery_status === "failed") {
+    onStage("failed");
+    return "failed";
+  }
+  if (
+    response.email_delivery_status !== "queued" ||
+    !response.email_delivery_tracking_id
+  ) {
+    onStage("sent");
+    return "sent";
+  }
+
+  onStage("preparing");
+  const delaysMs = [250, 500, 900, 1400, 1500];
+  for (const delay of delaysMs) {
+    if (signal?.aborted) {
+      return "pending_unknown";
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, delay);
+      signal?.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+    if (signal?.aborted) {
+      return "pending_unknown";
+    }
+    try {
+      const statusRes = await getVerificationDeliveryStatus(
+        response.email_delivery_tracking_id,
+        signal,
+      );
+      if (statusRes.status === "sent") {
+        onStage("sent");
+        return "sent";
+      }
+      if (statusRes.status === "failed") {
+        onStage("failed");
+        return "failed";
+      }
+    } catch {
+      onStage("pending_unknown");
+      return "pending_unknown";
+    }
+  }
+
+  onStage("pending_unknown");
+  return "pending_unknown";
 }
 
 export async function requestPasswordReset(
