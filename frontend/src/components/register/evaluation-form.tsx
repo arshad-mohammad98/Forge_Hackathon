@@ -471,9 +471,13 @@ export function EvaluationSignupPanel({
           <Badge variant="default">Verified Student evaluation access</Badge>
         </div>
         <p className="mt-1 text-muted-foreground">
-          Explore CampusGuard using your personal email address (Gmail or Outlook) with a
-          verified Student evaluation account. Attachments remain disabled and external LLM
-          calls stay disabled by default.
+          Personal email registration creates a persistent{" "}
+          <span className="font-medium text-foreground">Student</span> evaluation
+          account verified via your Gmail or Outlook inbox. Want to inspect{" "}
+          <span className="font-medium text-foreground">Faculty</span> or{" "}
+          <span className="font-medium text-foreground">Administrator</span> modules?
+          Use the instant interactive demo buttons above without an institutional
+          domain. Attachments and external LLM calls stay disabled by default.
         </p>
       </div>
 
@@ -489,7 +493,7 @@ export function EvaluationSignupPanel({
             <div className="space-y-1">
               <p className="text-danger">{configError}</p>
               <p className="text-xs text-muted-foreground">
-                Your entered form details are preserved.
+                Your entered form details remain preserved. Retry loading departments or try the interactive demo above.
               </p>
             </div>
             <Button
@@ -558,7 +562,13 @@ export function EvaluationSignupPanel({
               id="eval-department"
               label="Department"
               error={errors.departmentId}
-              hint="Your account will be provisioned inside the isolated evaluation environment."
+              hint={
+                configLoading && departmentOptions.length === 0
+                  ? "Loading evaluation departments from the security service — you can fill in your details while this finishes."
+                  : configError && departmentOptions.length === 0
+                    ? "Retry loading departments above so you can select an evaluation department."
+                    : "Your verified Student account will be provisioned inside the isolated evaluation environment."
+              }
             >
               <ControlledSelect
                 id="eval-department"

@@ -1091,7 +1091,8 @@ function RegisterContent() {
                   </div>
                   <p className="text-xs leading-relaxed text-muted-foreground">
                     Launch an isolated interactive demo with fictional campus
-                    data. No institutional email required.
+                    data (Student, Faculty, and Administrator views with
+                    instant role switching — no institutional email required).
                   </p>
                 </div>
 
@@ -1243,8 +1244,8 @@ function RegisterContent() {
                   aria-live="polite"
                   className="rounded-md border border-border bg-background px-3.5 py-2 text-xs text-muted-foreground"
                 >
-                  Loading participating institutions in the background. You can choose
-                  your role below immediately.
+                  Loading participating institutions in the background — choose your
+                  account role below while the directory loads.
                 </div>
               )}
 
@@ -1259,8 +1260,9 @@ function RegisterContent() {
                 <div className="space-y-1">
                   <p className="text-danger">{institutionsError}</p>
                   <p className="text-xs text-muted-foreground">
+                    Your selected role and entered fields stay preserved. Retry below or{" "}
                     <Link href="/demo" className="font-medium text-primary hover:underline">
-                      Explore the interactive demo without creating an account.
+                      explore the interactive demo without creating an account.
                     </Link>
                   </p>
                 </div>
