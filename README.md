@@ -5,13 +5,14 @@
 <p><strong>AI-Assisted Cybersecurity and Incident Response Platform for Educational Institutions</strong></p>
 
 <p>
-A multi-institution campus security platform where students and faculty report suspicious activity, machine learning and deterministic correlation analyze threat patterns, and administrators investigate and approve response actions under role-scoped audit controls.
+A multi-institution cybersecurity and incident triage platform for schools, colleges, and universities. Students and faculty report suspicious links and messages, machine learning and deterministic correlation surface campaign patterns, and campus administrators review evidence and approve response actions under strict tenant-isolated audit controls.
 </p>
 
 <p>
-<a href="https://forge-hackathon-nine.vercel.app"><strong>Live Website</strong></a> ·
-<a href="https://forge-hackathon-nine.vercel.app/demo"><strong>Interactive Demo</strong></a> ·
-<a href="https://forge-hackathon-nine.vercel.app/register?mode=evaluation"><strong>Create Evaluation Account</strong></a> ·
+<a href="https://forge-hackathon-nine.vercel.app"><strong>Launch Live Application</strong></a> ·
+<a href="https://forge-hackathon-nine.vercel.app/demo"><strong>Try Interactive Demo (Student, Faculty &amp; Admin)</strong></a> ·
+<a href="https://forge-hackathon-nine.vercel.app/register?mode=evaluation"><strong>Register with Personal Email</strong></a> ·
+<a href="#judge-access"><strong>Judge Access Guide</strong></a> ·
 <a href="#documentation"><strong>Documentation</strong></a>
 </p>
 
@@ -26,16 +27,18 @@ A multi-institution campus security platform where students and faculty report s
 
 </div>
 
-CampusGuard is built for schools, colleges, and universities operating under limited security engineering budgets, combining verified incident intake, phishing URL/message scoring, explainable incident correlation, human-approved response workflows, resilience simulation, statistical volume forecasting, and cybersecurity awareness modules in a single deployable system.
+CampusGuard is built for institutions operating on lean security budgets, combining verified incident intake, phishing URL and message scoring, explainable incident correlation, human-approved response workflows, resilience simulation, statistical volume forecasting, and cybersecurity awareness modules in a single deployable system.
 
 ## Judge Access
 
-| Access Path | URL | Purpose |
+> **Quick Start:** To explore **Student**, **Faculty**, and **Administrator** views immediately without creating an account or waiting for email verification, open the [**Interactive Judge Demo**](https://forge-hackathon-nine.vercel.app/demo). To test live inbox verification with a Gmail or Outlook address, choose [**Personal Email Evaluation**](https://forge-hackathon-nine.vercel.app/register?mode=evaluation) (creates a persistent **Student** evaluation account).
+
+| Access Path | URL | Role Scope &amp; Purpose |
 | --- | --- | --- |
-| **Live Application** | <https://forge-hackathon-nine.vercel.app> | Public portal landing page and documentation links |
-| **Instant Judge Demo** | <https://forge-hackathon-nine.vercel.app/demo> | Zero-registration interactive exploration across Student, Faculty, and Administrator personas |
-| **Evaluation Registration** | <https://forge-hackathon-nine.vercel.app/register?mode=evaluation> | Create a persistent student evaluation account using a personal Gmail or Outlook inbox |
-| **Sign In** | <https://forge-hackathon-nine.vercel.app/login> | Sign in with an institutional or verified evaluation account |
+| **Instant Judge Demo** | <https://forge-hackathon-nine.vercel.app/demo> | Explore **Student**, **Faculty**, and **Administrator** personas in an isolated synthetic workspace with zero registration |
+| **Evaluation Registration** | <https://forge-hackathon-nine.vercel.app/register?mode=evaluation> | Register with any personal email inbox to verify live email confirmation and persistent **Student** portal workflows |
+| **Live Application** | <https://forge-hackathon-nine.vercel.app> | Public portal landing page, threat workflow overview, and role entry points |
+| **Sign In** | <https://forge-hackathon-nine.vercel.app/login> | Sign in with an existing institutional account or verified evaluation email |
 
 ### How Judge Environments Work
 - **Isolated Demo Workspaces:** Clicking **Explore as Student**, **Explore as Faculty**, or **Explore as Administrator** on `/demo` (or in the registration page's multi-role demo callout) provisions an isolated server-verified **CampusGuard Demo University** tenant containing synthetic identities (`@demo-campus.example.test`) and synthetic reports. Separate browsers never share workspace state or leak data into real campus tenants.
@@ -162,6 +165,16 @@ CampusGuard consolidates campus threat reporting, triage, explainable analysis, 
     <td width="50%">
       <strong>Cold-Start Recovery Banner (<code>/register</code>)</strong><br />
       <img src="docs/screenshots/86_register_waking_state.png" alt="Unified cold-start recovery banner on registration" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <strong>Registration Modes &amp; Role Explorer (<code>/register</code>)</strong><br />
+      <img src="docs/screenshots/89_registration_modes.png" alt="Registration modes and multi-role interactive demo selector" />
+    </td>
+    <td width="50%">
+      <strong>Mobile Registration Layout (<code>390×844</code>)</strong><br />
+      <img src="docs/screenshots/95_mobile_registration.png" alt="Mobile responsive personal email evaluation registration layout" />
     </td>
   </tr>
 </table>
