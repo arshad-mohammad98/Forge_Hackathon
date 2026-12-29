@@ -443,7 +443,11 @@ function ApprovalsContent() {
       {/* Tabs and Filters */}
       <Card>
         <CardContent className="space-y-4 pt-5">
-          <div className="flex flex-wrap gap-2 border-b border-border pb-3">
+          <div
+            role="tablist"
+            aria-label="Approval recommendation status"
+            className="flex flex-wrap gap-2 border-b border-border pb-3"
+          >
             {TAB_ITEMS.map((tab) => {
               const active = activeTab === tab.key;
               const badgeCount = counts[tab.key];
@@ -451,9 +455,11 @@ function ApprovalsContent() {
                 <button
                   key={tab.key}
                   type="button"
+                  role="tab"
+                  aria-selected={active}
                   onClick={() => setActiveTab(tab.key)}
                   className={cn(
-                    "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors",
+                    "inline-flex items-center gap-2 rounded-md border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "border-primary bg-primary text-primary-foreground"
                       : "border-border bg-background text-foreground hover:bg-accent",

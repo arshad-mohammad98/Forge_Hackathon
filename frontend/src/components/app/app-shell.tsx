@@ -566,6 +566,10 @@ export function AppShell({ children }: { children: ReactNode }) {
               className="fixed inset-0 bg-foreground/25"
             />
             <motion.aside
+              id="portal-mobile-drawer"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Portal navigation"
               initial={prefersReduced ? false : { x: -24, opacity: 0 }}
               animate={{ x: 0, opacity: 1 }}
               exit={prefersReduced ? undefined : { x: -24, opacity: 0 }}
@@ -580,7 +584,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 onClick={() => setMobileNavOpen(false)}
                 className="absolute top-3.5 right-3 z-20"
               >
-                <X className="size-4" strokeWidth={1.5} />
+                <X className="size-4" strokeWidth={1.5} aria-hidden="true" />
               </Button>
               {renderSidebarContent(() => setMobileNavOpen(false), false)}
             </motion.aside>
@@ -597,10 +601,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               variant="outline"
               size="icon"
               aria-label="Open navigation menu"
+              aria-expanded={mobileNavOpen}
+              aria-controls="portal-mobile-drawer"
               onClick={() => setMobileNavOpen(true)}
               className="lg:hidden"
             >
-              <Menu className="size-4" strokeWidth={1.5} />
+              <Menu className="size-4" strokeWidth={1.5} aria-hidden="true" />
             </Button>
             <span className="truncate text-sm text-muted-foreground">
               {user.institution_id
@@ -616,8 +622,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 variant="outline"
                 size="icon"
-                aria-label="Notifications"
+                aria-label={
+                  unreadCount > 0
+                    ? `Notifications (${unreadCount} unread)`
+                    : "Notifications"
+                }
                 aria-expanded={notifOpen}
+                aria-haspopup="menu"
+                aria-controls="portal-notifications-popover"
                 onClick={handleToggleNotifBell}
                 className="relative"
               >
@@ -631,10 +643,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   transition={{ duration: 0.45, ease: MOTION_EASE }}
                   className="inline-flex"
                 >
-                  <Bell className="size-4" strokeWidth={1.5} />
+                  <Bell className="size-4" strokeWidth={1.5} aria-hidden="true" />
                 </motion.span>
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-medium text-danger-foreground">
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-1.5 -right-1.5 flex min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[11px] font-medium text-danger-foreground"
+                  >
                     {unreadCount > 99 ? "99+" : unreadCount}
                   </span>
                 )}
@@ -643,6 +658,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <AnimatePresence>
                 {notifOpen && (
                   <motion.div
+                    id="portal-notifications-popover"
+                    role="region"
+                    aria-label="Recent notifications"
                     variants={prefersReduced ? undefined : dropdownScaleVariants}
                     initial={prefersReduced ? false : "hidden"}
                     animate="visible"
@@ -656,7 +674,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <button
                         type="button"
                         onClick={() => void handleMarkAllRead()}
-                        className="text-xs font-medium text-primary transition-colors duration-150 hover:underline"
+                        className="rounded-sm text-xs font-medium text-primary transition-colors duration-150 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         Mark all read
                       </button>
@@ -681,7 +699,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                               type="button"
                               onClick={() => void handleNotificationClick(item)}
                               className={cn(
-                                "rounded-md border p-2.5 text-left transition-colors duration-150 hover:bg-background",
+                                "rounded-md border p-2.5 text-left transition-colors duration-150 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 isUnread
                                   ? "border-primary/40 bg-primary-tint/50"
                                   : "border-border bg-surface",
@@ -709,7 +727,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       <Link
                         href="/app/alerts"
                         onClick={closeMenus}
-                        className="text-xs font-medium text-primary hover:underline"
+                        className="rounded-sm text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         View all alerts
                       </Link>
@@ -726,6 +744,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                 variant="outline"
                 aria-label="User menu"
                 aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
+                aria-controls="portal-user-menu"
                 onClick={() => {
                   setNotifOpen(false);
                   setUserMenuOpen((prev) => !prev);
@@ -741,6 +761,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               <AnimatePresence>
                 {userMenuOpen && (
                   <motion.div
+                    id="portal-user-menu"
+                    role="menu"
+                    aria-label="Account actions"
                     variants={prefersReduced ? undefined : dropdownScaleVariants}
                     initial={prefersReduced ? false : "hidden"}
                     animate="visible"
@@ -761,12 +784,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                     <div className="mt-2 flex flex-col gap-1">
                       <Link
                         href="/app/profile"
+                        role="menuitem"
                         onClick={closeMenus}
-                        className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       >
                         <UserCircle
                           className="size-4 text-muted-foreground"
                           strokeWidth={1.5}
+                          aria-hidden="true"
                         />
                         Profile and login history
                       </Link>
@@ -774,26 +799,29 @@ export function AppShell({ children }: { children: ReactNode }) {
                         !user.is_demo && (
                         <Link
                           href="/app/users"
+                          role="menuitem"
                           onClick={closeMenus}
-                          className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background"
+                          className="flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium text-foreground transition-colors duration-150 hover:bg-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Users
                             className="size-4 text-muted-foreground"
                             strokeWidth={1.5}
+                            aria-hidden="true"
                           />
                           Users and approvals
                         </Link>
                       )}
                       <button
                         type="button"
+                        role="menuitem"
                         disabled={logoutStatus === "signing_out"}
                         onClick={() => {
                           closeMenus();
                           void logout();
                         }}
-                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle disabled:opacity-50"
+                        className="flex h-8 items-center gap-2 rounded-md px-2 text-left text-xs font-medium text-danger transition-colors duration-150 hover:bg-danger-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                       >
-                        <LogOut className="size-4" strokeWidth={1.5} />
+                        <LogOut className="size-4" strokeWidth={1.5} aria-hidden="true" />
                         {logoutStatus === "signing_out"
                           ? user.is_demo
                             ? "Closing demo..."

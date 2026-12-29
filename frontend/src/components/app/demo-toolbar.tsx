@@ -139,6 +139,8 @@ export function DemoToolbar() {
                 variant="outline"
                 disabled={busyAction !== null}
                 aria-expanded={mobileToolsOpen}
+                aria-controls="demo-mobile-tools"
+                aria-label={mobileToolsOpen ? "Hide demo tools" : "Show demo tools"}
                 onClick={() => setMobileToolsOpen((prev) => !prev)}
                 className="h-8 gap-1 px-2 text-xs"
               >
@@ -196,7 +198,12 @@ export function DemoToolbar() {
           </div>
 
           {mobileToolsOpen && (
-            <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface p-2 shadow-sm">
+            <div
+              id="demo-mobile-tools"
+              role="region"
+              aria-label="Demo quick actions"
+              className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface p-2 shadow-sm"
+            >
               <Button
                 type="button"
                 size="xs"

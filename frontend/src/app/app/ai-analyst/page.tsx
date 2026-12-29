@@ -617,9 +617,10 @@ function AiAnalystContent() {
               <button
                 key={item.id}
                 type="button"
+                aria-current={active ? "true" : undefined}
                 onClick={() => void handleSelectInvestigation(item.id)}
                 className={cn(
-                  "w-full rounded-md border p-3 text-left transition-colors",
+                  "w-full rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active
                     ? "border-primary bg-primary-tint/50 shadow-sm"
                     : "border-border bg-background hover:bg-accent",

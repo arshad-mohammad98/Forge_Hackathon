@@ -251,14 +251,16 @@ export function ReportingActivityHeatmap({
 
             {/* Mobile Compact Day Selector + 4-Column Hour Grid */}
             <div className="flex flex-col gap-3 sm:hidden">
-              <div className="grid grid-cols-7 gap-1">
+              <div className="grid grid-cols-7 gap-1" role="group" aria-label="Day of week">
                 {WEEKDAYS_SHORT.map((dayLabel, wd) => (
                   <button
                     key={dayLabel}
                     type="button"
+                    aria-pressed={mobileDay === wd}
+                    aria-label={WEEKDAYS_FULL[wd]}
                     onClick={() => setMobileDay(wd)}
                     className={cn(
-                      "rounded-md border px-1 py-1.5 text-center text-xs font-medium transition-colors",
+                      "rounded-md border px-1 py-1.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       mobileDay === wd
                         ? "border-primary bg-primary text-primary-foreground"
                         : "border-border bg-surface text-foreground",
@@ -273,10 +275,11 @@ export function ReportingActivityHeatmap({
                   <button
                     key={cell.hour}
                     type="button"
+                    aria-label={`${cell.weekday_label} ${cell.hour_label}: ${cell.count} report${cell.count === 1 ? "" : "s"}`}
                     onClick={() => handleCellInspect(cell)}
                     onFocus={() => setActiveCell(cell)}
                     className={cn(
-                      "flex flex-col items-center justify-center rounded-md border border-border px-1.5 py-2 text-xs transition-colors",
+                      "flex flex-col items-center justify-center rounded-md border border-border px-1.5 py-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                       cellIntensityClass(cell.count, data.max_count),
                     )}
                   >
