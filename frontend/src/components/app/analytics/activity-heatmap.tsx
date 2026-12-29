@@ -232,7 +232,7 @@ export function ReportingActivityHeatmap({
                             onMouseEnter={() => setActiveCell(cell)}
                             onFocus={() => setActiveCell(cell)}
                             onClick={() => handleCellInspect(cell)}
-                            title={`${cell.weekday_label} ${cell.hour_label}: ${cell.count} report(s)`}
+                            title={`${cell.weekday_label} ${cell.hour_label}: ${cell.count} report${cell.count === 1 ? "" : "s"}`}
                             aria-label={`${cell.weekday_label} ${cell.hour_label}: ${cell.count} report${cell.count === 1 ? "" : "s"}`}
                             className={cn(
                               "flex h-7 items-center justify-center rounded border border-border/70 font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

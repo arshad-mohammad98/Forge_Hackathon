@@ -584,16 +584,40 @@ function AdminIncidentsContent() {
           ) : displayedItems.length === 0 ? (
             <div className="py-12 text-center">
               <p className="text-sm text-muted-foreground">
-                No incidents match the selected filters.
+                {statusFilter !== "all" ||
+                severityFilter !== "all" ||
+                typeFilter !== "all" ||
+                assigneeFilter !== "all" ||
+                departmentFilter !== "all" ||
+                Boolean(appliedSearch) ||
+                Boolean(dateFromFilter) ||
+                Boolean(dateToFilter) ||
+                Boolean(categoryFilter) ||
+                weekdayFilter !== undefined ||
+                hourFilter !== undefined
+                  ? "No incidents match the selected filters."
+                  : "No incidents have been reported for your institution yet."}
               </p>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={clearFilters}
-                className="mt-3"
-              >
-                Clear filters
-              </Button>
+              {(statusFilter !== "all" ||
+                severityFilter !== "all" ||
+                typeFilter !== "all" ||
+                assigneeFilter !== "all" ||
+                departmentFilter !== "all" ||
+                Boolean(appliedSearch) ||
+                Boolean(dateFromFilter) ||
+                Boolean(dateToFilter) ||
+                Boolean(categoryFilter) ||
+                weekdayFilter !== undefined ||
+                hourFilter !== undefined) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={clearFilters}
+                  className="mt-3"
+                >
+                  Clear filters
+                </Button>
+              )}
             </div>
           ) : (
             <div className="overflow-x-auto">

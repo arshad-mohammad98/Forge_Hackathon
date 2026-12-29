@@ -204,14 +204,35 @@ function MyReportsContent() {
           ) : items.length === 0 ? (
             <div className="py-10 text-center">
               <p className="text-sm text-muted-foreground">
-                No incident reports match the selected filters.
+                {statusFilter !== "all" || typeFilter !== "all"
+                  ? "No incident reports match the selected filters."
+                  : "You have not submitted any security reports yet."}
               </p>
-              <Link
-                href="/app/report"
-                className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-3`}
-              >
-                Report incident
-              </Link>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                {(statusFilter !== "all" || typeFilter !== "all") && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setStatusFilter("all");
+                      setTypeFilter("all");
+                      setOffset(0);
+                      setLoading(true);
+                    }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+                <Link
+                  href="/app/report"
+                  className={buttonVariants({ variant: "outline", size: "sm" })}
+                >
+                  {statusFilter !== "all" || typeFilter !== "all"
+                    ? "Report incident"
+                    : "Submit your first report"}
+                </Link>
+              </div>
             </div>
           ) : (
             <>

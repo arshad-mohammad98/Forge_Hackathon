@@ -30,6 +30,7 @@ import {
 } from "recharts";
 
 import { useSafeReducedMotion } from "@/components/motion/primitives";
+import { pluralCount } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -977,7 +978,7 @@ export function CampaignsAndInvestigationsSection({
           {investigations.review_sample_size > 0 && (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Clock3 className="size-3" aria-hidden="true" />
-              Median decision latency computed from n={investigations.review_sample_size} decided recommendation(s).
+              Median decision latency computed from {pluralCount(investigations.review_sample_size, "decided recommendation")}.
             </p>
           )}
         </CardContent>

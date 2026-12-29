@@ -632,8 +632,8 @@ function AdminDashboardContent() {
                     </LineChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                    No incidents reported during this window.
+                  <div className="flex h-full items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                    No incidents reported in the past 30 days for your institution.
                   </div>
                 )
               ) : (
@@ -711,8 +711,8 @@ function AdminDashboardContent() {
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
-                  <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-                    No department incident breakdown available yet.
+                  <div className="flex h-full items-center justify-center px-4 text-center text-sm text-muted-foreground">
+                    No departmental incident risk scores recorded yet for this window.
                   </div>
                 )
               ) : (
@@ -804,7 +804,8 @@ function AdminDashboardContent() {
           <CardContent>
             {activity.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
-                No recent security activity recorded yet.
+                No recent triage events or audit activity recorded for your
+                institution yet.
               </p>
             ) : (
               <div className="divide-y divide-border">

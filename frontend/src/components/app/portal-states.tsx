@@ -110,12 +110,12 @@ export function PortalErrorState({
         ? "Service temporarily unavailable"
         : "Unable to load data";
   const description = isForbidden
-    ? "You do not have permission to access this resource."
+    ? "You do not have permission to access this resource with your current account role."
     : isNotFound
       ? "The requested record does not exist or belongs to another institution."
       : formatApiError(
           error,
-          "An unexpected error occurred while contacting the backend.",
+          "An unexpected error prevented this view from loading. Retry below or return to your portal home.",
         );
 
   return (
