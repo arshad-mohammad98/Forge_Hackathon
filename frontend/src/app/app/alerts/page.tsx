@@ -227,7 +227,7 @@ export default function AlertsPage() {
                   <div
                     key={item.id}
                     className={cn(
-                      "flex flex-col justify-between gap-3 rounded-md border p-4 transition-colors duration-150 sm:flex-row sm:items-center",
+                      "flex flex-col justify-between gap-3 rounded-md border p-3 transition-colors duration-150 sm:flex-row sm:items-center sm:p-4",
                       isUnread
                         ? "border-primary/40 bg-accent-subtle/40"
                         : "border-border bg-surface",
@@ -249,12 +249,13 @@ export default function AlertsPage() {
                       </p>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {isUnread && (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
+                          className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                           onClick={() => void handleMarkRead(item, false)}
                         >
                           Mark read
@@ -264,10 +265,13 @@ export default function AlertsPage() {
                         <Link
                           href={item.link}
                           onClick={() => void handleMarkRead(item, false)}
-                          className={buttonVariants({
-                            variant: "outline",
-                            size: "sm",
-                          })}
+                          className={cn(
+                            buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            }),
+                            "min-h-9 flex-1 sm:min-h-8 sm:flex-initial",
+                          )}
                         >
                           Open
                         </Link>
@@ -278,17 +282,18 @@ export default function AlertsPage() {
               })}
 
               {total > limit && (
-                <div className="mt-3 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
                   <span>
                     Showing {offset + 1}–{Math.min(offset + items.length, total)}{" "}
                     of {total}
                   </span>
-                  <div className="flex gap-2">
+                  <div className="flex w-full gap-2 sm:w-auto">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={offset === 0}
+                      className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                       onClick={() => {
                         setLoading(true);
                         setOffset((prev) => Math.max(0, prev - limit));
@@ -301,6 +306,7 @@ export default function AlertsPage() {
                       size="sm"
                       variant="outline"
                       disabled={offset + limit >= total}
+                      className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                       onClick={() => {
                         setLoading(true);
                         setOffset((prev) => prev + limit);

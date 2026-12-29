@@ -665,7 +665,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                     initial={prefersReduced ? false : "hidden"}
                     animate="visible"
                     exit={prefersReduced ? undefined : "exit"}
-                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] origin-top-right rounded-lg border border-border bg-popover p-3 shadow-lg"
+                    className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-1.5rem)] origin-top-right rounded-lg border border-border bg-popover p-3 shadow-lg"
                   >
                     <div className="mb-2 flex items-center justify-between border-b border-border pb-2">
                       <span className="text-xs font-semibold text-foreground">

@@ -158,8 +158,8 @@ function MyReportsContent() {
                 Filter your submitted reports by status or category.
               </CardDescription>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-40">
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="w-full sm:w-40">
                 <ControlledSelect
                   id="my-reports-status"
                   placeholder="Status"
@@ -172,7 +172,7 @@ function MyReportsContent() {
                   }}
                 />
               </div>
-              <div className="w-44">
+              <div className="w-full sm:w-44">
                 <ControlledSelect
                   id="my-reports-type"
                   placeholder="Type"
@@ -190,8 +190,9 @@ function MyReportsContent() {
                 variant="outline"
                 onClick={() => void handleReload()}
                 disabled={loading}
+                className="w-full sm:w-auto"
               >
-                <RefreshCw className="size-4" strokeWidth={1.5} />
+                <RefreshCw className="size-4" strokeWidth={1.5} aria-hidden="true" />
                 Refresh
               </Button>
             </div>
@@ -295,17 +296,18 @@ function MyReportsContent() {
               </div>
 
               {total > limit && (
-                <div className="mt-4 flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
                   <span>
                     Showing {offset + 1}–
                     {Math.min(offset + items.length, total)} of {total}
                   </span>
-                  <div className="flex gap-2">
+                  <div className="flex w-full gap-2 sm:w-auto">
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
                       disabled={offset === 0}
+                      className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                       onClick={() => {
                         setLoading(true);
                         setOffset((prev) => Math.max(0, prev - limit));
@@ -318,6 +320,7 @@ function MyReportsContent() {
                       size="sm"
                       variant="outline"
                       disabled={offset + limit >= total}
+                      className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                       onClick={() => {
                         setLoading(true);
                         setOffset((prev) => prev + limit);

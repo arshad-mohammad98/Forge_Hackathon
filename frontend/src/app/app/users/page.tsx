@@ -715,13 +715,14 @@ function UsersManagementContent() {
                             [pending.id]: e.target.value,
                           }))
                         }
-                        className="sm:w-52"
+                        className="w-full sm:w-52"
                       />
-                      <div className="flex items-center gap-2">
+                      <div className="flex w-full items-center gap-2 sm:w-auto">
                         <Button
                           type="button"
                           size="sm"
                           disabled={isBusy}
+                          className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                           onClick={() =>
                             void handleUserLifecycleAction(pending.id, "approve")
                           }
@@ -733,6 +734,7 @@ function UsersManagementContent() {
                           size="sm"
                           variant="destructive"
                           disabled={isBusy}
+                          className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
                           onClick={() =>
                             void handleUserLifecycleAction(pending.id, "reject")
                           }

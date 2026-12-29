@@ -418,14 +418,19 @@ function AdminIncidentsContent() {
                 className="pl-9"
               />
             </div>
-            <div className="flex items-center gap-2">
-              <Button type="submit" variant="secondary">
+            <div className="flex w-full items-center gap-2 sm:w-auto">
+              <Button
+                type="submit"
+                variant="secondary"
+                className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
+              >
                 Search
               </Button>
               <Button
                 type="button"
                 variant="outline"
                 onClick={clearFilters}
+                className="min-h-9 flex-1 sm:min-h-8 sm:flex-initial"
               >
                 Reset
               </Button>
