@@ -110,7 +110,7 @@ To verify downgrade cleanly on an isolated temporary SQLite file:
 - **No Password Login or Password Changes:** `login_user` rejects `user.is_demo` with generic `"Invalid email or password."` and `change_password` returns `403`.
 - **No Super Admin Option:** Both `/api/demo/start` and `/api/demo/switch-role` reject `super_admin` (`403`), and `/demo` presents only Student, Faculty, and Administrator.
 - **Demo Admin Governance Guard (`require_non_demo`):** Blocks demo admins (`403`) from `/api/superadmin/*`, `/api/admin/invitations*`, `/api/admin/users/pending`, and `/api/admin/users/{id}/approve|reject|suspend|reactivate`.
-- **Real User Separation:** Opening `/demo` while signed in as a real non-demo user warns and prevents overwriting the active real session until explicitly signed out.
+- **Real User Separation:** Opening `/demo` while signed in as a real non-demo user warns and prevents overwriting the active real session until explicitly signed out. Inside personal-email **Student** evaluation portals (`is_evaluation=true`), the **Explore other roles** switcher (plus the direct demo cards on `/register`) requires explicit confirmation and revokes the active session on `/api/auth/logout` before initializing an isolated demo workspace (or guides the user to open `/demo` in a private window).
 - **Production-Only Governance Guarded (`M7`–`M10` Active in Demo):** Isolated demo workspaces expose working workflows across `M1`–`M9` and `M10` notices while restricting production-only user invitation/erasure governance mutations (`require_non_demo`) and blocking demo telemetry escalation into real non-demo tenants.
 
 ---
@@ -142,7 +142,7 @@ cd backend
 
 ## 9. Judge End-to-End Walkthrough
 
-1. Open `/` and click **Explore Live Demo** (`/demo`).
+1. Open `/` and click **Explore Live Demo** (`/demo`), or launch any role directly from `/register` under **Want to explore Faculty or Administrator features?**.
 2. Keep **Start with interactive 12-step guided tour** checked (or toggle anytime from the demo toolbar) and click **Explore as Student**.
 3. Open **Scan link or message** (`/app/scan`), click **Try sample message** (or **Try sample URL** / **Try safe campus notice**), and click **Analyze** to view the ML + heuristic risk score, signals, recommendations, and local deterministic explanation.
 4. Click **Report this as an incident** to open `/app/report` pre-filled (notice file uploads are disabled in public demo), then click **Submit incident report** and note the reference (`INC-YYYY-0021`).

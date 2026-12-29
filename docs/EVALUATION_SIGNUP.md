@@ -13,7 +13,7 @@ CampusGuard isolates three separate account environments so hackathon judges can
 | Roles permitted via self-signup | Student, Faculty (pending approval), Admin (invite required) | Pre-seeded Student/Faculty/Admin inside workspace | **Student only** (`UserRole.STUDENT`) |
 | Email verification | Required (24h default) | Pre-verified inside synthetic workspace | Required before sign-in |
 | Account lifecycle | Persistent | Auto-expires (`DEMO_SESSION_TTL_MINUTES`) | Persistent |
-| Role-switching toolbar | Never | Enabled in top bar | Never |
+| Role-switching toolbar | Never | Enabled in top bar | Never in portal (`Explore other roles` prompts sign-out before starting isolated demo) |
 | File uploads / external LLM | Enabled (policy-controlled) | Disabled by default | Disabled by default (`403` on attachments) |
 
 ## 2. Provisioning `CampusGuard Evaluation University`
@@ -59,4 +59,6 @@ RESEND_VERIFICATION_COOLDOWN_SECONDS=60
 
 ## 4. Verification Status Notice
 
-Automated pytest suites verify personal-email evaluation signup, verification, resend throttling, forgot/reset password revocation, cross-tenant/role isolation, and Brevo HTTP handling using `console` mode and a mocked HTTP transport. End-to-end live inbox delivery through Brevo depends on configuring a live `BREVO_API_KEY` and verified sender address (see [docs/BREVO_SETUP.md](./BREVO_SETUP.md)).
+Automated pytest suites verify personal-email evaluation signup, email verification, tracked verification delivery status (`GET /api/auth/verification-status/{tracking_id}`), public catalog cache invalidation, resend throttling, forgot/reset password session revocation, cross-tenant/role isolation, and Brevo HTTP handling using `console` mode and a mocked HTTP transport. End-to-end live inbox delivery through Brevo depends on configuring a live `BREVO_API_KEY` and verified sender address (see [docs/BREVO_SETUP.md](./BREVO_SETUP.md)).
+
+To allow evaluation testers with personal Student accounts to inspect Faculty and Campus Administrator tools without compromising institutional governance, `/register`, `/app`, and `/app/profile` highlight one-click [**Interactive Demo**](./JUDGE_DEMO.md) entry cards that require confirmation and revoke any active evaluation session before creating an isolated synthetic demo workspace.

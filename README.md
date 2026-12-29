@@ -392,7 +392,7 @@ npm run build
 
 Latest verified test scope:
 - **Backend (`pytest -v -W default`):** `159` tests passing (`1` upstream `StarletteDeprecationWarning` in FastAPI/Starlette `TestClient`; `0` project warnings).
-- **Frontend (`node --test tests/*.mjs`):** `23` tests passing (`6` Digital Twin math/determinism + `17` cold-start recovery, offline/online recovery, HTTP `429`/`500`/`502`/`503` handling, single-flight logout/abort behavior, and tracked email delivery status checks).
+- **Frontend (`node --test tests/*.mjs`):** `27` tests passing (`6` Digital Twin math/determinism, `17` cold-start recovery / single-flight logout / tracked email delivery checks, and `4` UI accessibility, empty-state, and pluralization regression checks).
 - **Static & Build Checks:** `eslint` (`0` errors/warnings), `tsc --noEmit` (`0` errors), and `next build` compiling **`36` App Router routes**.
 - **Browser Matrix Verification:** Headless Chromium CDP runs covering SSR route shells (no pre-hydration blocking fallback), waking banner recovery, independent registration mode failures (`500`/`429`), non-blocking personal-email signup initialization, live progress/delivery status transitions, single-flight logout with immediate protected UI masking and error retry, mobile overflow checks (`390×844`, `360×800`), offline value preservation & reconnect recovery, concurrent demo workspace isolation, PDF/CSV exports, and end-to-end mock-email registration/login/reset flows.
 
