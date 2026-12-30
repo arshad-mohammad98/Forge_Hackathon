@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { AppShell } from "@/components/app/app-shell";
@@ -35,6 +35,20 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
     completeLocalSignOut,
     retryBootstrap,
   } = useAuth();
+
+  const [logoutSlowFallback, setLogoutSlowFallback] = useState(false);
+
+  useEffect(() => {
+    const id =
+      logoutStatus === "signing_out"
+        ? window.setTimeout(() => {
+            setLogoutSlowFallback(true);
+          }, 2500)
+        : window.setTimeout(() => {
+            setLogoutSlowFallback(false);
+          }, 0);
+    return () => window.clearTimeout(id);
+  }, [logoutStatus]);
 
   useEffect(() => {
     if (
@@ -81,6 +95,18 @@ function AppAuthGuard({ children }: { children: ReactNode }) {
           <p className="text-xs text-muted-foreground">
             Revoking session credentials and clearing local access state.
           </p>
+          {logoutSlowFallback && (
+            <div className="pt-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={completeLocalSignOut}
+              >
+                Continue without waiting
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     );

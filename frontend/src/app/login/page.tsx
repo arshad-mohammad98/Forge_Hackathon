@@ -179,6 +179,14 @@ function LoginInner() {
   const [resendMessage, setResendMessage] = useState<string | null>(null);
   const wakeState = useBackendReadiness({ autoCheckOnMount: true });
 
+  useEffect(() => {
+    if (wakeState.status === "unavailable") {
+      void retryBackendConnection();
+    }
+    // Recover once when navigating onto /login after an earlier timeout.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const validate = (): LoginErrors => {
     const next: LoginErrors = {};
     if (!email.trim()) {

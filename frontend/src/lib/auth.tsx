@@ -35,6 +35,10 @@ import {
   LogoutController,
   type LogoutStatus,
 } from "@/lib/logout-controller";
+import {
+  clearSessionReadCache,
+  setSessionReadCacheScope,
+} from "@/lib/api/session-cache";
 
 export type { LogoutStatus } from "@/lib/logout-controller";
 
@@ -114,6 +118,36 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const AUTH_SYNC_CHANNEL = "campusguard_auth_sync";
+
+function buildSessionScope(u: AuthUser, epoch: number): string {
+  return `${u.id}:${u.role}:${u.institution_id ?? "none"}:${epoch}`;
+}
+
+async function runWithRefreshLock<T>(task: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== "undefined" &&
+    "locks" in navigator &&
+    typeof navigator.locks?.request === "function"
+  ) {
+    return navigator.locks.request("campusguard_auth_refresh", task);
+  }
+  return task();
+}
+
+function broadcastAuthEvent(event: "signed_out" | "session_changed"): void {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") {
+    return;
+  }
+  try {
+    const channel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+    channel.postMessage({ type: event, ts: Date.now() });
+    channel.close();
+  } catch {
+    // Non-fatal in constrained browser contexts.
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   // Security rule: keep tokens & demo session state strictly in memory (never localStorage/sessionStorage).
@@ -154,6 +188,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearAuthState = useCallback(() => {
     accessTokenRef.current = null;
     wasDemoRef.current = false;
+    clearSessionReadCache();
+    setSessionReadCacheScope("anon");
     setAccessToken(null);
     setUser(null);
     setDemoWorkspace(null);
@@ -186,11 +222,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const requestEpoch = sessionEpochRef.current;
     const promise = (async () => {
       try {
-        const res = await apiFetch<LoginResponse>("/api/auth/refresh", {
-          method: "POST",
-          skipAuth: true,
-          skipAuthRedirect: true,
-        });
+        const res = await runWithRefreshLock(() =>
+          apiFetch<LoginResponse>("/api/auth/refresh", {
+            method: "POST",
+            skipAuth: true,
+            skipAuthRedirect: true,
+          }),
+        );
         if (sessionEpochRef.current !== requestEpoch) {
           return { token: accessTokenRef.current, transientError: false };
         }
@@ -199,6 +237,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLogoutError(null);
         setExitRedirectPending(false);
         accessTokenRef.current = res.access_token;
+        setSessionReadCacheScope(buildSessionScope(res.user, requestEpoch));
         setAccessToken(res.access_token);
         setUser(res.user);
         wasDemoRef.current = Boolean(res.user.is_demo);
@@ -285,9 +324,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           } else if (isPortalRoute) {
             setBootstrapStatus("waking");
             const ready = await ensureBackendReady({ force: true });
-            if (!ready && sessionEpochRef.current === startEpoch) {
-              setBootstrapStatus("unavailable");
+            if (!ready) {
+              if (sessionEpochRef.current === startEpoch) {
+                setBootstrapStatus("unavailable");
+              }
               return;
+            }
+            try {
+              const retriedMe = await apiFetch<AuthUser>("/api/auth/me", {
+                skipAuthRedirect: true,
+              });
+              if (sessionEpochRef.current === startEpoch) {
+                setSessionReadCacheScope(buildSessionScope(retriedMe, startEpoch));
+                setUser(retriedMe);
+                await syncDemoInfoIfNeeded(retriedMe);
+              }
+            } catch (retryErr) {
+              if (sessionEpochRef.current === startEpoch) {
+                if (!isTransientError(retryErr)) {
+                  clearAuthState();
+                } else {
+                  setBootstrapStatus("unavailable");
+                  return;
+                }
+              }
             }
           }
         }
@@ -333,8 +393,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void runBootstrapSession();
       }
     };
+    let syncChannel: BroadcastChannel | null = null;
     if (typeof window !== "undefined") {
       window.addEventListener("pageshow", onPageShow);
+      if (typeof BroadcastChannel !== "undefined") {
+        try {
+          syncChannel = new BroadcastChannel(AUTH_SYNC_CHANNEL);
+          syncChannel.onmessage = (msg) => {
+            const eventType = msg?.data?.type;
+            if (eventType === "signed_out") {
+              sessionEpochRef.current += 1;
+              logoutController.abortActiveRequests();
+              clearAuthState();
+            } else if (eventType === "session_changed") {
+              clearSessionReadCache();
+              if (window.location.pathname.startsWith("/app")) {
+                sessionEpochRef.current += 1;
+                void runBootstrapSession();
+              }
+            }
+          };
+        } catch {
+          syncChannel = null;
+        }
+      }
     }
 
     if (!bootstrapInFlightRef.current) {
@@ -353,8 +435,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (typeof window !== "undefined") {
         window.removeEventListener("pageshow", onPageShow);
       }
+      syncChannel?.close();
     };
-  }, [getSessionSignal, handleAuthFailure, refreshAccessToken, runBootstrapSession]);
+  }, [
+    clearAuthState,
+    getSessionSignal,
+    handleAuthFailure,
+    logoutController,
+    refreshAccessToken,
+    runBootstrapSession,
+  ]);
 
   const login = useCallback(
     async (email: string, password: string): Promise<AuthUser> => {
@@ -372,12 +462,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setExitRedirectPending(false);
       wasDemoRef.current = false;
       accessTokenRef.current = res.access_token;
+      setSessionReadCacheScope(buildSessionScope(res.user, sessionEpochRef.current));
       setAccessToken(res.access_token);
       setUser(res.user);
       setDemoWorkspace(null);
       setDemoTourOpen(false);
       setBootstrapStatus("ready");
       markBackendReady();
+      broadcastAuthEvent("session_changed");
       return res.user;
     },
     [logoutController],
@@ -413,7 +505,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       },
       onCancelReadiness: cancelBackendReadiness,
-      onClearClientState: clearAuthState,
+      onClearClientState: () => {
+        clearAuthState();
+        broadcastAuthEvent("signed_out");
+      },
       onRedirectHome: navigateHomeAfterSignOut,
       onStateChange: (snap) => {
         setLogoutStatus(snap.status);
@@ -438,11 +533,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           method: "POST",
           skipAuth: true,
           skipAuthRedirect: true,
-          timeoutMs: 8_000,
+          timeoutMs: 5_000,
         });
       },
       onCancelReadiness: cancelBackendReadiness,
-      onClearClientState: clearAuthState,
+      onClearClientState: () => {
+        clearAuthState();
+        broadcastAuthEvent("signed_out");
+      },
       onRedirectHome: navigateHomeAfterSignOut,
       onStateChange: (snap) => {
         setLogoutStatus(snap.status);
@@ -497,12 +595,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setExitRedirectPending(false);
       wasDemoRef.current = true;
       accessTokenRef.current = res.access_token;
+      setSessionReadCacheScope(buildSessionScope(res.user, sessionEpochRef.current));
       setAccessToken(res.access_token);
       setUser(res.user);
       setDemoWorkspace(res.workspace);
       setDemoSessionEpoch((prev) => prev + 1);
       setBootstrapStatus("ready");
       markBackendReady();
+      broadcastAuthEvent("session_changed");
       if (options.startTour) {
         setDemoTourStep(0);
         setDemoTourOpen(true);
@@ -554,10 +654,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       logoutController.resetForNewSession();
       wasDemoRef.current = true;
       accessTokenRef.current = res.access_token;
+      setSessionReadCacheScope(buildSessionScope(res.user, sessionEpochRef.current));
       setAccessToken(res.access_token);
       setUser(res.user);
       setDemoWorkspace(res.workspace);
       setDemoSessionEpoch((prev) => prev + 1);
+      broadcastAuthEvent("session_changed");
       if (typeof window !== "undefined") {
         window.dispatchEvent(new Event("cybershield:notifications-updated"));
       }
@@ -574,10 +676,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authRedirectingRef.current = false;
     logoutController.resetForNewSession();
     accessTokenRef.current = res.access_token;
+    setSessionReadCacheScope(buildSessionScope(res.user, sessionEpochRef.current));
     setAccessToken(res.access_token);
     setUser(res.user);
     setDemoWorkspace(res.workspace);
     setDemoSessionEpoch((prev) => prev + 1);
+    broadcastAuthEvent("session_changed");
     if (typeof window !== "undefined") {
       window.dispatchEvent(new Event("cybershield:notifications-updated"));
     }

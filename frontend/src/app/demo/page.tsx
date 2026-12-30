@@ -142,6 +142,7 @@ function DemoSelectionContent() {
     logoutError,
     completeLocalSignOut,
     startDemo,
+    switchToDemoFromAuthenticated,
   } = useAuth();
 
   const [config, setConfig] = useState<DemoConfigResponse | null>(null);
@@ -205,6 +206,29 @@ function DemoSelectionContent() {
   }, []);
 
   useEffect(() => {
+    if (config || configLoading || wakeState.status !== "ready") {
+      return;
+    }
+    let active = true;
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => getDemoConfig(controller.signal), {
+      signal: controller.signal,
+    })
+      .then((cfg) => {
+        if (!active) return;
+        setConfig(cfg);
+        setConfigError(null);
+      })
+      .catch(() => {
+        // Non-fatal; existing error banner & Retry control handle recovery.
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [config, configLoading, wakeState.status]);
+
+  useEffect(() => {
     const onOnline = () => {
       if (
         wakeState.status === "offline" ||
@@ -237,6 +261,13 @@ function DemoSelectionContent() {
         if (!cfg.enabled) {
           return;
         }
+      }
+      if (user && !user.is_demo) {
+        await switchToDemoFromAuthenticated(role, {
+          startTour: startWithTour,
+          idempotencyKey: createClientClickKey(),
+        });
+        return;
       }
       await startDemo(role, {
         startTour: startWithTour,
@@ -296,7 +327,7 @@ function DemoSelectionContent() {
             connectingTitle={
               startingRole
                 ? "Preparing your campus workspace..."
-                : "Connecting to CampusGuard"
+                : "Preparing CampusGuard..."
             }
             connectingDescription="The security service is starting. Your first visit may take around a minute."
             onRetry={() => {
@@ -346,9 +377,9 @@ function DemoSelectionContent() {
                   Signed in as {realSignedInUser.full_name} ({realSignedInUser.email})
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  To avoid interfering with your active institutional session,
-                  return to your portal or sign out before starting an isolated
-                  judge demo.
+                  Selecting any demo role below will sign out of your current
+                  institutional session and open an isolated demo workspace, or
+                  you can return to your portal.
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-2">
@@ -471,7 +502,6 @@ function DemoSelectionContent() {
                 const isStartingThis = startingRole === card.role;
                 const disabled =
                   startingRole !== null ||
-                  Boolean(realSignedInUser) ||
                   config?.enabled === false;
 
                 return (
