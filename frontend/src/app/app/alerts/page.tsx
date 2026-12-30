@@ -27,6 +27,7 @@ import {
   markNotificationRead,
   type NotificationItem,
 } from "@/lib/api/notifications";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import type { NotificationType } from "@/lib/api/types";
 
 const TYPE_VARIANTS: Record<
@@ -76,7 +77,10 @@ export default function AlertsPage() {
 
   useEffect(() => {
     let active = true;
-    fetchNotifications(unreadOnly, offset)
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchNotifications(unreadOnly, offset), {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (active) {
           setItems(res.items);
@@ -85,13 +89,16 @@ export default function AlertsPage() {
         }
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchNotifications, unreadOnly, offset]);
 
@@ -101,7 +108,9 @@ export default function AlertsPage() {
   ) => {
     setLoading(true);
     try {
-      const res = await fetchNotifications(nextUnread, nextOffset);
+      const res = await fetchWithColdStartRecovery(() =>
+        fetchNotifications(nextUnread, nextOffset),
+      );
       setItems(res.items);
       setTotal(res.total);
       setError(null);

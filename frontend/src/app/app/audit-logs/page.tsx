@@ -33,6 +33,7 @@ import {
   exportAuditLogsCsv,
   listAuditLogs,
 } from "@/lib/api/audit";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 
 const ENTITY_TYPE_OPTIONS: SelectOption[] = [
   { value: "all", label: "All Entities" },
@@ -115,7 +116,10 @@ function AuditLogsContent() {
 
   useEffect(() => {
     let active = true;
-    fetchLogs()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchLogs(), {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!active) return;
         setItems(res.items);
@@ -123,7 +127,9 @@ function AuditLogsContent() {
         setError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setError(err);
       })
       .finally(() => {
@@ -135,6 +141,7 @@ function AuditLogsContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchLogs]);
 
@@ -170,7 +177,7 @@ function AuditLogsContent() {
 
   const handleManualRefresh = () => {
     setRefreshing(true);
-    fetchLogs()
+    fetchWithColdStartRecovery(() => fetchLogs())
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);

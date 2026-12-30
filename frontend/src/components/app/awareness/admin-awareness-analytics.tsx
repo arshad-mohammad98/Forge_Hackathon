@@ -64,12 +64,14 @@ export function AdminAwarenessAnalyticsPanel() {
     else setRefreshing(true);
     try {
       const res = await fetchWithColdStartRecovery(() =>
-        getAdminAwarenessAnalytics(),
+        getAdminAwarenessAnalytics({ bypassCache: !isInitial }),
       );
       setData(res);
       setError(null);
     } catch (err) {
-      setError(err);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -78,20 +80,27 @@ export function AdminAwarenessAnalyticsPanel() {
 
   useEffect(() => {
     let active = true;
-    fetchWithColdStartRecovery(() => getAdminAwarenessAnalytics())
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () => getAdminAwarenessAnalytics({ signal: controller.signal }),
+      { signal: controller.signal },
+    )
       .then((res) => {
         if (!active) return;
         setData(res);
         setError(null);
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [demoSessionEpoch]);
 

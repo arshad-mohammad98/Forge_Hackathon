@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, apiFetch } from "@/lib/api";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import { pluralCount } from "@/lib/format";
 import {
   type AccountStatus,
@@ -279,7 +280,10 @@ function UsersManagementContent() {
 
   useEffect(() => {
     let cancelled = false;
-    fetchPendingUsersData()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchPendingUsersData(), {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (!cancelled) {
           setPendingUsers(data.items);
@@ -287,7 +291,7 @@ function UsersManagementContent() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !(err instanceof Error && err.name === "AbortError")) {
           setFeedback({
             tone: "danger",
             text:
@@ -302,12 +306,16 @@ function UsersManagementContent() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
   useEffect(() => {
     let cancelled = false;
-    fetchUsersListData()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchUsersListData(), {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (!cancelled) {
           setUsersList(data.items);
@@ -315,7 +323,7 @@ function UsersManagementContent() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !(err instanceof Error && err.name === "AbortError")) {
           setFeedback({
             tone: "danger",
             text:
@@ -330,13 +338,17 @@ function UsersManagementContent() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [fetchUsersListData]);
 
   useEffect(() => {
     if (!isSuperAdmin) return;
     let cancelled = false;
-    fetchSuperAdminBundles()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchSuperAdminBundles(), {
+      signal: controller.signal,
+    })
       .then(([instRes, invRes]) => {
         if (!cancelled) {
           setInstitutions(instRes);
@@ -348,7 +360,7 @@ function UsersManagementContent() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !(err instanceof Error && err.name === "AbortError")) {
           setFeedback({
             tone: "danger",
             text:
@@ -366,6 +378,7 @@ function UsersManagementContent() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [isSuperAdmin]);
 

@@ -19,6 +19,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, apiFetch } from "@/lib/api";
+import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import { useAuth } from "@/lib/auth";
 import { hasLetterAndNumber, MIN_PASSWORD_LENGTH } from "@/lib/validation";
 
@@ -62,13 +64,13 @@ export default function ProfilePage() {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const items = await apiFetch<LoginHistoryItem[]>(
-        "/api/auth/login-history?limit=20",
+      const items = await fetchWithColdStartRecovery(() =>
+        apiFetch<LoginHistoryItem[]>("/api/auth/login-history?limit=20"),
       );
       setHistory(items);
     } catch (err) {
       setHistoryError(
-        err instanceof ApiError ? err.detail : "Failed to load login history.",
+        formatApiError(err, "Unable to load sign-in history right now."),
       );
     } finally {
       setHistoryLoading(false);
@@ -77,7 +79,14 @@ export default function ProfilePage() {
 
   useEffect(() => {
     let cancelled = false;
-    apiFetch<LoginHistoryItem[]>("/api/auth/login-history?limit=20")
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () =>
+        apiFetch<LoginHistoryItem[]>("/api/auth/login-history?limit=20", {
+          signal: controller.signal,
+        }),
+      { signal: controller.signal },
+    )
       .then((items) => {
         if (!cancelled) {
           setHistory(items);
@@ -85,11 +94,9 @@ export default function ProfilePage() {
         }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !(err instanceof Error && err.name === "AbortError")) {
           setHistoryError(
-            err instanceof ApiError
-              ? err.detail
-              : "Failed to load login history.",
+            formatApiError(err, "Unable to load sign-in history right now."),
           );
         }
       })
@@ -100,6 +107,7 @@ export default function ProfilePage() {
       });
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -373,9 +381,17 @@ export default function ProfilePage() {
           {historyError && (
             <div
               role="alert"
-              className="mb-4 rounded-md border border-danger/30 bg-danger-subtle p-3 text-xs text-danger"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger-subtle p-3 text-xs text-danger"
             >
-              {historyError}
+              <span>{historyError}</span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                onClick={() => void refreshLoginHistory()}
+              >
+                Retry
+              </Button>
             </div>
           )}
 

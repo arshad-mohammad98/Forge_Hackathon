@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   eraseMyAccountAndData,
   exportMyPersonalData,
@@ -51,6 +52,7 @@ export function PrivacyRightsPanel() {
   const [grievances, setGrievances] = useState<PrivacyGrievanceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [grievanceError, setGrievanceError] = useState<string | null>(null);
 
   const [feedback, setFeedback] = useState<{
     tone: "success" | "danger";
@@ -65,45 +67,106 @@ export function PrivacyRightsPanel() {
   const [erasurePhrase, setErasurePhrase] = useState("");
   const [erasurePassword, setErasurePassword] = useState("");
 
-  const loadPrivacyData = useCallback(async () => {
+  const loadPrivacyData = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setLoadError(null);
+    setGrievanceError(null);
     try {
-      const [ov, grv] = await Promise.all([
-        getMyPrivacyOverview(),
-        listMyGrievances(),
+      const [ovResult, grvResult] = await Promise.allSettled([
+        fetchWithColdStartRecovery(() => getMyPrivacyOverview(), { signal }),
+        fetchWithColdStartRecovery(() => listMyGrievances(), { signal }),
       ]);
-      setOverview(ov);
-      setGrievances(grv);
-    } catch (err) {
-      setLoadError(
-        formatApiError(err, "Unable to load your privacy settings right now."),
-      );
+      if (signal?.aborted) return;
+
+      if (ovResult.status === "fulfilled") {
+        setOverview(ovResult.value);
+      } else if (!(ovResult.reason instanceof Error && ovResult.reason.name === "AbortError")) {
+        setLoadError(
+          formatApiError(
+            ovResult.reason,
+            "Unable to load your privacy settings right now.",
+          ),
+        );
+      }
+
+      if (grvResult.status === "fulfilled") {
+        setGrievances(grvResult.value);
+      } else if (!(grvResult.reason instanceof Error && grvResult.reason.name === "AbortError")) {
+        setGrievanceError(
+          formatApiError(
+            grvResult.reason,
+            "Unable to load privacy inquiries right now.",
+          ),
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  const retryGrievancesOnly = useCallback(async () => {
+    setGrievanceError(null);
+    try {
+      const rows = await fetchWithColdStartRecovery(() => listMyGrievances());
+      setGrievances(rows);
+    } catch (err) {
+      setGrievanceError(
+        formatApiError(err, "Unable to load privacy inquiries right now."),
+      );
     }
   }, []);
 
   useEffect(() => {
     let active = true;
-    Promise.all([getMyPrivacyOverview(), listMyGrievances()])
-      .then(([ov, grv]) => {
-        if (!active) return;
-        setOverview(ov);
-        setGrievances(grv);
-        setLoadError(null);
-      })
-      .catch((err) => {
-        if (!active) return;
-        setLoadError(
-          formatApiError(err, "Unable to load your privacy settings right now."),
-        );
+    const controller = new AbortController();
+    Promise.allSettled([
+      fetchWithColdStartRecovery(() => getMyPrivacyOverview(), {
+        signal: controller.signal,
+      }),
+      fetchWithColdStartRecovery(() => listMyGrievances(), {
+        signal: controller.signal,
+      }),
+    ])
+      .then(([ovResult, grvResult]) => {
+        if (!active || controller.signal.aborted) return;
+        if (ovResult.status === "fulfilled") {
+          setOverview(ovResult.value);
+          setLoadError(null);
+        } else if (
+          !(ovResult.reason instanceof Error && ovResult.reason.name === "AbortError")
+        ) {
+          setLoadError(
+            formatApiError(
+              ovResult.reason,
+              "Unable to load your privacy settings right now.",
+            ),
+          );
+        }
+
+        if (grvResult.status === "fulfilled") {
+          setGrievances(grvResult.value);
+          setGrievanceError(null);
+        } else if (
+          !(grvResult.reason instanceof Error && grvResult.reason.name === "AbortError")
+        ) {
+          setGrievanceError(
+            formatApiError(
+              grvResult.reason,
+              "Unable to load privacy inquiries right now.",
+            ),
+          );
+        }
       })
       .finally(() => {
-        if (active) setLoading(false);
+        if (active && !controller.signal.aborted) {
+          setLoading(false);
+        }
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 
@@ -291,11 +354,15 @@ export function PrivacyRightsPanel() {
           </div>
         )}
 
-        {loading || !overview || !consents ? (
+        {loading ? (
           <div className="space-y-2 py-2">
-            <div className="h-12 rounded-md bg-neutral-subtle" />
-            <div className="h-12 rounded-md bg-neutral-subtle" />
+            <div className="skeleton-shimmer h-12 rounded-md" />
+            <div className="skeleton-shimmer h-12 rounded-md" />
           </div>
+        ) : !overview || !consents ? (
+          <p className="py-2 text-xs text-muted-foreground">
+            Privacy preferences could not be loaded. Use Retry above to try again.
+          </p>
         ) : (
           <>
             {isMinor && (
@@ -632,7 +699,22 @@ export function PrivacyRightsPanel() {
                     Open Grievance Desk
                   </Link>
                 </div>
-                {grievances.length === 0 ? (
+                {grievanceError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-danger/30 bg-danger-subtle px-3 py-2 text-xs text-danger"
+                  >
+                    <span>{grievanceError}</span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => void retryGrievancesOnly()}
+                    >
+                      Retry
+                    </Button>
+                  </div>
+                ) : grievances.length === 0 ? (
                   <p className="text-xs text-muted-foreground">
                     No privacy inquiries submitted. Read our{" "}
                     <Link href="/privacy" className="text-primary hover:underline">

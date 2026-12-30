@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   listAdminGrievances,
   reviewAdminGrievance,
@@ -47,7 +48,11 @@ export function AdminGrievancesCard() {
 
   useEffect(() => {
     let active = true;
-    listAdminGrievances({ limit: 20, offset: 0 })
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () => listAdminGrievances({ limit: 20, offset: 0 }),
+      { signal: controller.signal },
+    )
       .then((res) => {
         if (!active) return;
         setItems(res.items);
@@ -55,7 +60,9 @@ export function AdminGrievancesCard() {
         setError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setError(
           formatApiError(err, "Unable to load privacy grievances right now."),
         );
@@ -65,6 +72,7 @@ export function AdminGrievancesCard() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 

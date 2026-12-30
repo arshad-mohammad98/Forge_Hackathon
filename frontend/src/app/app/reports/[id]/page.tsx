@@ -34,6 +34,7 @@ import {
   getReporterIncidentDetail,
   type ReporterIncidentDetail,
 } from "@/lib/api/incidents";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import { RESOLUTION_OUTCOME_LABELS } from "@/lib/api/types";
 
 function ReporterIncidentDetailContent() {
@@ -51,7 +52,9 @@ function ReporterIncidentDetailContent() {
   const reloadDetail = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await getReporterIncidentDetail(incidentId);
+      const data = await fetchWithColdStartRecovery(() =>
+        getReporterIncidentDetail(incidentId),
+      );
       setIncident(data);
       setError(null);
     } catch (err) {
@@ -63,7 +66,10 @@ function ReporterIncidentDetailContent() {
 
   useEffect(() => {
     let active = true;
-    getReporterIncidentDetail(incidentId)
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => getReporterIncidentDetail(incidentId), {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (active) {
           setIncident(data);
@@ -71,13 +77,16 @@ function ReporterIncidentDetailContent() {
         }
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [incidentId]);
 

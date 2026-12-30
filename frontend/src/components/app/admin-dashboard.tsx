@@ -144,15 +144,16 @@ function AdminDashboardContent() {
     if (!isInitial) {
       setRefreshing(true);
     }
+    const opts = { bypassCache: !isInitial };
     try {
       const [sumRes, tsRes, deptRes, actRes, snapRes, monRes] = await fetchWithColdStartRecovery(
         () =>
           Promise.all([
-            getAdminDashboardSummary(),
-            getAdminDashboardTimeseries(30),
-            getAdminDepartmentRisk(),
-            getAdminRecentActivity(),
-            getAnalyticsBundle({ date_range: "30d" }).catch(() => null),
+            getAdminDashboardSummary(opts),
+            getAdminDashboardTimeseries(30, opts),
+            getAdminDepartmentRisk(opts),
+            getAdminRecentActivity(opts),
+            getAnalyticsBundle({ date_range: "30d" }, opts).catch(() => null),
             getSecurityMonitoringOverview({ limit: 4 }).catch(() => null),
           ]),
       );

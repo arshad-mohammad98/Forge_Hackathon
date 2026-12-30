@@ -57,6 +57,7 @@ import {
 } from "@/lib/api/admin-incidents";
 import { createInvestigation } from "@/lib/api/investigations";
 import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   ALLOWED_INCIDENT_TRANSITIONS,
   INCIDENT_STATUS_LABELS,
@@ -180,7 +181,9 @@ function AdminIncidentDetailContent() {
     if (!incidentId) return;
     setRefreshing(true);
     try {
-      const detail = await getAdminIncidentDetail(incidentId);
+      const detail = await fetchWithColdStartRecovery(() =>
+        getAdminIncidentDetail(incidentId),
+      );
       setIncident(detail);
       syncFormFieldsFromDetail(detail);
       setError(null);
@@ -196,11 +199,16 @@ function AdminIncidentDetailContent() {
     if (!incidentId) return;
     summaryRefetchAttemptedRef.current = null;
     let active = true;
+    const controller = new AbortController();
 
-    Promise.all([
-      getAdminIncidentDetail(incidentId),
-      listActiveInstitutionAdmins().catch(() => [] as AuthUser[]),
-    ])
+    fetchWithColdStartRecovery(
+      () =>
+        Promise.all([
+          getAdminIncidentDetail(incidentId),
+          listActiveInstitutionAdmins().catch(() => [] as AuthUser[]),
+        ]),
+      { signal: controller.signal },
+    )
       .then(([detail, adminList]) => {
         if (!active) return;
         setIncident(detail);
@@ -209,7 +217,9 @@ function AdminIncidentDetailContent() {
         setError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setError(err);
       })
       .finally(() => {
@@ -218,6 +228,7 @@ function AdminIncidentDetailContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [incidentId, syncFormFieldsFromDetail]);
 

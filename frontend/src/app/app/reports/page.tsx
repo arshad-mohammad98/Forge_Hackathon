@@ -30,6 +30,7 @@ import {
   listMyIncidents,
   type ReporterIncidentSummary,
 } from "@/lib/api/incidents";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   INCIDENT_STATUS_LABELS,
   INCIDENT_TYPE_LABELS,
@@ -89,7 +90,11 @@ function MyReportsContent() {
 
   useEffect(() => {
     let active = true;
-    fetchMine(statusFilter, typeFilter, offset)
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () => fetchMine(statusFilter, typeFilter, offset),
+      { signal: controller.signal },
+    )
       .then((res) => {
         if (active) {
           setItems(res.items);
@@ -98,20 +103,25 @@ function MyReportsContent() {
         }
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchMine, statusFilter, typeFilter, offset]);
 
   const handleReload = async () => {
     setLoading(true);
     try {
-      const res = await fetchMine(statusFilter, typeFilter, offset);
+      const res = await fetchWithColdStartRecovery(() =>
+        fetchMine(statusFilter, typeFilter, offset),
+      );
       setItems(res.items);
       setTotal(res.total);
       setError(null);

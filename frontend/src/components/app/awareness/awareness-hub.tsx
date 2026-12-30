@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -97,8 +97,9 @@ export function AwarenessHub() {
 
   const [moduleDetail, setModuleDetail] =
     useState<AwarenessModuleDetailResponse | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(Boolean(selectedSlug));
   const [detailError, setDetailError] = useState<string | null>(null);
+  const detailReqSeqRef = useRef(0);
 
   const [selectedAnswers, setSelectedAnswers] = useState<Record<string, string>>({});
   const [attemptKey, setAttemptKey] = useState<string>(() =>
@@ -113,16 +114,18 @@ export function AwarenessHub() {
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefFeedback, setPrefFeedback] = useState<string | null>(null);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (bypassCache = true) => {
     setLoading(true);
     try {
       const res = await fetchWithColdStartRecovery(() =>
-        getAwarenessOverview(),
+        getAwarenessOverview({ bypassCache }),
       );
       setOverview(res);
       setError(null);
     } catch (err) {
-      setError(err);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
     }
@@ -130,56 +133,102 @@ export function AwarenessHub() {
 
   useEffect(() => {
     let active = true;
-    fetchWithColdStartRecovery(() => getAwarenessOverview())
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () => getAwarenessOverview({ signal: controller.signal }),
+      { signal: controller.signal },
+    )
       .then((res) => {
         if (!active) return;
         setOverview(res);
         setError(null);
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [demoSessionEpoch]);
 
+  const fetchAndShowModuleDetail = useCallback(
+    async (slug: string, options: { bypassCache?: boolean; signal?: AbortSignal } = {}) => {
+      const reqSeq = ++detailReqSeqRef.current;
+      setDetailLoading(true);
+      setDetailError(null);
+      try {
+        const detail = await fetchWithColdStartRecovery(
+          () =>
+            getAwarenessModuleDetail(slug, {
+              bypassCache: options.bypassCache,
+              signal: options.signal,
+            }),
+          { signal: options.signal },
+        );
+        if (detailReqSeqRef.current === reqSeq && !options.signal?.aborted) {
+          setModuleDetail(detail);
+          setDetailError(null);
+        }
+      } catch (err) {
+        if (
+          detailReqSeqRef.current === reqSeq &&
+          !options.signal?.aborted &&
+          !(err instanceof Error && err.name === "AbortError")
+        ) {
+          setDetailError(
+            formatApiError(err, "Unable to load this learning module."),
+          );
+        }
+      } finally {
+        if (detailReqSeqRef.current === reqSeq && !options.signal?.aborted) {
+          setDetailLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
   const openModule = useCallback(
     async (slug: string, updateUrl = true) => {
-      setDetailLoading(true);
       setDetailError(null);
       setQuizResult(null);
       setQuizError(null);
       setLessonFeedback(null);
       setSelectedAnswers({});
       setAttemptKey(createAttemptIdempotencyKey());
-      if (updateUrl) {
+      if (updateUrl && slug !== selectedSlug) {
+        setDetailLoading(true);
         router.replace(`/app/awareness?module=${encodeURIComponent(slug)}`, {
           scroll: false,
         });
         return;
       }
-      try {
-        const detail = await getAwarenessModuleDetail(slug);
-        setModuleDetail(detail);
-      } catch (err) {
-        setDetailError(formatApiError(err, "Unable to load this learning module."));
-      } finally {
-        setDetailLoading(false);
-      }
+      await fetchAndShowModuleDetail(slug, { bypassCache: !updateUrl });
     },
-    [router],
+    [fetchAndShowModuleDetail, router, selectedSlug],
   );
 
   useEffect(() => {
-    if (!selectedSlug) return undefined;
+    if (!selectedSlug) {
+      return undefined;
+    }
     let active = true;
-    getAwarenessModuleDetail(selectedSlug)
+    const reqSeq = ++detailReqSeqRef.current;
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(
+      () => getAwarenessModuleDetail(selectedSlug, { signal: controller.signal }),
+      { signal: controller.signal },
+    )
       .then((detail) => {
-        if (!active) return;
+        if (!active || detailReqSeqRef.current !== reqSeq || controller.signal.aborted) {
+          return;
+        }
         setModuleDetail(detail);
         setDetailError(null);
         setQuizResult(null);
@@ -189,24 +238,39 @@ export function AwarenessHub() {
         setAttemptKey(createAttemptIdempotencyKey());
       })
       .catch((err) => {
-        if (active) {
-          setDetailError(formatApiError(err, "Unable to load this learning module."));
+        if (
+          !active ||
+          detailReqSeqRef.current !== reqSeq ||
+          controller.signal.aborted ||
+          (err instanceof Error && err.name === "AbortError")
+        ) {
+          return;
         }
+        setDetailError(formatApiError(err, "Unable to load this learning module."));
       })
       .finally(() => {
-        if (active) setDetailLoading(false);
+        if (active && detailReqSeqRef.current === reqSeq && !controller.signal.aborted) {
+          setDetailLoading(false);
+        }
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [selectedSlug, demoSessionEpoch]);
 
+  const effectiveDetailLoading =
+    Boolean(selectedSlug) &&
+    (detailLoading || (moduleDetail?.slug !== selectedSlug && !detailError));
+
   const handleCloseModule = () => {
     setModuleDetail(null);
+    setDetailLoading(false);
+    setDetailError(null);
     setQuizResult(null);
     setLessonFeedback(null);
     router.replace("/app/awareness", { scroll: false });
-    void loadOverview();
+    void loadOverview(false);
   };
 
   const handleCompleteLesson = async () => {
@@ -422,7 +486,7 @@ export function AwarenessHub() {
               )}
             </div>
 
-            {detailLoading ? (
+            {effectiveDetailLoading ? (
               <CardGridSkeleton count={3} />
             ) : detailError || !moduleDetail ? (
               <PortalErrorState

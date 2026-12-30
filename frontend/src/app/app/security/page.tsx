@@ -34,6 +34,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   getScanModelInfo,
   type ModelInfoResponse,
@@ -250,10 +251,9 @@ function SecuritySignalsContent() {
   const refreshAll = useCallback(async () => {
     setTableLoading(true);
     try {
-      const [pageRes, summaryData] = await Promise.all([
-        loadAnomaliesPage(),
-        loadSummaryAndPeak(),
-      ]);
+      const [pageRes, summaryData] = await fetchWithColdStartRecovery(() =>
+        Promise.all([loadAnomaliesPage(), loadSummaryAndPeak()]),
+      );
       setSummary(summaryData.sumRes);
       setHighestScore30d(summaryData.maxScore);
       setItems(pageRes.items);
@@ -264,7 +264,9 @@ function SecuritySignalsContent() {
         return pageRes.items.find((row) => row.id === prev.id) ?? prev;
       });
     } catch (err) {
-      setError(err);
+      if (!(err instanceof Error && err.name === "AbortError")) {
+        setError(err);
+      }
     } finally {
       setLoading(false);
       setTableLoading(false);
@@ -273,8 +275,12 @@ function SecuritySignalsContent() {
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
 
-    Promise.all([loadAnomaliesPage(), loadSummaryAndPeak()])
+    fetchWithColdStartRecovery(
+      () => Promise.all([loadAnomaliesPage(), loadSummaryAndPeak()]),
+      { signal: controller.signal },
+    )
       .then(([pageRes, summaryData]) => {
         if (!active) return;
         setSummary(summaryData.sumRes);
@@ -284,7 +290,9 @@ function SecuritySignalsContent() {
         setError(null);
       })
       .catch((err) => {
-        if (active) setError(err);
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
+          setError(err);
+        }
       })
       .finally(() => {
         if (active) {
@@ -295,12 +303,16 @@ function SecuritySignalsContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [loadAnomaliesPage, loadSummaryAndPeak]);
 
   useEffect(() => {
     let active = true;
-    getScanModelInfo()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => getScanModelInfo(), {
+      signal: controller.signal,
+    })
       .then((info) => {
         if (active) {
           setModelInfo(info);
@@ -308,7 +320,7 @@ function SecuritySignalsContent() {
         }
       })
       .catch((err) => {
-        if (active) {
+        if (active && !(err instanceof Error && err.name === "AbortError")) {
           setModelError(
             formatApiError(err, "Unable to load ML model metadata."),
           );
@@ -316,6 +328,7 @@ function SecuritySignalsContent() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, []);
 

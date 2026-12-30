@@ -35,6 +35,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatApiError } from "@/lib/api/error-messages";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import {
   listScanHistory,
   runThreatScan,
@@ -126,14 +127,18 @@ export default function ScanLinkMessagePage() {
     async (offsetValue: number) => {
       setHistoryLoading(true);
       try {
-        const res = await fetchHistoryPage(offsetValue);
+        const res = await fetchWithColdStartRecovery(() =>
+          fetchHistoryPage(offsetValue),
+        );
         setHistoryItems(res.items);
         setHistoryTotal(res.total);
         setHistoryError(null);
       } catch (err) {
-        setHistoryError(
-          formatApiError(err, "Unable to load your recent scans."),
-        );
+        if (!(err instanceof Error && err.name === "AbortError")) {
+          setHistoryError(
+            formatApiError(err, "Unable to load your recent scans."),
+          );
+        }
       } finally {
         setHistoryLoading(false);
       }
@@ -143,7 +148,10 @@ export default function ScanLinkMessagePage() {
 
   useEffect(() => {
     let active = true;
-    fetchHistoryPage(historyOffset)
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchHistoryPage(historyOffset), {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!active) return;
         setHistoryItems(res.items);
@@ -151,7 +159,9 @@ export default function ScanLinkMessagePage() {
         setHistoryError(null);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setHistoryError(
           formatApiError(err, "Unable to load your recent scans."),
         );
@@ -161,6 +171,7 @@ export default function ScanLinkMessagePage() {
       });
     return () => {
       active = false;
+      controller.abort();
     };
   }, [historyOffset, fetchHistoryPage]);
 

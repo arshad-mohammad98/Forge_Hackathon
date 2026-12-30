@@ -42,6 +42,7 @@ import {
   listInstitutionDepartments,
 } from "@/lib/api/admin-incidents";
 import { getDemoDepartments } from "@/lib/api/demo";
+import { fetchWithColdStartRecovery } from "@/lib/api/readiness";
 import type { ThreatClassification } from "@/lib/api/types";
 import {
   INCIDENT_STATUS_LABELS,
@@ -288,7 +289,8 @@ function AdminIncidentsContent() {
 
   useEffect(() => {
     let active = true;
-    fetchQueue()
+    const controller = new AbortController();
+    fetchWithColdStartRecovery(() => fetchQueue(), { signal: controller.signal })
       .then((res) => {
         if (!active) return;
         setItems(res.items);
@@ -297,7 +299,9 @@ function AdminIncidentsContent() {
         void hydrateAiFields(res.items);
       })
       .catch((err) => {
-        if (!active) return;
+        if (!active || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         setError(err);
       })
       .finally(() => {
@@ -309,13 +313,14 @@ function AdminIncidentsContent() {
 
     return () => {
       active = false;
+      controller.abort();
     };
   }, [fetchQueue, hydrateAiFields]);
 
   const handleManualRefresh = () => {
     setRefreshing(true);
     aiMetaCacheRef.current = {};
-    fetchQueue()
+    fetchWithColdStartRecovery(() => fetchQueue())
       .then((res) => {
         setItems(res.items);
         setTotal(res.total);
