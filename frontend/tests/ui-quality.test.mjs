@@ -105,3 +105,26 @@ test("registration clarifies Student evaluation scope and preserves non-blocking
   assert.match(evalForm, /Verified Student evaluation access/);
   assert.match(evalForm, /Persistent|<span[^>]*>Student<\/span> evaluation/);
 });
+
+test("Phase 14D keeps demo roles interactive for authenticated accounts, isolates privacy failures, and avoids stuck loaders", () => {
+  const demoPage = readFrontendFile("src/app/demo/page.tsx");
+  assert.equal(
+    demoPage.includes("Boolean(realSignedInUser)"),
+    false,
+    "demo role cards must remain usable instead of staying disabled when realSignedInUser is active",
+  );
+  assert.match(demoPage, /switchToDemoFromAuthenticated/);
+
+  const privacyPanel = readFrontendFile("src/components/app/privacy-rights-panel.tsx");
+  assert.match(privacyPanel, /Promise\.allSettled/);
+  assert.match(privacyPanel, /retryGrievancesOnly/);
+
+  const awarenessHub = readFrontendFile("src/components/app/awareness/awareness-hub.tsx");
+  assert.match(awarenessHub, /effectiveDetailLoading/);
+  assert.match(awarenessHub, /new AbortController/);
+
+  const authTsx = readFrontendFile("src/lib/auth.tsx");
+  assert.match(authTsx, /runWithRefreshLock/);
+  assert.match(authTsx, /retriedMe/);
+  assert.match(authTsx, /setSessionReadCacheScope/);
+});

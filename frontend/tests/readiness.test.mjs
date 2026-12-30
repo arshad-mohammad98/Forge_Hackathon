@@ -817,3 +817,152 @@ test("trackVerificationDelivery handles immediate and queued email delivery stat
   );
   assert.equal(expiredTracker, "pending_unknown");
 });
+
+test("parseRetryAfterMs and formatApiError surface Retry-After waits without triggering cold start", () => {
+  const errMsgMod = loadTsModule("src/lib/api/error-messages.ts", {
+    "../api": apiMod,
+  });
+
+  assert.equal(apiMod.parseRetryAfterMs("7"), 7_000);
+  assert.equal(apiMod.parseRetryAfterMs("999"), 60_000);
+  assert.equal(apiMod.parseRetryAfterMs(null), null);
+
+  const err429 = new apiMod.ApiError(
+    429,
+    "Rate limit exceeded",
+    {},
+    undefined,
+    false,
+    { retryAfterMs: 12_000 },
+  );
+  assert.equal(apiMod.isTransientError(err429), false);
+  assert.match(errMsgMod.formatApiError(err429), /wait 12s/i);
+});
+
+test("fetchWithColdStartRecovery keeps global UI calm when /api/ready is already healthy", async () => {
+  const clock = new FakeClock();
+  let operationCalls = 0;
+  let readyChecks = 0;
+  const seenStatuses = [];
+
+  const readinessModule = loadTsModule("src/lib/api/readiness.ts", {
+    "../api": {
+      ApiError: apiMod.ApiError,
+      isTransientError: apiMod.isTransientError,
+      getBackendReadiness: async () => {
+        readyChecks += 1;
+        return { status: "ready" };
+      },
+    },
+    "./readiness-core": {
+      ...readinessCore,
+      createReadinessCoordinator: (cfg) =>
+        readinessCore.createReadinessCoordinator({
+          ...cfg,
+          now: clock.now,
+          random: () => 0.5,
+          setTimeoutFn: clock.setTimeoutFn,
+          clearTimeoutFn: clock.clearTimeoutFn,
+          setIntervalFn: clock.setIntervalFn,
+          clearIntervalFn: clock.clearIntervalFn,
+          addEventListenerFn: clock.addEventListenerFn,
+          removeEventListenerFn: clock.removeEventListenerFn,
+        }),
+    },
+  });
+
+  const unsub = readinessModule.subscribeReadiness(() => {
+    seenStatuses.push(readinessModule.getReadinessSnapshot().status);
+  });
+
+  const res = await readinessModule.fetchWithColdStartRecovery(async () => {
+    operationCalls += 1;
+    if (operationCalls === 1) {
+      throw makeHttpError(504, "Request timeout");
+    }
+    return { ok: true };
+  });
+
+  unsub();
+  assert.deepEqual(res, { ok: true });
+  assert.equal(operationCalls, 2);
+  assert.equal(readyChecks, 1);
+  assert.equal(
+    seenStatuses.includes("connecting"),
+    false,
+    "single slow endpoint must not flip healthy app back into global waking banner",
+  );
+});
+
+test("session-cache deduplicates concurrent reads, respects aborts per caller, and clears across roles", async () => {
+  const cacheMod = loadTsModule("src/lib/api/session-cache.ts");
+  cacheMod.setSessionReadCacheScope("user-a:student:inst-1:1");
+
+  let fetches = 0;
+  let releaseFetch = null;
+  const ctrlA = new AbortController();
+  const ctrlB = new AbortController();
+
+  const pA = cacheMod.cachedSessionRead(
+    "dashboard:summary",
+    () =>
+      new Promise((resolve) => {
+        fetches += 1;
+        releaseFetch = resolve;
+      }),
+    { signal: ctrlA.signal, ttlMs: 10_000 },
+  );
+  const pB = cacheMod.cachedSessionRead(
+    "dashboard:summary",
+    () => {
+      fetches += 1;
+      return Promise.resolve({ total: 99 });
+    },
+    { signal: ctrlB.signal, ttlMs: 10_000 },
+  );
+
+  assert.equal(fetches, 1, "concurrent callers must share one in-flight request");
+  ctrlA.abort();
+  await assert.rejects(pA, { name: "AbortError" });
+
+  releaseFetch({ total: 42 });
+  assert.deepEqual(await pB, { total: 42 });
+
+  // Cached hit avoids refetch within same scope
+  const hit = await cacheMod.cachedSessionRead(
+    "dashboard:summary",
+    () => {
+      fetches += 1;
+      return Promise.resolve({ total: 100 });
+    },
+    { ttlMs: 10_000 },
+  );
+  assert.deepEqual(hit, { total: 42 });
+  assert.equal(fetches, 1);
+
+  // Scope switch cleanly isolates subsequent roles/users
+  cacheMod.setSessionReadCacheScope("user-b:admin:inst-2:2");
+  const afterSwitch = await cacheMod.cachedSessionRead(
+    "dashboard:summary",
+    () => {
+      fetches += 1;
+      return Promise.resolve({ total: 7 });
+    },
+    { ttlMs: 10_000 },
+  );
+  assert.deepEqual(afterSwitch, { total: 7 });
+  assert.equal(fetches, 2);
+
+  // Prefix invalidation evicts matching entries immediately on mutation
+  cacheMod.invalidateSessionCachePrefix("dashboard:");
+  const afterInvalidation = await cacheMod.cachedSessionRead(
+    "dashboard:summary",
+    () => {
+      fetches += 1;
+      return Promise.resolve({ total: 8 });
+    },
+    { ttlMs: 10_000 },
+  );
+  assert.deepEqual(afterInvalidation, { total: 8 });
+  assert.equal(fetches, 3);
+});
