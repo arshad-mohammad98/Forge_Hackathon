@@ -1154,11 +1154,29 @@ def _record_failed_login(
         logger.warning("Failed login anomaly hook failed (%s).", type(exc).__name__)
 
 
+def _run_login_anomaly_in_background(attempt_id: str) -> None:
+    """Evaluate advisory login anomaly rules on a fresh scoped DB session after login response."""
+    from app.core.database import SessionLocal
+
+    bg_db = SessionLocal()
+    try:
+        login_anomaly_service.evaluate_recent_login_attempt(
+            bg_db,
+            attempt_id=attempt_id,
+        )
+    except Exception as exc:
+        logger.warning("Background login anomaly hook failed (%s).", type(exc).__name__)
+    finally:
+        bg_db.close()
+
+
 def login_user(
     db: Session,
     payload: LoginRequest,
     ip_address: str | None,
     user_agent: str | None,
+    *,
+    background_tasks: BackgroundTasks | None = None,
 ) -> tuple[LoginResponse, str]:
     """Authenticate credentials in strict order, enforce status, and issue tokens."""
     check_login_not_locked(ip_address, payload.email)
@@ -1280,21 +1298,30 @@ def login_user(
         metadata={"role": user.role.value},
         ip_address=ip_address,
     )
+    user_summary = UserSummary.model_validate(user)
     db.commit()
-    try:
-        login_anomaly_service.evaluate_recent_login_attempt(
-            db,
+    clear_login_failures(user.email)
+
+    from app.core.database import engine as app_engine
+
+    if background_tasks is not None and db.get_bind() is app_engine:
+        background_tasks.add_task(
+            _run_login_anomaly_in_background,
             attempt_id=success_attempt.id,
         )
-    except Exception as exc:
-        logger.warning("Login success anomaly hook failed (%s).", type(exc).__name__)
-    db.refresh(user)
-    clear_login_failures(user.email)
+    else:
+        try:
+            login_anomaly_service.evaluate_recent_login_attempt(
+                db,
+                attempt_id=success_attempt.id,
+            )
+        except Exception as exc:
+            logger.warning("Login success anomaly hook failed (%s).", type(exc).__name__)
 
     return (
         LoginResponse(
             access_token=access_token,
-            user=UserSummary.model_validate(user),
+            user=user_summary,
         ),
         raw_refresh,
     )

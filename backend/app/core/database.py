@@ -25,12 +25,19 @@ else:
     if _is_psycopg:
         connect_args["prepare_threshold"] = None
         connect_args["connect_timeout"] = 5
+        connect_args["keepalives"] = 1
+        connect_args["keepalives_idle"] = 20
+        connect_args["keepalives_interval"] = 10
+        connect_args["keepalives_count"] = 3
     engine_kwargs = {
         "connect_args": connect_args,
-        "pool_pre_ping": True,
+        # Avoid paying an extra cross-region SELECT 1 RTT on every active checkout;
+        # short pool recycle + TCP keepalives refresh idle sockets cleanly.
+        "pool_pre_ping": False,
+        "pool_timeout": 10,
         "pool_size": max(1, settings.DB_POOL_SIZE),
         "max_overflow": max(0, settings.DB_MAX_OVERFLOW),
-        "pool_recycle": max(30, settings.DB_POOL_RECYCLE),
+        "pool_recycle": min(90, max(30, settings.DB_POOL_RECYCLE)),
     }
 
 engine = create_engine(_db_url, **engine_kwargs)

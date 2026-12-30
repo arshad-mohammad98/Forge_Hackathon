@@ -6,6 +6,7 @@ from dataclasses import dataclass
 import logging
 from pathlib import Path
 import re
+import threading
 from typing import Protocol
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -182,6 +183,8 @@ class SupabasePrivateStorage:
         self.bucket = bucket.strip() or "incident-attachments"
         self.timeout_seconds = timeout_seconds
         self._transport = transport
+        self._client_lock = threading.Lock()
+        self._shared_client: httpx.Client | None = None
 
         if not self.supabase_url or self.supabase_url == PLACEHOLDER_SUPABASE_URL:
             raise RuntimeError(
@@ -317,15 +320,22 @@ class SupabasePrivateStorage:
                 detail="Attachment storage service is temporarily unavailable.",
             ) from exc
 
+    def _get_client(self) -> httpx.Client:
+        with self._client_lock:
+            if self._shared_client is None or self._shared_client.is_closed:
+                self._shared_client = httpx.Client(
+                    timeout=self.timeout_seconds,
+                    transport=self._transport,
+                    limits=httpx.Limits(max_connections=10, max_keepalive_connections=5),
+                )
+            return self._shared_client
+
     def delete_object(self, *, institution_id: str, stored_filename: str) -> None:
         try:
             object_key = build_incident_object_key(institution_id, stored_filename)
             url = self._object_endpoint(object_key)
-            with httpx.Client(
-                timeout=self.timeout_seconds,
-                transport=self._transport,
-            ) as client:
-                client.delete(url, headers=self._auth_headers())
+            client = self._get_client()
+            client.delete(url, headers=self._auth_headers())
         except (HTTPException, httpx.HTTPError) as exc:
             logger.warning(
                 "Supabase private delete skipped (%s).",
@@ -337,11 +347,8 @@ class SupabasePrivateStorage:
         encoded_bucket = quote(self.bucket, safe="")
         url = f"{self.supabase_url}/storage/v1/bucket/{encoded_bucket}"
         try:
-            with httpx.Client(
-                timeout=self.timeout_seconds,
-                transport=self._transport,
-            ) as client:
-                response = client.get(url, headers=self._auth_headers())
+            client = self._get_client()
+            response = client.get(url, headers=self._auth_headers())
             if response.status_code == 200:
                 payload = response.json()
                 is_public = payload.get("public")
@@ -408,13 +415,28 @@ class SupabasePrivateStorage:
             }
 
 
+_STORAGE_SINGLETON_LOCK = threading.Lock()
+_SUPABASE_STORAGE_CACHE: dict[tuple[str, str, str], SupabasePrivateStorage] = {}
+
+
 def get_attachment_storage(local_root: Path | None = None) -> AttachmentStorage:
-    """Return active attachment storage backend (local or private Supabase bucket)."""
+    """Return active attachment storage backend (local or cached private Supabase client)."""
     backend = settings.STORAGE_BACKEND.strip().lower()
     if backend == "supabase":
-        return SupabasePrivateStorage(
-            supabase_url=settings.SUPABASE_URL,
-            service_role_key=settings.SUPABASE_SERVICE_ROLE_KEY,
-            bucket=settings.SUPABASE_STORAGE_BUCKET,
+        key_tuple = (
+            settings.SUPABASE_URL.strip(),
+            settings.SUPABASE_SERVICE_ROLE_KEY.strip(),
+            settings.SUPABASE_STORAGE_BUCKET.strip() or "incident-attachments",
         )
+        with _STORAGE_SINGLETON_LOCK:
+            cached = _SUPABASE_STORAGE_CACHE.get(key_tuple)
+            if cached is None:
+                cached = SupabasePrivateStorage(
+                    supabase_url=key_tuple[0],
+                    service_role_key=key_tuple[1],
+                    bucket=key_tuple[2],
+                )
+                _SUPABASE_STORAGE_CACHE.clear()
+                _SUPABASE_STORAGE_CACHE[key_tuple] = cached
+            return cached
     return LocalAttachmentStorage(root_dir=local_root)

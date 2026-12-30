@@ -19,6 +19,8 @@ from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import math
+import threading
+import time
 from typing import Sequence
 
 from fastapi import HTTPException, status
@@ -47,6 +49,26 @@ MIN_ACTIVE_DAYS_FOR_7D = 4
 MIN_DAYS_FOR_30D = 45
 MIN_INCIDENTS_FOR_30D = 20
 MIN_ACTIVE_DAYS_FOR_30D = 8
+
+PREDICTIONS_CACHE_TTL_SECONDS = 30.0
+PREDICTIONS_CACHE_MAX_ENTRIES = 64
+_PREDICTIONS_LOCK = threading.Lock()
+_PREDICTIONS_CACHE: dict[tuple[int, str, int, int], tuple[float, PredictionOverviewResponse]] = {}
+
+
+def invalidate_institution_predictions_cache(institution_id: str | None) -> None:
+    """Evict cached statistical forecasts for one institution."""
+    if not institution_id:
+        return
+    with _PREDICTIONS_LOCK:
+        for k in [k for k in _PREDICTIONS_CACHE if k[1] == institution_id]:
+            _PREDICTIONS_CACHE.pop(k, None)
+
+
+def clear_all_predictions_cache() -> None:
+    """Clear all cached forecast responses (for tests)."""
+    with _PREDICTIONS_LOCK:
+        _PREDICTIONS_CACHE.clear()
 
 _CATEGORY_LABELS: dict[IncidentType, str] = {
     IncidentType.PHISHING: "Phishing & suspicious links",
@@ -606,6 +628,17 @@ def get_admin_predictions_overview(
     horizon = 30 if horizon_days == 30 else 7
     hist_window = history_days if history_days in (30, 60, 90, 180) else 60
 
+    bind_id = id(db.get_bind())
+    cache_key = (bind_id, institution_id, horizon, hist_window)
+    now_mono = time.monotonic()
+    with _PREDICTIONS_LOCK:
+        cached_entry = _PREDICTIONS_CACHE.get(cache_key)
+        if cached_entry is not None:
+            cached_at, cached_payload = cached_entry
+            if now_mono - cached_at <= PREDICTIONS_CACHE_TTL_SECONDS:
+                return cached_payload
+            _PREDICTIONS_CACHE.pop(cache_key, None)
+
     inst = db.get(Institution, institution_id)
     if inst is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Institution not found.")
@@ -788,7 +821,7 @@ def get_admin_predictions_overview(
         )
     )
 
-    return PredictionOverviewResponse(
+    response = PredictionOverviewResponse(
         generated_at=now_utc,
         timezone=tz_name,
         horizon_days=horizon,
@@ -824,6 +857,12 @@ def get_admin_predictions_overview(
         ),
         awareness_priorities=awareness_priorities,
     )
+    with _PREDICTIONS_LOCK:
+        if len(_PREDICTIONS_CACHE) >= PREDICTIONS_CACHE_MAX_ENTRIES:
+            oldest_key = min(_PREDICTIONS_CACHE.items(), key=lambda item: item[1][0])[0]
+            _PREDICTIONS_CACHE.pop(oldest_key, None)
+        _PREDICTIONS_CACHE[cache_key] = (time.monotonic(), response)
+    return response
 
 
 def get_faculty_department_predictions(

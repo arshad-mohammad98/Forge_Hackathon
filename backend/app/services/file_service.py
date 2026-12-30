@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.parse import quote
 
 from fastapi import HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
 from app.core.config import settings
 from app.services.storage_service import (
@@ -160,7 +161,8 @@ async def validate_and_save_incident_attachments(
             stored_name = f"{uuid.uuid4()}{ext}"
             object_key = build_incident_object_key(institution_id, stored_name)
 
-            disk_path = storage.save_bytes(
+            disk_path = await run_in_threadpool(
+                storage.save_bytes,
                 institution_id=institution_id,
                 stored_filename=stored_name,
                 data=data,
@@ -178,7 +180,7 @@ async def validate_and_save_incident_attachments(
                 )
             )
     except Exception:
-        cleanup_saved_files(saved)
+        await run_in_threadpool(cleanup_saved_files, saved)
         raise
 
     return saved

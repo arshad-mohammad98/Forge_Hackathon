@@ -280,6 +280,7 @@ def login(
     payload: LoginRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ) -> LoginResponse:
     """Authenticate a user, issue an access token, and set an httpOnly refresh cookie."""
@@ -288,6 +289,7 @@ def login(
         payload,
         _client_ip(request),
         _user_agent(request),
+        background_tasks=background_tasks,
     )
     _clear_demo_session_cookie(response)
     _set_refresh_cookie(response, raw_refresh)

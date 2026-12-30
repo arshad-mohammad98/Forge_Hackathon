@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import case, func, select
+from sqlalchemy import and_, case, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.models import (
@@ -44,55 +44,10 @@ SEVERITY_WEIGHTS: dict[IncidentSeverity, int] = {
 def get_dashboard_summary(db: Session, *, institution_id: str) -> DashboardSummaryResponse:
     """Compute institution incident totals, counts, and average resolution time in SQL."""
     by_status = {item.value: 0 for item in IncidentStatus}
-    for row_status, cnt in db.execute(
-        select(Incident.status, func.count(Incident.id))
-        .where(Incident.institution_id == institution_id)
-        .group_by(Incident.status)
-    ).all():
-        by_status[row_status.value] = int(cnt)
-
     by_severity = {item.value: 0 for item in IncidentSeverity}
-    for row_sev, cnt in db.execute(
-        select(Incident.severity, func.count(Incident.id))
-        .where(Incident.institution_id == institution_id)
-        .group_by(Incident.severity)
-    ).all():
-        by_severity[row_sev.value] = int(cnt)
-
     by_type = {item.value: 0 for item in IncidentType}
-    for row_type, cnt in db.execute(
-        select(Incident.type, func.count(Incident.id))
-        .where(Incident.institution_id == institution_id)
-        .group_by(Incident.type)
-    ).all():
-        by_type[row_type.value] = int(cnt)
-
-    total_incidents = sum(by_status.values())
-    open_incidents = sum(by_status[s.value] for s in OPEN_STATUSES)
-
-    high_critical_open = int(
-        db.scalar(
-            select(func.count(Incident.id)).where(
-                Incident.institution_id == institution_id,
-                Incident.status.in_(OPEN_STATUSES),
-                Incident.severity.in_([IncidentSeverity.HIGH, IncidentSeverity.CRITICAL]),
-            )
-        )
-        or 0
-    )
 
     seven_days_ago = utc_now() - timedelta(days=7)
-    resolved_last_7_days = int(
-        db.scalar(
-            select(func.count(Incident.id)).where(
-                Incident.institution_id == institution_id,
-                Incident.resolved_at.is_not(None),
-                Incident.resolved_at >= seven_days_ago,
-            )
-        )
-        or 0
-    )
-
     dialect_name = db.get_bind().dialect.name
     if dialect_name == "postgresql":
         duration_hours_expr = (
@@ -103,14 +58,74 @@ def get_dashboard_summary(db: Session, *, institution_id: str) -> DashboardSumma
             func.julianday(Incident.resolved_at) - func.julianday(Incident.created_at)
         ) * 24.0
 
-    avg_hours_raw = db.scalar(
-        select(func.avg(duration_hours_expr)).where(
-            Incident.institution_id == institution_id,
-            Incident.resolved_at.is_not(None),
+    grouped_rows = db.execute(
+        select(
+            Incident.status,
+            Incident.severity,
+            Incident.type,
+            func.count(Incident.id),
+            func.sum(
+                case(
+                    (
+                        and_(
+                            Incident.resolved_at.is_not(None),
+                            Incident.resolved_at >= seven_days_ago,
+                        ),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ),
+            func.sum(
+                case(
+                    (Incident.resolved_at.is_not(None), duration_hours_expr),
+                    else_=0.0,
+                )
+            ),
+            func.sum(
+                case(
+                    (Incident.resolved_at.is_not(None), 1),
+                    else_=0,
+                )
+            ),
         )
-    )
+        .where(Incident.institution_id == institution_id)
+        .group_by(Incident.status, Incident.severity, Incident.type)
+    ).all()
+
+    total_incidents = 0
+    open_incidents = 0
+    high_critical_open = 0
+    resolved_last_7_days = 0
+    total_resolution_hours = 0.0
+    total_resolved_count = 0
+
+    for (
+        row_status,
+        row_sev,
+        row_type,
+        cnt_raw,
+        res_7d_raw,
+        dur_sum_raw,
+        res_cnt_raw,
+    ) in grouped_rows:
+        cnt = int(cnt_raw or 0)
+        total_incidents += cnt
+        by_status[row_status.value] = by_status.get(row_status.value, 0) + cnt
+        by_severity[row_sev.value] = by_severity.get(row_sev.value, 0) + cnt
+        by_type[row_type.value] = by_type.get(row_type.value, 0) + cnt
+        if row_status in OPEN_STATUSES:
+            open_incidents += cnt
+            if row_sev in (IncidentSeverity.HIGH, IncidentSeverity.CRITICAL):
+                high_critical_open += cnt
+        resolved_last_7_days += int(res_7d_raw or 0)
+        total_resolution_hours += float(dur_sum_raw or 0.0)
+        total_resolved_count += int(res_cnt_raw or 0)
+
     avg_resolution_hours = (
-        round(max(0.0, float(avg_hours_raw)), 2) if avg_hours_raw is not None else None
+        round(max(0.0, total_resolution_hours / total_resolved_count), 2)
+        if total_resolved_count > 0
+        else None
     )
 
     m5_metrics = get_investigation_summary_metrics(db, institution_id=institution_id)

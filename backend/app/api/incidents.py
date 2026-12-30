@@ -3,6 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -99,7 +100,8 @@ async def submit_incident(
         institution_id=institution_scope,
         files=files,
     )
-    created = incident_service.create_incident(
+    created = await run_in_threadpool(
+        incident_service.create_incident,
         db,
         actor=actor,
         institution_id=institution_scope,

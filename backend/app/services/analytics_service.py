@@ -189,19 +189,25 @@ _ANALYTICS_CACHE: dict[tuple[str, ...], tuple[float, AnalyticsBundleResponse]] =
 
 
 def invalidate_institution_analytics_cache(institution_id: str | None) -> None:
-    """Evict cached analytics bundles for one institution (real or demo workspace)."""
+    """Evict cached analytics bundles and prediction overviews for one institution."""
     if not institution_id:
         return
     with _ANALYTICS_LOCK:
         keys = [k for k in _ANALYTICS_CACHE if k[0] == institution_id]
         for k in keys:
             _ANALYTICS_CACHE.pop(k, None)
+    from app.services.prediction_service import invalidate_institution_predictions_cache
+
+    invalidate_institution_predictions_cache(institution_id)
 
 
 def clear_all_analytics_cache() -> None:
-    """Clear all cached analytics bundles (for deterministic tests)."""
+    """Clear all cached analytics bundles and prediction overviews (for deterministic tests)."""
     with _ANALYTICS_LOCK:
         _ANALYTICS_CACHE.clear()
+    from app.services.prediction_service import clear_all_predictions_cache
+
+    clear_all_predictions_cache()
 
 
 @dataclass(frozen=True)

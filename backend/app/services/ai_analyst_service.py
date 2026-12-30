@@ -1331,60 +1331,57 @@ def get_investigation_summary_metrics(
     *,
     institution_id: str,
 ) -> InvestigationSummaryMetrics:
-    """Compute real institution-scoped M5 summary metrics directly from DB tables."""
-    active_count = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.review_status.in_(
-                    [
-                        InvestigationReviewStatus.ACTIVE,
-                        InvestigationReviewStatus.OUTDATED,
-                    ]
-                ),
-            )
+    """Compute real institution-scoped M5 summary metrics in 2 grouped SQL queries."""
+    active_count = 0
+    high_priority_count = 0
+    reviewed_count = 0
+
+    inv_groups = db.execute(
+        select(
+            Investigation.review_status,
+            Investigation.priority,
+            func.count(Investigation.id),
         )
-        or 0
-    )
-    high_priority_count = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.review_status != InvestigationReviewStatus.ARCHIVED,
-                Investigation.priority.in_(
-                    [InvestigationPriority.HIGH, InvestigationPriority.CRITICAL]
-                ),
-            )
+        .where(Investigation.institution_id == institution_id)
+        .group_by(Investigation.review_status, Investigation.priority)
+    ).all()
+    for rev_status, prio, cnt in inv_groups:
+        n = int(cnt)
+        if rev_status in (
+            InvestigationReviewStatus.ACTIVE,
+            InvestigationReviewStatus.OUTDATED,
+        ):
+            active_count += n
+        if rev_status == InvestigationReviewStatus.REVIEWED:
+            reviewed_count += n
+        if (
+            rev_status != InvestigationReviewStatus.ARCHIVED
+            and prio in (InvestigationPriority.HIGH, InvestigationPriority.CRITICAL)
+        ):
+            high_priority_count += n
+
+    pending_recs = 0
+    draft_recs = 0
+    rec_groups = db.execute(
+        select(
+            ResponseRecommendation.approval_status,
+            func.count(ResponseRecommendation.id),
         )
-        or 0
-    )
-    reviewed_count = int(
-        db.scalar(
-            select(func.count(Investigation.id)).where(
-                Investigation.institution_id == institution_id,
-                Investigation.review_status == InvestigationReviewStatus.REVIEWED,
-            )
+        .where(
+            ResponseRecommendation.institution_id == institution_id,
+            ResponseRecommendation.approval_status.in_(
+                [RecommendationStatus.PENDING, RecommendationStatus.DRAFT]
+            ),
         )
-        or 0
-    )
-    pending_recs = int(
-        db.scalar(
-            select(func.count(ResponseRecommendation.id)).where(
-                ResponseRecommendation.institution_id == institution_id,
-                ResponseRecommendation.approval_status == RecommendationStatus.PENDING,
-            )
-        )
-        or 0
-    )
-    draft_recs = int(
-        db.scalar(
-            select(func.count(ResponseRecommendation.id)).where(
-                ResponseRecommendation.institution_id == institution_id,
-                ResponseRecommendation.approval_status == RecommendationStatus.DRAFT,
-            )
-        )
-        or 0
-    )
+        .group_by(ResponseRecommendation.approval_status)
+    ).all()
+    for app_status, cnt in rec_groups:
+        n = int(cnt)
+        if app_status == RecommendationStatus.PENDING:
+            pending_recs += n
+        elif app_status == RecommendationStatus.DRAFT:
+            draft_recs += n
+
     return InvestigationSummaryMetrics(
         active_investigations=active_count,
         high_priority_investigations=high_priority_count,

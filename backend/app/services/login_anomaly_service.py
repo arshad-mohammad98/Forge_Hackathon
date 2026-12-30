@@ -29,7 +29,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import require_institution_record
@@ -549,12 +549,22 @@ def evaluate_recent_login_attempt(db: Session, *, attempt_id: str) -> None:
 
     ts = ensure_utc(attempt.created_at)
     window_start = ts - timedelta(minutes=60)
+    inst_domain = inst.email_domain.strip().lower()
+    tenant_filter = (
+        or_(
+            LoginHistory.user_id.in_(inst_user_ids),
+            LoginHistory.email_attempted.ilike(f"%@{inst_domain}"),
+        )
+        if inst_user_ids
+        else LoginHistory.email_attempted.ilike(f"%@{inst_domain}")
+    )
     candidate_rows = list(
         db.scalars(
             select(LoginHistory)
             .where(
                 LoginHistory.created_at >= window_start,
                 LoginHistory.created_at <= ts,
+                tenant_filter,
             )
             .order_by(LoginHistory.created_at.asc())
         ).all()
@@ -580,9 +590,11 @@ def evaluate_recent_login_attempt(db: Session, *, attempt_id: str) -> None:
                     LoginHistory.success.is_(True),
                     LoginHistory.created_at < ts,
                 )
-                .order_by(LoginHistory.created_at.asc())
+                .order_by(LoginHistory.created_at.desc())
+                .limit(100)
             ).all()
         )
+        prior_successes.reverse()
 
     rule_signals = evaluate_attempt_rules(
         attempt,
