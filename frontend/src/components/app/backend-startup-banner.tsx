@@ -86,9 +86,9 @@ export function BackendStartupBanner({
   wakeState: overrideState,
   onRetry,
   showImmediately = true,
-  connectingTitle = "Connecting to CampusGuard",
-  connectingDescription = "Our security service is starting. Your first visit may take around a minute.",
-  unavailableDescription = "The security service did not finish starting within two minutes. Your entered values remain intact — check your connection and try again.",
+  connectingTitle = "Preparing CampusGuard...",
+  connectingDescription = "The security service is starting. Your first visit may take around a minute.",
+  unavailableDescription = "We couldn't connect. Check your internet connection or try again.",
   fallbackAction,
   className,
 }: BackendStartupBannerProps) {
@@ -106,7 +106,7 @@ export function BackendStartupBanner({
     !showImmediately &&
     isConnecting &&
     wakeState.attempt <= 1 &&
-    wakeState.elapsedSeconds < 1 &&
+    wakeState.elapsedMs < 2000 &&
     wakeState.lastErrorStatus === null
   ) {
     return null;
@@ -156,7 +156,7 @@ export function BackendStartupBanner({
                   ? connectingTitle
                   : isOffline
                     ? "You appear to be offline"
-                    : "Unable to connect to CampusGuard"}
+                    : "Unable to connect"}
               </p>
               {!isOffline && (
                 <span

@@ -1,5 +1,6 @@
 const DEFAULT_API_URL = "";
-const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+const DEFAULT_REQUEST_TIMEOUT_MS = 18_000;
+const MAX_RETRY_AFTER_MS = 60_000;
 
 export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
@@ -34,13 +35,16 @@ export class ApiError extends Error {
   fieldErrors: Record<string, string>;
   rawDetail: unknown;
   isTransient: boolean;
+  retryAfterMs: number | null;
+  isTimeout: boolean;
 
   constructor(
     status: number,
     detail: string,
     fieldErrors: Record<string, string> = {},
     rawDetail?: unknown,
-    isTransient = false
+    isTransient = false,
+    options: { retryAfterMs?: number | null; isTimeout?: boolean } = {},
   ) {
     super(detail);
     this.name = "ApiError";
@@ -49,7 +53,36 @@ export class ApiError extends Error {
     this.fieldErrors = fieldErrors;
     this.rawDetail = rawDetail;
     this.isTransient = isTransient;
+    this.retryAfterMs = options.retryAfterMs ?? null;
+    this.isTimeout = options.isTimeout ?? status === 408;
   }
+}
+
+export function extractHttpStatus(error: unknown): number | null {
+  if (error instanceof ApiError) {
+    return error.status;
+  }
+  if (error && typeof error === "object" && "status" in error) {
+    const val = (error as { status?: unknown }).status;
+    return typeof val === "number" ? val : null;
+  }
+  return null;
+}
+
+export function parseRetryAfterMs(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+  const asSeconds = Number(trimmed);
+  if (Number.isFinite(asSeconds) && asSeconds >= 0) {
+    return Math.min(MAX_RETRY_AFTER_MS, Math.round(asSeconds * 1000));
+  }
+  const asDateMs = Date.parse(trimmed);
+  if (Number.isFinite(asDateMs)) {
+    const delta = asDateMs - Date.now();
+    return delta > 0 ? Math.min(MAX_RETRY_AFTER_MS, delta) : 0;
+  }
+  return null;
 }
 
 export function isTransientStatus(status: number): boolean {
@@ -193,8 +226,12 @@ function parseErrorPayload(
 const CALM_TRANSIENT_MESSAGE =
   "The security service is starting up or temporarily unavailable. Please try again in a moment.";
 
+const CALM_TIMEOUT_MESSAGE =
+  "The request took too long to respond. Please try again.";
+
 async function buildApiError(response: Response): Promise<ApiError> {
   const transient = isTransientStatus(response.status);
+  const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
   const contentType = response.headers.get("content-type") || "";
 
   if (response.status >= 500) {
@@ -207,7 +244,8 @@ async function buildApiError(response: Response): Promise<ApiError> {
       CALM_TRANSIENT_MESSAGE,
       {},
       rawBody,
-      transient || response.status >= 500
+      transient || response.status >= 500,
+      { retryAfterMs },
     );
   }
 
@@ -220,7 +258,8 @@ async function buildApiError(response: Response): Promise<ApiError> {
         parsed.detail,
         parsed.fieldErrors,
         parsed.rawDetail,
-        transient
+        transient,
+        { retryAfterMs },
       );
     } catch {
       return new ApiError(
@@ -230,7 +269,8 @@ async function buildApiError(response: Response): Promise<ApiError> {
           : response.statusText || `Request failed with status ${response.status}`,
         {},
         undefined,
-        transient
+        transient,
+        { retryAfterMs },
       );
     }
   }
@@ -249,7 +289,8 @@ async function buildApiError(response: Response): Promise<ApiError> {
           `Request failed with status ${response.status}`,
     {},
     undefined,
-    transient
+    transient,
+    { retryAfterMs },
   );
 }
 
@@ -339,7 +380,9 @@ async function apiFetchRaw(
       });
     } catch (err) {
       if (didTimeout && !callerSignal?.aborted && !sessionSignal?.aborted) {
-        throw new ApiError(504, CALM_TRANSIENT_MESSAGE, {}, undefined, true);
+        throw new ApiError(504, CALM_TIMEOUT_MESSAGE, {}, undefined, true, {
+          isTimeout: true,
+        });
       }
       throw err;
     } finally {

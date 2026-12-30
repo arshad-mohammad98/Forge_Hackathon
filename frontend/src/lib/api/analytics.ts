@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchBlob } from "../api";
+import { cachedSessionRead } from "./session-cache";
 
 export type DateRangePreset = "today" | "7d" | "30d" | "90d" | "custom";
 export type TrendGranularity = "day" | "week" | "month";
@@ -457,12 +458,17 @@ export function formatDurationCompact(hours: number | null | undefined): string 
 
 export async function getAnalyticsBundle(
   query: AnalyticsFilterQuery = {},
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
 ): Promise<AnalyticsBundleResponse> {
   const qs = buildAnalyticsQueryString(query);
   const path = qs
     ? `/api/admin/analytics/bundle?${qs}`
     : "/api/admin/analytics/bundle";
-  return apiFetch<AnalyticsBundleResponse>(path);
+  return cachedSessionRead(
+    `analytics:bundle:${qs || "default"}`,
+    () => apiFetch<AnalyticsBundleResponse>(path, { signal: options.signal }),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
+  );
 }
 
 export async function downloadAnalyticsExport(

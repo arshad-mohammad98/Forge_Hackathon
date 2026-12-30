@@ -44,11 +44,16 @@ export function formatApiError(
           overrides.validation ??
           (error.detail || "Please verify the input fields and try again.")
         );
-      case 429:
-        return (
-          overrides.rateLimit ??
-          "You have reached the hourly limit. Try again later."
-        );
+      case 429: {
+        if (overrides.rateLimit) {
+          return overrides.rateLimit;
+        }
+        if (error.retryAfterMs && error.retryAfterMs > 0) {
+          const waitSec = Math.max(1, Math.ceil(error.retryAfterMs / 1000));
+          return `Too many requests right now. Please wait ${waitSec}s and try again.`;
+        }
+        return "Too many requests right now. Please wait a moment and try again.";
+      }
       default:
         return error.detail || fallback;
     }

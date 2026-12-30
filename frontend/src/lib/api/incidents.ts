@@ -1,4 +1,5 @@
 import { apiFetch, apiFetchBlob } from "../api";
+import { invalidateSessionCachePrefix } from "./session-cache";
 import type {
   IncidentAttachmentPublic,
   IncidentSeverity,
@@ -88,10 +89,14 @@ export async function submitIncident(
     formData.append("files", file);
   }
 
-  return apiFetch<IncidentCreateResponse>("/api/incidents", {
+  const created = await apiFetch<IncidentCreateResponse>("/api/incidents", {
     method: "POST",
     body: formData,
   });
+  invalidateSessionCachePrefix("dashboard:");
+  invalidateSessionCachePrefix("analytics:");
+  invalidateSessionCachePrefix("predictions:");
+  return created;
 }
 
 export async function listMyIncidents(

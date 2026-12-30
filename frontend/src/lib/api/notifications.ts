@@ -1,4 +1,5 @@
 import { apiFetch } from "../api";
+import { cachedSessionRead, invalidateSessionCachePrefix } from "./session-cache";
 import type { NotificationType, PaginatedResponse } from "./types";
 
 export interface NotificationItem {
@@ -34,24 +35,37 @@ export async function listNotifications(
   );
 }
 
-export async function getUnreadNotificationCount(): Promise<number> {
-  const res = await apiFetch<UnreadCountResponse>(
-    "/api/notifications/unread-count",
+export async function getUnreadNotificationCount(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<number> {
+  return cachedSessionRead(
+    "notifications:unread-count",
+    async () => {
+      const res = await apiFetch<UnreadCountResponse>(
+        "/api/notifications/unread-count",
+        { signal: options.signal },
+      );
+      return res.unread_count;
+    },
+    { ttlMs: 5_000, bypassCache: options.bypassCache, signal: options.signal },
   );
-  return res.unread_count;
 }
 
 export async function markNotificationRead(
   notificationId: string,
 ): Promise<NotificationItem> {
-  return apiFetch<NotificationItem>(
+  const res = await apiFetch<NotificationItem>(
     `/api/notifications/${notificationId}/read`,
     { method: "POST" },
   );
+  invalidateSessionCachePrefix("notifications:");
+  return res;
 }
 
 export async function markAllNotificationsRead(): Promise<MarkAllReadResponse> {
-  return apiFetch<MarkAllReadResponse>("/api/notifications/read-all", {
+  const res = await apiFetch<MarkAllReadResponse>("/api/notifications/read-all", {
     method: "POST",
   });
+  invalidateSessionCachePrefix("notifications:");
+  return res;
 }

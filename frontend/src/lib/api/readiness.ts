@@ -110,6 +110,18 @@ export async function fetchWithColdStartRecovery<T>(
       throw err;
     }
 
+    // Probe /api/ready once before switching global readiness state into waking mode,
+    // preventing a single slow endpoint or transient gateway blip from flashing cold-start banners.
+    try {
+      await getBackendReadiness(options.signal);
+      readinessCoordinator.markReady();
+      return await readOperation();
+    } catch (probeErr) {
+      if (options.signal?.aborted || !isTransientError(probeErr)) {
+        throw err;
+      }
+    }
+
     const ready = await waitForBackendReady({
       force: true,
       onProgress: options.onProgress,

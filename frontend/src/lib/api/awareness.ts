@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { cachedSessionRead, invalidateSessionCachePrefix } from "./session-cache";
 
 export interface QuizOptionPublic {
   id: string;
@@ -196,25 +197,43 @@ export interface AdminAwarenessAnalyticsResponse {
   recommended_campaigns: string[];
 }
 
-export async function getAwarenessOverview(): Promise<AwarenessOverviewResponse> {
-  return apiFetch<AwarenessOverviewResponse>("/api/awareness/overview");
+export async function getAwarenessOverview(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<AwarenessOverviewResponse> {
+  return cachedSessionRead(
+    "awareness:overview",
+    () =>
+      apiFetch<AwarenessOverviewResponse>("/api/awareness/overview", {
+        signal: options.signal,
+      }),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
+  );
 }
 
 export async function getAwarenessModuleDetail(
   slug: string,
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
 ): Promise<AwarenessModuleDetailResponse> {
-  return apiFetch<AwarenessModuleDetailResponse>(
-    `/api/awareness/modules/${encodeURIComponent(slug)}`,
+  return cachedSessionRead(
+    `awareness:detail:${slug}`,
+    () =>
+      apiFetch<AwarenessModuleDetailResponse>(
+        `/api/awareness/modules/${encodeURIComponent(slug)}`,
+        { signal: options.signal },
+      ),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }
 
 export async function completeAwarenessLesson(
   slug: string,
 ): Promise<LessonCompleteResponse> {
-  return apiFetch<LessonCompleteResponse>(
+  const res = await apiFetch<LessonCompleteResponse>(
     `/api/awareness/modules/${encodeURIComponent(slug)}/complete-lesson`,
     { method: "POST" },
   );
+  invalidateSessionCachePrefix("awareness:");
+  return res;
 }
 
 export async function submitAwarenessQuiz(
@@ -222,7 +241,7 @@ export async function submitAwarenessQuiz(
   answers: { question_id: string; selected_option_id: string }[],
   idempotencyKey?: string,
 ): Promise<QuizSubmitResponse> {
-  return apiFetch<QuizSubmitResponse>(
+  const res = await apiFetch<QuizSubmitResponse>(
     `/api/awareness/modules/${encodeURIComponent(slug)}/submit-quiz`,
     {
       method: "POST",
@@ -232,19 +251,34 @@ export async function submitAwarenessQuiz(
       }),
     },
   );
+  invalidateSessionCachePrefix("awareness:");
+  return res;
 }
 
 export async function updateAwarenessPreferences(
   selectedTopics: string[],
 ): Promise<AwarenessPreferencesResponse> {
-  return apiFetch<AwarenessPreferencesResponse>("/api/awareness/preferences", {
-    method: "PUT",
-    body: JSON.stringify({ selected_topics: selectedTopics }),
-  });
+  const res = await apiFetch<AwarenessPreferencesResponse>(
+    "/api/awareness/preferences",
+    {
+      method: "PUT",
+      body: JSON.stringify({ selected_topics: selectedTopics }),
+    },
+  );
+  invalidateSessionCachePrefix("awareness:");
+  return res;
 }
 
-export async function getAdminAwarenessAnalytics(): Promise<AdminAwarenessAnalyticsResponse> {
-  return apiFetch<AdminAwarenessAnalyticsResponse>(
-    "/api/awareness/admin/analytics",
+export async function getAdminAwarenessAnalytics(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<AdminAwarenessAnalyticsResponse> {
+  return cachedSessionRead(
+    "awareness:admin-analytics",
+    () =>
+      apiFetch<AdminAwarenessAnalyticsResponse>(
+        "/api/awareness/admin/analytics",
+        { signal: options.signal },
+      ),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }

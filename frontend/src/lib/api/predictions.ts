@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import { cachedSessionRead } from "./session-cache";
 
 export interface ForecastPoint {
   date: string;
@@ -121,21 +122,38 @@ export interface FacultyDepartmentPredictionsResponse {
   disclaimer: string;
 }
 
-export async function getAdminPredictionsOverview(params?: {
-  horizonDays?: 7 | 30;
-  historyDays?: 30 | 60 | 90 | 180;
-}): Promise<PredictionOverviewResponse> {
+export async function getAdminPredictionsOverview(
+  params?: {
+    horizonDays?: 7 | 30;
+    historyDays?: 30 | 60 | 90 | 180;
+  },
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<PredictionOverviewResponse> {
   const qs = new URLSearchParams();
   if (params?.horizonDays) qs.set("horizon_days", String(params.horizonDays));
   if (params?.historyDays) qs.set("history_days", String(params.historyDays));
   const query = qs.toString();
-  return apiFetch<PredictionOverviewResponse>(
-    `/api/predictions/overview${query ? `?${query}` : ""}`,
+  return cachedSessionRead(
+    `predictions:admin:${query || "default"}`,
+    () =>
+      apiFetch<PredictionOverviewResponse>(
+        `/api/predictions/overview${query ? `?${query}` : ""}`,
+        { signal: options.signal },
+      ),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }
 
-export async function getFacultyDepartmentPredictions(): Promise<FacultyDepartmentPredictionsResponse> {
-  return apiFetch<FacultyDepartmentPredictionsResponse>(
-    "/api/faculty/department-predictions",
+export async function getFacultyDepartmentPredictions(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<FacultyDepartmentPredictionsResponse> {
+  return cachedSessionRead(
+    "predictions:faculty",
+    () =>
+      apiFetch<FacultyDepartmentPredictionsResponse>(
+        "/api/faculty/department-predictions",
+        { signal: options.signal },
+      ),
+    { ttlMs: 15_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }

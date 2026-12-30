@@ -1,4 +1,5 @@
 import { apiFetch } from "../api";
+import { cachedSessionRead } from "./session-cache";
 
 export interface DashboardSummaryResponse {
   total_incidents: number;
@@ -53,30 +54,71 @@ export interface FacultyDepartmentSummaryResponse {
   by_severity: Record<string, number>;
 }
 
-export async function getAdminDashboardSummary(): Promise<DashboardSummaryResponse> {
-  return apiFetch<DashboardSummaryResponse>("/api/admin/dashboard/summary");
+export async function getAdminDashboardSummary(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<DashboardSummaryResponse> {
+  return cachedSessionRead(
+    "dashboard:summary",
+    () =>
+      apiFetch<DashboardSummaryResponse>("/api/admin/dashboard/summary", {
+        signal: options.signal,
+      }),
+    { ttlMs: 10_000, bypassCache: options.bypassCache, signal: options.signal },
+  );
 }
 
 export async function getAdminDashboardTimeseries(
   days = 30,
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
 ): Promise<DashboardTimeseriesResponse> {
-  return apiFetch<DashboardTimeseriesResponse>(
-    `/api/admin/dashboard/timeseries?days=${days}`,
+  return cachedSessionRead(
+    `dashboard:timeseries:${days}`,
+    () =>
+      apiFetch<DashboardTimeseriesResponse>(
+        `/api/admin/dashboard/timeseries?days=${days}`,
+        { signal: options.signal },
+      ),
+    { ttlMs: 10_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }
 
-export async function getAdminDepartmentRisk(): Promise<DepartmentRiskItem[]> {
-  return apiFetch<DepartmentRiskItem[]>("/api/admin/dashboard/by-department");
-}
-
-export async function getAdminRecentActivity(): Promise<RecentActivityItem[]> {
-  return apiFetch<RecentActivityItem[]>(
-    "/api/admin/dashboard/recent-activity",
+export async function getAdminDepartmentRisk(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<DepartmentRiskItem[]> {
+  return cachedSessionRead(
+    "dashboard:by-department",
+    () =>
+      apiFetch<DepartmentRiskItem[]>("/api/admin/dashboard/by-department", {
+        signal: options.signal,
+      }),
+    { ttlMs: 10_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }
 
-export async function getFacultyDepartmentSummary(): Promise<FacultyDepartmentSummaryResponse> {
-  return apiFetch<FacultyDepartmentSummaryResponse>(
-    "/api/faculty/department-summary",
+export async function getAdminRecentActivity(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<RecentActivityItem[]> {
+  return cachedSessionRead(
+    "dashboard:recent-activity",
+    () =>
+      apiFetch<RecentActivityItem[]>(
+        "/api/admin/dashboard/recent-activity",
+        { signal: options.signal },
+      ),
+    { ttlMs: 10_000, bypassCache: options.bypassCache, signal: options.signal },
+  );
+}
+
+export async function getFacultyDepartmentSummary(
+  options: { bypassCache?: boolean; signal?: AbortSignal } = {},
+): Promise<FacultyDepartmentSummaryResponse> {
+  return cachedSessionRead(
+    "dashboard:faculty-summary",
+    () =>
+      apiFetch<FacultyDepartmentSummaryResponse>(
+        "/api/faculty/department-summary",
+        { signal: options.signal },
+      ),
+    { ttlMs: 10_000, bypassCache: options.bypassCache, signal: options.signal },
   );
 }

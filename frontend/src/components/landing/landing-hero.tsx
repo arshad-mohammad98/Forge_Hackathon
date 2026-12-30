@@ -183,11 +183,15 @@ export function LandingHero() {
               Every action is recorded. Important actions need administrator
               approval.
             </p>
-            <BackendStartupBanner
-              wakeState={wakeState}
-              showImmediately={false}
-              onRetry={() => void retryBackendConnection()}
-            />
+            {wakeState.status === "connecting" && wakeState.elapsedMs >= 2500 && (
+              <BackendStartupBanner
+                wakeState={wakeState}
+                showImmediately={false}
+                connectingTitle="Preparing CampusGuard..."
+                connectingDescription="The security service is starting. Your first visit may take around a minute."
+                onRetry={() => void retryBackendConnection()}
+              />
+            )}
           </motion.div>
         </div>
 
